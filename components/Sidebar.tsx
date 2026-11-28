@@ -186,14 +186,14 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* 4. Pinned Bottom Footer */}
-      <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center gap-2 shrink-0">
-        <div className="flex-1 min-w-0 px-3 py-2 rounded-[11px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+      {/* 4. Pinned Bottom Footer — Settings stacked cleanly below the amount card */}
+      <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-col gap-2 shrink-0">
+        <div className="w-full px-3.5 py-2.5 rounded-[13px] m-elevated">
           <div className="text-[10.5px] text-[var(--text-muted)]">
             {MONTHS_SHORT[activeMonth.month - 1]} Left
           </div>
           <div
-            className={`text-[15px] font-bold truncate ${
+            className={`text-[16px] font-bold truncate mt-0.5 ${
               monthRemaining >= 0 ? "text-[var(--text-primary)]" : "text-[var(--red)]"
             }`}
           >
@@ -204,14 +204,18 @@ export function Sidebar({
         <button
           type="button"
           onClick={() => onSelectTab("settings")}
-          title="Settings, Backups & Updates"
-          className={`w-[42px] h-[52px] rounded-[11px] flex items-center justify-center border cursor-pointer transition-colors ${
+          title="Open Settings"
+          className={`w-full h-[38px] px-3 rounded-[12px] flex items-center justify-between text-[13px] font-semibold border cursor-pointer transition-all ${
             tab === "settings"
-              ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
-              : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)] shadow-sm"
+              : "bg-[var(--bg-elevated)] border-[var(--border-outer)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]"
           }`}
         >
-          <Settings size={17} />
+          <span className="flex items-center gap-2.5">
+            <Settings size={15} />
+            <span>Settings</span>
+          </span>
+          <span className="text-[10.5px] opacity-65">v{appVersion}</span>
         </button>
       </div>
     </aside>

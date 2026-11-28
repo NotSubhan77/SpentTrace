@@ -6,7 +6,7 @@ const { DatabaseSync } = require("node:sqlite");
 
 const DEFAULT_GEMINI_KEY = process.env.GEMINI_API_KEY || "";
 
-const APP_DISPLAY_VERSION = "0.00.1";
+const APP_DISPLAY_VERSION = "0.00.2";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 function defaultDbPath() {

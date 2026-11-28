@@ -34,7 +34,6 @@ interface CollectionsViewProps {
   onDeleteCollection: (id: string) => Promise<void>;
   onEditAllowance: (c: Collection, current: number) => void;
   onAddItem: (item: CollectionItem) => Promise<void>;
-  onUpdateItemStatus: (item: CollectionItem, newStatus: string) => Promise<void>;
   onEditItem: (item: CollectionItem) => void;
   onDeleteItem: (id: string) => Promise<void>;
   onBuyItem: (item: CollectionItem, col: Collection) => Promise<void>;
@@ -52,7 +51,6 @@ export function CollectionsView({
   onDeleteCollection,
   onEditAllowance,
   onAddItem,
-  onUpdateItemStatus,
   onEditItem,
   onDeleteItem,
   onBuyItem,
@@ -472,14 +470,9 @@ export function CollectionsView({
                 className="m-card px-4 py-3 flex items-center justify-between gap-4 hover:border-[var(--border-strong)] transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  {/* Inline status switcher so user can mark Refunded, Gifted, Owned, Wishlist in 1 click! */}
-                  <select
-                    value={
-                      statusOptions.includes(item.status) ? item.status : statusOptions[0]
-                    }
-                    onChange={(e) => onUpdateItemStatus(item, e.target.value)}
-                    title="Change item status"
-                    className={`h-[30px] px-2.5 rounded-lg text-[11.5px] font-semibold border cursor-pointer shrink-0 outline-none ${
+                  {/* Static Status Label — only changes when user clicks Edit or Buy/Undo */}
+                  <span
+                    className={`h-[28px] px-3 rounded-lg text-[11.5px] font-semibold border inline-flex items-center shrink-0 select-none ${
                       item.status === "Purchased"
                         ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                         : isRefunded
@@ -487,17 +480,8 @@ export function CollectionsView({
                         : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]"
                     }`}
                   >
-                    {!statusOptions.includes(item.status) && (
-                      <option value={item.status} className="bg-[#111216] text-white">
-                        {item.status}
-                      </option>
-                    )}
-                    {statusOptions.map((st) => (
-                      <option key={st} value={st} className="bg-[#111216] text-white">
-                        {st}
-                      </option>
-                    ))}
-                  </select>
+                    {item.status}
+                  </span>
 
                   <div className="min-w-0">
                     <div className="text-[14px] font-semibold text-[var(--text-primary)] truncate">

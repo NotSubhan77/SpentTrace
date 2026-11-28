@@ -280,7 +280,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.1"}
+            appVersion={state.app_version || "0.00.2"}
           />
 
           <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
@@ -440,32 +440,6 @@ export default function SpendTraceApp() {
                       onAddItem={(item) =>
                         runMutation(() => api.upsertCollectionItem(item))
                       }
-                      onUpdateItemStatus={(item, newStatus) => {
-                        const isPurchased = newStatus.toLowerCase() === "purchased";
-                        const cur = currentMonthKey();
-                        const ym = monthAsYm(activeMonth);
-                        const pDate = isPurchased
-                          ? item.purchased_date ||
-                            (activeMonth.year === cur.year &&
-                            activeMonth.month === cur.month
-                              ? cur.year * 10000 +
-                                cur.month * 100 +
-                                new Date().getDate()
-                              : activeMonth.year * 10000 +
-                                activeMonth.month * 100 +
-                                Math.min(15, daysInMonth(activeMonth)))
-                          : null;
-                        return runMutation(() =>
-                          api.upsertCollectionItem({
-                            ...item,
-                            status: newStatus,
-                            purchased_month: isPurchased
-                              ? item.purchased_month || ym
-                              : null,
-                            purchased_date: pDate,
-                          })
-                        );
-                      }}
                       onEditItem={(item) => setEditingItem(item)}
                       onDeleteItem={(id) =>
                         runMutation(() => api.deleteCollectionItem(id))
@@ -536,7 +510,6 @@ export default function SpendTraceApp() {
                       onDeleteSub={(id) =>
                         runMutation(() => api.deleteSubscription(id))
                       }
-                      onEditCategory={(c) => setEditingCategory(c)}
                     />
                   )}
 

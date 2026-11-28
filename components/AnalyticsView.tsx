@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -19,7 +19,6 @@ import {
 import { Target, Repeat, Plus, Trash2, Check, Pencil } from "lucide-react";
 import {
   AppStatePayload,
-  Category,
   Cents,
   MonthKey,
   MONTHS_SHORT,
@@ -44,8 +43,28 @@ interface AnalyticsViewProps {
   onEditSub: (s: Subscription) => void;
   onPaySub: (s: Subscription) => Promise<void>;
   onDeleteSub: (id: string) => Promise<void>;
-  onEditCategory: (c: Category) => void;
 }
+
+const TOOLTIP_CONTENT_STYLE: React.CSSProperties = {
+  background: "var(--bg-card-solid)",
+  border: "1px solid var(--border-strong)",
+  borderRadius: "12px",
+  fontSize: "12.5px",
+  color: "var(--text-primary)",
+  boxShadow: "var(--card-shadow)",
+  backdropFilter: "blur(18px)",
+};
+
+const TOOLTIP_ITEM_STYLE: React.CSSProperties = {
+  color: "var(--text-primary)",
+  fontWeight: 600,
+};
+
+const TOOLTIP_LABEL_STYLE: React.CSSProperties = {
+  color: "var(--text-secondary)",
+  fontWeight: 700,
+  marginBottom: "4px",
+};
 
 function CircularRing({ fraction, color }: { fraction: number; color: string }) {
   const clamped = Math.max(0, Math.min(1, fraction));
@@ -93,8 +112,9 @@ export function AnalyticsView({
   onEditSub,
   onPaySub,
   onDeleteSub,
-  onEditCategory,
 }: AnalyticsViewProps) {
+  const [catFilter, setCatFilter] = useState<"all" | "active">("all");
+
   const ym = monthAsYm(activeMonth);
   const start = monthStartDate(activeMonth);
   const end = monthEndDate(activeMonth);
@@ -104,14 +124,42 @@ export function AnalyticsView({
   const { grouped6m, dailySpend, dailyCum, catSpend, totalSpent, donutSlices } = useMemo(() => {
     const daily = new Array<number>(days).fill(0);
     const byCat = new Map<string, Cents>();
+    const bySlice = new Map<string, { name: string; color: string; value: number }>();
     let spent = 0;
+
+    const catLookup = new Map(state.categories.map((c) => [c.id, c]));
+    const colLookup = new Map(state.collections.map((c) => [c.id, c]));
+    const itemLookup = new Map(state.collection_items.map((i) => [i.id, i]));
 
     for (const e of state.expenses) {
       if (e.date >= start && e.date <= end && e.amount < 0) {
-        spent += -e.amount;
-        byCat.set(e.category_id, (byCat.get(e.category_id) ?? 0) + -e.amount);
+        const absAmt = -e.amount;
+        spent += absAmt;
+        byCat.set(e.category_id, (byCat.get(e.category_id) ?? 0) + absAmt);
         const idx = Math.max(0, Math.min(days - 1, (e.date % 100) - 1));
-        daily[idx] += -e.amount / 100;
+        daily[idx] += absAmt / 100;
+
+        // Show Collection name in Pie Chart when linked to a Collection item!
+        const linkedItem = e.linked_item_id ? itemLookup.get(e.linked_item_id) : null;
+        const linkedCol = linkedItem ? colLookup.get(linkedItem.collection_id) : null;
+        if (linkedCol) {
+          const key = `col:${linkedCol.id}`;
+          const prev = bySlice.get(key);
+          bySlice.set(key, {
+            name: linkedCol.name,
+            color: linkedCol.color || "#CBD5E1",
+            value: (prev?.value ?? 0) + absAmt / 100,
+          });
+        } else {
+          const cat = catLookup.get(e.category_id);
+          const key = `cat:${e.category_id}`;
+          const prev = bySlice.get(key);
+          bySlice.set(key, {
+            name: cat?.name ?? "Other",
+            color: cat?.color ?? "#94A3B8",
+            value: (prev?.value ?? 0) + absAmt / 100,
+          });
+        }
       }
     }
 
@@ -145,13 +193,9 @@ export function AnalyticsView({
       };
     });
 
-    const slices = state.categories
-      .map((c) => ({
-        name: c.name,
-        color: c.color,
-        value: (byCat.get(c.id) ?? 0) / 100,
-      }))
-      .filter((s) => s.value > 0);
+    const slices = Array.from(bySlice.values())
+      .filter((s) => s.value > 0)
+      .sort((a, b) => b.value - a.value);
 
     return {
       grouped6m: six,
@@ -161,16 +205,34 @@ export function AnalyticsView({
       totalSpent: spent,
       donutSlices: slices,
     };
-  }, [state.expenses, state.categories, activeMonth, start, end, days, budget]);
+  }, [
+    state.expenses,
+    state.categories,
+    state.collections,
+    state.collection_items,
+    activeMonth,
+    start,
+    end,
+    days,
+    budget,
+  ]);
 
-  // Optimized Category Limits vs. Actual: show ALL non-Income categories (including newly created ones!)
-  const categoryRows = useMemo(() => {
+  // At-a-glance Category Limits vs. Actual (no clutter edit button!)
+  const { categoryRows, totalCapped, totalCappedSpent, overCount } = useMemo(() => {
+    let cappedSum = 0;
+    let cappedSpentSum = 0;
+
     const rows = state.categories
       .filter((c) => c.name.toLowerCase() !== "income")
       .map((c) => {
         const spent = catSpend.get(c.id) ?? 0;
         const limit = c.monthly_limit ?? 0;
+        if (limit > 0) {
+          cappedSum += limit;
+          cappedSpentSum += spent;
+        }
         const over = limit > 0 && spent > limit;
+        const near = limit > 0 && !over && spent / limit >= 0.8;
         const pct =
           limit > 0
             ? Math.round((spent / limit) * 100)
@@ -178,20 +240,29 @@ export function AnalyticsView({
             ? Math.round((spent / totalSpent) * 100)
             : 0;
         const barWidth = Math.min(100, pct);
-        return { cat: c, spent, limit, over, pct, barWidth };
+        return { cat: c, spent, limit, over, near, pct, barWidth };
       });
 
-    // Sort: over-budget first -> active spend -> has limit -> newly created (0 spend, no limit)
     rows.sort((a, b) => {
       if (a.over !== b.over) return a.over ? -1 : 1;
       if (a.spent !== b.spent) return b.spent - a.spent;
       if ((a.limit > 0) !== (b.limit > 0)) return a.limit > 0 ? -1 : 1;
       return a.cat.name.localeCompare(b.cat.name);
     });
-    return rows;
+
+    return {
+      categoryRows: rows,
+      totalCapped: cappedSum,
+      totalCappedSpent: cappedSpentSum,
+      overCount: rows.filter((r) => r.over).length,
+    };
   }, [state.categories, catSpend, totalSpent]);
 
-  const overCount = categoryRows.filter((r) => r.over).length;
+  const displayedCatRows =
+    catFilter === "active"
+      ? categoryRows.filter((r) => r.spent > 0 || r.over)
+      : categoryRows;
+
   const maxDay = Math.max(1, ...dailySpend);
   const noSpendDays = dailySpend.filter((d) => d === 0).length;
   const subTotal = state.subscriptions
@@ -200,7 +271,7 @@ export function AnalyticsView({
 
   return (
     <div className="space-y-3.5 pb-24">
-      {/* Row 1: 6-Month Bars + Daily Burn Curve — STRICTLY EQUAL 300px height! */}
+      {/* Row 1: 6-Month Bars + Daily Burn Curve — STRICTLY EQUAL 300px height */}
       <div className="grid grid-cols-2 gap-3.5 items-stretch">
         <div className="m-card p-5 h-[300px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
@@ -216,7 +287,11 @@ export function AnalyticsView({
           </div>
           <div className="flex-1 min-h-0">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={grouped6m} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
+              <BarChart
+                data={grouped6m}
+                barGap={6}
+                margin={{ top: 6, right: 6, left: -18, bottom: 0 }}
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
                 <XAxis
                   dataKey="month"
@@ -231,28 +306,33 @@ export function AnalyticsView({
                   hide={state.privacy_mode}
                 />
                 <Tooltip
+                  wrapperStyle={{ zIndex: 40 }}
+                  cursor={{
+                    fill:
+                      state.theme === "dark"
+                        ? "rgba(255, 255, 255, 0.06)"
+                        : "rgba(15, 23, 42, 0.05)",
+                    radius: 8,
+                  }}
                   formatter={(v: number, n: string) => [
                     formatMoney(Math.round(v * 100), state.currency, state.privacy_mode),
                     n === "income" ? "Income" : "Spent",
                   ]}
-                  contentStyle={{
-                    background: "var(--bg-elevated)",
-                    border: "1px solid var(--border-strong)",
-                    borderRadius: "10px",
-                    fontSize: "12px",
-                  }}
+                  contentStyle={TOOLTIP_CONTENT_STYLE}
+                  itemStyle={TOOLTIP_ITEM_STYLE}
+                  labelStyle={TOOLTIP_LABEL_STYLE}
                 />
                 <Bar
                   dataKey="income"
                   fill={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
-                  radius={[5, 5, 0, 0]}
-                  maxBarSize={22}
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={24}
                 />
                 <Bar
                   dataKey="spent"
-                  fill={state.theme === "dark" ? "#64748b" : "#94a3b8"}
-                  radius={[5, 5, 0, 0]}
-                  maxBarSize={22}
+                  fill={state.theme === "dark" ? "#7c8aa0" : "#64748b"}
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={24}
                 />
               </BarChart>
             </ResponsiveContainer>
@@ -273,8 +353,16 @@ export function AnalyticsView({
               <AreaChart data={dailyCum} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
                 <defs>
                   <linearGradient id="anaBurnGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"} stopOpacity={0.28} />
-                    <stop offset="100%" stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"} stopOpacity={0.01} />
+                    <stop
+                      offset="0%"
+                      stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
+                      stopOpacity={0.28}
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
+                      stopOpacity={0.01}
+                    />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
@@ -292,16 +380,14 @@ export function AnalyticsView({
                   hide={state.privacy_mode}
                 />
                 <Tooltip
+                  wrapperStyle={{ zIndex: 40 }}
                   formatter={(v: number, n: string) => [
                     formatMoney(Math.round(v * 100), state.currency, state.privacy_mode),
                     n === "spent" ? "Cumulative" : "Ideal",
                   ]}
-                  contentStyle={{
-                    background: "var(--bg-elevated)",
-                    border: "1px solid var(--border-strong)",
-                    borderRadius: "10px",
-                    fontSize: "12px",
-                  }}
+                  contentStyle={TOOLTIP_CONTENT_STYLE}
+                  itemStyle={TOOLTIP_ITEM_STYLE}
+                  labelStyle={TOOLTIP_LABEL_STYLE}
                 />
                 <Line
                   type="monotone"
@@ -324,115 +410,171 @@ export function AnalyticsView({
         </div>
       </div>
 
-      {/* Row 2: Optimized Category Limits vs Actual + Daily Heatmap & Donut — STRICTLY EQUAL 340px height! */}
+      {/* Row 2: At-a-Glance Category Limits vs Actual + Daily Heatmap & Donut — EQUAL 344px height */}
       <div className="grid grid-cols-2 gap-3.5 items-stretch">
-        <div className="m-card p-5 h-[340px] flex flex-col">
+        <div className="m-card p-5 h-[344px] flex flex-col">
           <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
-            <div>
+            <div className="flex items-center gap-2">
               <span className="text-[15px] font-semibold">Category Limits vs. Actual</span>
-              <span className="ml-2 text-[11px] text-[var(--text-muted)]">
-                {categoryRows.length} categories
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                  overCount > 0
+                    ? "bg-[var(--red-soft)] text-[var(--red)]"
+                    : "bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                }`}
+              >
+                {overCount > 0 ? `${overCount} over` : "Healthy"}
               </span>
             </div>
-            {overCount > 0 ? (
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--red-soft)] text-[var(--red)]">
-                {overCount} over limit
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                All within limits
-              </span>
-            )}
+
+            <div className="h-[28px] p-0.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center shrink-0">
+              {(
+                [
+                  ["all", `All (${categoryRows.length})`],
+                  ["active", "Active"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setCatFilter(key)}
+                  className={`h-full px-2.5 rounded-[6px] text-[11px] font-semibold cursor-pointer transition-colors ${
+                    catFilter === key
+                      ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
-            {categoryRows.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">
-                No spending categories yet. Create one in Settings.
+          {/* Compact At-a-Glance Summary Strip */}
+          <div className="grid grid-cols-3 gap-2 mb-3 shrink-0">
+            <div className="m-elevated px-3 py-2">
+              <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider">
+                Spent
+              </div>
+              <div className="text-[13px] font-bold text-[var(--text-primary)] truncate">
+                {formatMoney(totalSpent, state.currency, state.privacy_mode)}
+              </div>
+            </div>
+            <div className="m-elevated px-3 py-2">
+              <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider">
+                Total Limits
+              </div>
+              <div className="text-[13px] font-bold text-[var(--text-primary)] truncate">
+                {totalCapped > 0
+                  ? formatMoney(totalCapped, state.currency, state.privacy_mode)
+                  : "No caps"}
+              </div>
+            </div>
+            <div className="m-elevated px-3 py-2">
+              <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider">
+                Cap Left
+              </div>
+              <div
+                className={`text-[13px] font-bold truncate ${
+                  totalCapped > 0 && totalCapped - totalCappedSpent < 0
+                    ? "text-[var(--red)]"
+                    : "text-[var(--text-primary)]"
+                }`}
+              >
+                {totalCapped > 0
+                  ? formatMoney(
+                      totalCapped - totalCappedSpent,
+                      state.currency,
+                      state.privacy_mode
+                    )
+                  : "—"}
+              </div>
+            </div>
+          </div>
+
+          {/* Clean Scannable Category Bars (No clutter edit icon!) */}
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+            {displayedCatRows.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)] py-6 text-center">
+                {catFilter === "active"
+                  ? "No active category spending this month."
+                  : "No spending categories yet."}
               </p>
             ) : (
-              categoryRows.map(({ cat, spent, limit, over, pct, barWidth }) => {
+              displayedCatRows.map(({ cat, spent, limit, over, near, pct, barWidth }) => {
                 const diff = limit - spent;
                 return (
                   <div
                     key={cat.id}
-                    className="m-elevated px-3.5 py-2.5 space-y-2 transition-colors hover:border-[var(--border-strong)]"
+                    className="px-3 py-2 rounded-[11px] bg-[var(--bg-elevated)] border border-[var(--border-outer)] space-y-1.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 text-[12.5px]">
                       <div className="flex items-center gap-2 min-w-0">
                         <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-[var(--border-strong)]"
+                          className="w-2 h-2 rounded-full shrink-0 border border-[var(--border-strong)]"
                           style={{ backgroundColor: cat.color }}
                         />
-                        <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                        <span className="font-semibold text-[var(--text-primary)] truncate">
                           {cat.name}
                         </span>
-                        {limit > 0 ? (
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
-                              over
-                                ? "bg-[var(--red-soft)] text-[var(--red)]"
-                                : "bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                            }`}
-                          >
-                            {pct}%
-                          </span>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
-                            No limit
-                          </span>
-                        )}
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                            over
+                              ? "bg-[var(--red-soft)] text-[var(--red)]"
+                              : near
+                              ? "bg-[var(--amber-soft)] text-[var(--amber)]"
+                              : "bg-[var(--bg-card)] text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {limit > 0 ? (over ? `Over ${pct}%` : `${pct}%`) : "No cap"}
+                        </span>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right">
-                          <span
-                            className={`text-[12.5px] font-bold ${
-                              over ? "text-[var(--red)]" : "text-[var(--text-primary)]"
-                            }`}
-                          >
-                            {formatMoney(spent, state.currency, state.privacy_mode)}
-                          </span>
-                          {limit > 0 && (
-                            <span className="text-[11.5px] text-[var(--text-muted)]">
-                              {" "}
-                              / {formatMoney(limit, state.currency, state.privacy_mode)}
-                            </span>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => onEditCategory(cat)}
-                          title="Edit category limit"
-                          className="m-icon-btn !w-7 !h-7"
+                      <div className="shrink-0 text-right">
+                        <span
+                          className={`font-bold ${
+                            over ? "text-[var(--red)]" : "text-[var(--text-primary)]"
+                          }`}
                         >
-                          <Pencil size={12.5} />
-                        </button>
+                          {formatMoney(spent, state.currency, state.privacy_mode)}
+                        </span>
+                        {limit > 0 ? (
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            {" "}
+                            / {formatMoney(limit, state.currency, state.privacy_mode)}
+                          </span>
+                        ) : (
+                          spent > 0 && (
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                              {" "}
+                              ({pct}%)
+                            </span>
+                          )
+                        )}
                       </div>
                     </div>
 
-                    <div className="w-full h-1.5 rounded-full bg-[var(--bg-card)] overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-500"
                         style={{
                           width: `${barWidth}%`,
-                          backgroundColor: over ? "var(--red)" : "var(--accent)",
+                          backgroundColor: over
+                            ? "var(--red)"
+                            : limit > 0
+                            ? "var(--accent)"
+                            : "var(--text-secondary)",
                         }}
                       />
                     </div>
 
-                    <div className="flex items-center justify-between text-[10.5px] text-[var(--text-muted)]">
-                      <span>
-                        {limit > 0
-                          ? over
-                            ? `Over budget by ${formatMoney(-diff, state.currency, state.privacy_mode)}`
-                            : `${formatMoney(diff, state.currency, state.privacy_mode)} left this month`
-                          : spent > 0
-                          ? `${pct}% of monthly spending`
-                          : "Ready to track — click pencil to set a limit"}
-                      </span>
-                    </div>
+                    {limit > 0 && spent > 0 && (
+                      <div className="text-[10.5px] text-[var(--text-muted)] flex justify-end">
+                        {over
+                          ? `Exceeded by ${formatMoney(-diff, state.currency, state.privacy_mode)}`
+                          : `${formatMoney(diff, state.currency, state.privacy_mode)} remaining`}
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -440,7 +582,7 @@ export function AnalyticsView({
           </div>
         </div>
 
-        <div className="m-card p-5 h-[340px] flex flex-col">
+        <div className="m-card p-5 h-[344px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
             <span className="text-[15px] font-semibold">
               {MONTHS_SHORT[activeMonth.month - 1]} Daily Intensity Heatmap
@@ -484,7 +626,7 @@ export function AnalyticsView({
               })}
             </div>
 
-            <div className="relative w-[166px] h-[166px] shrink-0">
+            <div className="relative w-[172px] h-[172px] shrink-0">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
@@ -495,8 +637,8 @@ export function AnalyticsView({
                     }
                     dataKey="value"
                     nameKey="name"
-                    innerRadius={50}
-                    outerRadius={74}
+                    innerRadius={52}
+                    outerRadius={76}
                     paddingAngle={donutSlices.length > 1 ? 3 : 0}
                     stroke="none"
                   >
@@ -507,6 +649,17 @@ export function AnalyticsView({
                       <Cell key={idx} fill={s.color} />
                     ))}
                   </Pie>
+                  {donutSlices.length > 0 && (
+                    <Tooltip
+                      wrapperStyle={{ zIndex: 40, pointerEvents: "none" }}
+                      formatter={(val: number) =>
+                        formatMoney(Math.round(val * 100), state.currency, state.privacy_mode)
+                      }
+                      contentStyle={TOOLTIP_CONTENT_STYLE}
+                      itemStyle={TOOLTIP_ITEM_STYLE}
+                      labelStyle={TOOLTIP_LABEL_STYLE}
+                    />
+                  )}
                 </PieChart>
               </ResponsiveContainer>
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
@@ -520,7 +673,7 @@ export function AnalyticsView({
         </div>
       </div>
 
-      {/* Row 3: Savings Goals + Recurring Bills — STRICTLY EQUAL 320px height, WITH EDIT BUTTONS! */}
+      {/* Row 3: Savings Goals + Recurring Bills — STRICTLY EQUAL 320px height */}
       <div className="grid grid-cols-2 gap-3.5 items-stretch">
         <div className="m-card p-5 h-[320px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">

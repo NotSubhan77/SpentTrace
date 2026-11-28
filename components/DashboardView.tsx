@@ -88,37 +88,59 @@ export function DashboardView({
   const { spent, income, catBreakdown, dailyPace, recent } = useMemo(() => {
     let sp = 0;
     let inc = 0;
-    const byCat = new Map<string, Cents>();
+    const bySlice = new Map<string, { name: string; color: string; amount: Cents }>();
     const days = daysInMonth(activeMonth);
     const daily = new Array<number>(days).fill(0);
     const monthExps: Expense[] = [];
+
+    const catLookup = new Map<string, Category>(state.categories.map((c) => [c.id, c]));
+    const colLookup = new Map(state.collections.map((c) => [c.id, c]));
+    const itemLookup = new Map(state.collection_items.map((i) => [i.id, i]));
 
     for (const e of state.expenses) {
       if (e.date >= start && e.date <= end) {
         monthExps.push(e);
         if (e.amount < 0) {
-          sp += -e.amount;
-          byCat.set(e.category_id, (byCat.get(e.category_id) ?? 0) + -e.amount);
+          const absAmt = -e.amount;
+          sp += absAmt;
           const dayIdx = Math.max(0, Math.min(days - 1, (e.date % 100) - 1));
-          daily[dayIdx] += -e.amount / 100;
+          daily[dayIdx] += absAmt / 100;
+
+          // If expense is linked to a Collection item, show the Collection name in the Pie Chart!
+          const linkedItem = e.linked_item_id ? itemLookup.get(e.linked_item_id) : null;
+          const linkedCol = linkedItem ? colLookup.get(linkedItem.collection_id) : null;
+          if (linkedCol) {
+            const key = `col:${linkedCol.id}`;
+            const prev = bySlice.get(key);
+            bySlice.set(key, {
+              name: linkedCol.name,
+              color: linkedCol.color || "#CBD5E1",
+              amount: (prev?.amount ?? 0) + absAmt,
+            });
+          } else {
+            const cat = catLookup.get(e.category_id);
+            const key = `cat:${e.category_id}`;
+            const prev = bySlice.get(key);
+            bySlice.set(key, {
+              name: cat?.name ?? "Other",
+              color: cat?.color ?? "#94A3B8",
+              amount: (prev?.amount ?? 0) + absAmt,
+            });
+          }
         } else {
           inc += e.amount;
         }
       }
     }
 
-    const catMap = new Map<string, Category>(state.categories.map((c) => [c.id, c]));
-    const breakdown = Array.from(byCat.entries())
-      .map(([cid, amount]) => {
-        const c = catMap.get(cid);
-        return {
-          id: cid,
-          name: c?.name ?? "Other",
-          color: c?.color ?? "#94A3B8",
-          amount,
-          value: amount / 100,
-        };
-      })
+    const breakdown = Array.from(bySlice.entries())
+      .map(([id, s]) => ({
+        id,
+        name: s.name,
+        color: s.color,
+        amount: s.amount,
+        value: s.amount / 100,
+      }))
       .sort((a, b) => b.amount - a.amount);
 
     let cum = 0;
@@ -139,7 +161,16 @@ export function DashboardView({
       dailyPace: pace,
       recent: monthExps.slice(0, 10),
     };
-  }, [state.expenses, state.categories, activeMonth, start, end, budget]);
+  }, [
+    state.expenses,
+    state.categories,
+    state.collections,
+    state.collection_items,
+    activeMonth,
+    start,
+    end,
+    budget,
+  ]);
 
   const remaining = budget - spent;
   const pct = budget > 0 ? Math.min(1.5, spent / budget) : 0;
@@ -411,15 +442,26 @@ export function DashboardView({
                   </Pie>
                   {catBreakdown.length > 0 && (
                     <Tooltip
+                      wrapperStyle={{ zIndex: 40, pointerEvents: "none" }}
                       formatter={(val: number) =>
                         formatMoney(Math.round(val * 100), state.currency, state.privacy_mode)
                       }
                       contentStyle={{
-                        background: "var(--bg-elevated)",
+                        background: "var(--bg-card-solid)",
                         border: "1px solid var(--border-strong)",
-                        borderRadius: "10px",
-                        fontSize: "12px",
+                        borderRadius: "12px",
+                        fontSize: "12.5px",
                         color: "var(--text-primary)",
+                        boxShadow: "var(--card-shadow)",
+                        backdropFilter: "blur(18px)",
+                      }}
+                      itemStyle={{
+                        color: "var(--text-primary)",
+                        fontWeight: 600,
+                      }}
+                      labelStyle={{
+                        color: "var(--text-secondary)",
+                        fontWeight: 600,
                       }}
                     />
                   )}
@@ -495,15 +537,28 @@ export function DashboardView({
                   hide={state.privacy_mode}
                 />
                 <Tooltip
+                  wrapperStyle={{ zIndex: 40 }}
                   formatter={(val: number, name: string) => [
                     formatMoney(Math.round(val * 100), state.currency, state.privacy_mode),
                     name === "spent" ? "Actual" : "Ideal Pace",
                   ]}
                   contentStyle={{
-                    background: "var(--bg-elevated)",
+                    background: "var(--bg-card-solid)",
                     border: "1px solid var(--border-strong)",
-                    borderRadius: "10px",
-                    fontSize: "12px",
+                    borderRadius: "12px",
+                    fontSize: "12.5px",
+                    color: "var(--text-primary)",
+                    boxShadow: "var(--card-shadow)",
+                    backdropFilter: "blur(18px)",
+                  }}
+                  itemStyle={{
+                    color: "var(--text-primary)",
+                    fontWeight: 600,
+                  }}
+                  labelStyle={{
+                    color: "var(--text-secondary)",
+                    fontWeight: 700,
+                    marginBottom: "4px",
                   }}
                 />
                 <Line
