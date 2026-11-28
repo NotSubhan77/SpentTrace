@@ -1,0 +1,73 @@
+{
+  "name": "spendtrace",
+  "version": "0.0.1",
+  "description": "SpendTrace — Universal Personal & Business Finance Desktop App (Next.js + React + Electron)",
+  "author": "SpendTrace",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "dev": "next dev",
+    "build:web": "next build",
+    "electron": "electron .",
+    "build:win": "npm run build:web && electron-builder --win --dir",
+    "dist:win": "npm run build:web && electron-builder --win nsis portable"
+  },
+  "dependencies": {
+    "framer-motion": "^12.0.0",
+    "lucide-react": "^0.475.0",
+    "next": "^15.2.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "recharts": "^2.15.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0"
+  },
+  "build": {
+    "appId": "com.spendtrace.app",
+    "productName": "SpendTrace",
+    "copyright": "Copyright © 2026 SpendTrace",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "out/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SpendTrace",
+      "uninstallDisplayName": "SpendTrace",
+      "artifactName": "SpendTrace-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "SpendTrace-Portable-${version}.exe"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "electron/icons/icon.ico"
+    }
+  }
+}

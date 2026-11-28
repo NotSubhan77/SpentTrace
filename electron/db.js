@@ -1,0 +1,1138 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const crypto = require("node:crypto");
+const { DatabaseSync } = require("node:sqlite");
+
+const DEFAULT_GEMINI_KEY = process.env.GEMINI_API_KEY || "";
+
+const APP_DISPLAY_VERSION = "0.00.1";
+const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
+
+function defaultDbPath() {
+  const localAppData =
+    process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  return path.join(localAppData, "ActualRS", "Tracker", "data", "tracker-v2.sqlite");
+}
+
+function defaultBackupDir() {
+  const localAppData =
+    process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  return path.join(localAppData, "ActualRS", "Tracker", "backups");
+}
+
+function detectGoogleDriveFolder() {
+  const candidates = [
+    "G:\\My Drive",
+    "H:\\My Drive",
+    path.join(os.homedir(), "Google Drive", "My Drive"),
+    path.join(os.homedir(), "Google Drive"),
+  ];
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c) && fs.statSync(c).isDirectory()) {
+        return path.join(c, "SpendTrace Backups");
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return "";
+}
+
+/** Detect default currency symbol from OS locale & timezone (e.g. India -> ₹). */
+function detectLocationCurrency() {
+  try {
+    const opts = Intl.DateTimeFormat().resolvedOptions();
+    const tz = (opts.timeZone || "").toLowerCase();
+    const locale = (opts.locale || "").toUpperCase();
+
+    if (tz.includes("kolkata") || tz.includes("calcutta") || locale.endsWith("-IN")) return "₹";
+    if (tz.includes("london") || locale.endsWith("-GB")) return "£";
+    if (tz.includes("tokyo") || locale.endsWith("-JP")) return "¥";
+    if (tz.includes("dubai") || tz.includes("muscat") || locale.endsWith("-AE")) return "AED ";
+    if (tz.includes("singapore") || locale.endsWith("-SG")) return "S$";
+    if (tz.includes("zurich") || locale.endsWith("-CH")) return "CHF ";
+    if (tz.includes("seoul") || locale.endsWith("-KR")) return "₩";
+    if (tz.includes("shanghai") || tz.includes("beijing") || locale.endsWith("-CN")) return "CN¥";
+    if (tz.includes("sao_paulo") || locale.endsWith("-BR")) return "R$";
+    if (tz.includes("johannesburg") || locale.endsWith("-ZA")) return "R";
+    if (tz.includes("sydney") || tz.includes("melbourne") || locale.endsWith("-AU")) return "A$";
+    if (tz.includes("toronto") || tz.includes("vancouver") || locale.endsWith("-CA")) return "C$";
+    if (tz.startsWith("europe/")) return "€";
+  } catch {
+    // ignore
+  }
+  return "$";
+}
+
+function todayIntDate() {
+  const d = new Date();
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+
+function currentMonthKey() {
+  const d = new Date();
+  return { year: d.getFullYear(), month: d.getMonth() + 1 };
+}
+
+function monthAsYm(mk) {
+  return `${String(mk.year).padStart(4, "0")}-${String(mk.month).padStart(2, "0")}`;
+}
+
+function daysInMonth(mk) {
+  return new Date(mk.year, mk.month, 0).getDate();
+}
+
+const DEFAULT_STATUS_OPTIONS = ["Wishlist", "Owned", "Purchased", "Gifted", "Refunded"];
+
+function parseStatusOptions(raw) {
+  if (!raw) return [...DEFAULT_STATUS_OPTIONS];
+  try {
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr) && arr.length > 0) {
+      return arr.map((s) => String(s).trim()).filter(Boolean);
+    }
+  } catch {
+    // ignore
+  }
+  return [...DEFAULT_STATUS_OPTIONS];
+}
+
+// Maps each preset key to its core collection IDs so deleting a collection accurately updates Active Pack state!
+const PRESET_COLLECTION_MAP = {
+  personal_gamer: ["col_games", "col_tech"],
+  freelancer_creator: ["col_gear"],
+  small_business: ["col_assets"],
+  student: ["col_student"],
+  retail_ecom: ["col_inventory"],
+  family_home: ["col_home"],
+  healthcare_clinic: ["col_clinic"],
+  real_estate: ["col_property"],
+  hospitality_food: ["col_kitchen"],
+};
+
+class SpendTraceDb {
+  constructor(dbPath) {
+    this.path = dbPath;
+    if (dbPath !== ":memory:") {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
+    this.conn = new DatabaseSync(dbPath);
+    this.initSchema();
+  }
+
+  initSchema() {
+    this.conn.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA foreign_keys = ON;
+
+      CREATE TABLE IF NOT EXISTS v2_preferences (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_categories (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL,
+        monthly_limit INTEGER
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_expenses (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        category_id TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        date INTEGER NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        linked_item_id TEXT,
+        tax_deductible INTEGER NOT NULL DEFAULT 0,
+        account_id TEXT NOT NULL DEFAULT '',
+        project TEXT NOT NULL DEFAULT '',
+        reimbursable INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_monthly_budgets (
+        month TEXT PRIMARY KEY,
+        amount INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_collections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        color TEXT NOT NULL,
+        default_category_id TEXT NOT NULL,
+        default_monthly_budget INTEGER NOT NULL DEFAULT 0,
+        sector TEXT NOT NULL DEFAULT 'General',
+        wishlist_label TEXT NOT NULL DEFAULT 'Wishlist',
+        owned_label TEXT NOT NULL DEFAULT 'Owned',
+        status_options TEXT NOT NULL DEFAULT '["Wishlist","Owned","Purchased","Gifted","Refunded"]'
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_collection_items (
+        id TEXT PRIMARY KEY,
+        collection_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        price INTEGER NOT NULL,
+        subtitle TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'Wishlist',
+        purchased_month TEXT,
+        purchased_date INTEGER
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_collection_month_budgets (
+        collection_id TEXT NOT NULL,
+        month TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        PRIMARY KEY (collection_id, month)
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_goals (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        target_amount INTEGER NOT NULL,
+        saved_amount INTEGER NOT NULL DEFAULT 0,
+        color TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT ''
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_subscriptions (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        category_id TEXT NOT NULL,
+        billing_day INTEGER NOT NULL DEFAULT 1,
+        active INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_accounts (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        account_type TEXT NOT NULL DEFAULT 'Bank',
+        opening_balance INTEGER NOT NULL DEFAULT 0,
+        notes TEXT NOT NULL DEFAULT ''
+      );
+
+      CREATE TABLE IF NOT EXISTS v2_invoices (
+        id TEXT PRIMARY KEY,
+        invoice_number TEXT NOT NULL,
+        client_name TEXT NOT NULL,
+        project TEXT NOT NULL DEFAULT '',
+        amount INTEGER NOT NULL,
+        due_date INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Draft',
+        notes TEXT NOT NULL DEFAULT '',
+        linked_expense_id TEXT
+      );
+    `);
+
+    const addColIfMissing = (sql) => {
+      try {
+        this.conn.exec(sql);
+      } catch {
+        // column already exists
+      }
+    };
+    addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN tax_deductible INTEGER NOT NULL DEFAULT 0");
+    addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN account_id TEXT NOT NULL DEFAULT ''");
+    addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN project TEXT NOT NULL DEFAULT ''");
+    addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN reimbursable INTEGER NOT NULL DEFAULT 0");
+    addColIfMissing("ALTER TABLE v2_categories ADD COLUMN monthly_limit INTEGER");
+    addColIfMissing("ALTER TABLE v2_collections ADD COLUMN sector TEXT NOT NULL DEFAULT 'General'");
+    addColIfMissing("ALTER TABLE v2_collections ADD COLUMN wishlist_label TEXT NOT NULL DEFAULT 'Wishlist'");
+    addColIfMissing("ALTER TABLE v2_collections ADD COLUMN owned_label TEXT NOT NULL DEFAULT 'Owned'");
+    addColIfMissing(
+      "ALTER TABLE v2_collections ADD COLUMN status_options TEXT NOT NULL DEFAULT '[\"Wishlist\",\"Owned\",\"Purchased\",\"Gifted\",\"Refunded\"]'"
+    );
+
+    const accCnt = Number(this.conn.prepare("SELECT COUNT(*) AS cnt FROM v2_accounts").get()?.cnt ?? 0);
+    if (accCnt === 0) {
+      this.upsertAccount({
+        id: "acc_main",
+        name: "Primary Account",
+        account_type: "Bank",
+        opening_balance: 0,
+        notes: "Default operating account",
+      });
+    }
+  }
+
+  isEmpty() {
+    const row = this.conn.prepare("SELECT COUNT(*) AS cnt FROM v2_categories").get();
+    return Number(row?.cnt ?? 0) === 0;
+  }
+
+  getPref(key) {
+    const row = this.conn.prepare("SELECT value FROM v2_preferences WHERE key = ?").get(key);
+    return row ? String(row.value) : null;
+  }
+
+  setPref(key, value) {
+    this.conn
+      .prepare(
+        "INSERT INTO v2_preferences(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+      )
+      .run(key, String(value));
+  }
+
+  /**
+   * Dynamically validates installed presets against existing collections so
+   * if a user deletes a preset's collection(s), it NO LONGER falsely shows "Active Pack"!
+   */
+  getInstalledPresets() {
+    const raw = this.getPref("installed_presets") || "";
+    const stored = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const existingColIds = new Set(this.getCollections().map((c) => c.id));
+    const active = stored.filter((key) => {
+      const expectedCols = PRESET_COLLECTION_MAP[key];
+      if (!expectedCols || expectedCols.length === 0) return true;
+      return expectedCols.some((cid) => existingColIds.has(cid));
+    });
+    if (active.length !== stored.length) {
+      this.setPref("installed_presets", active.join(","));
+    }
+    return active;
+  }
+
+  markPresetInstalled(key) {
+    const list = this.getInstalledPresets();
+    if (!list.includes(key)) list.push(key);
+    this.setPref("installed_presets", list.join(","));
+  }
+
+  getCategories() {
+    return this.conn
+      .prepare("SELECT id, name, color, monthly_limit FROM v2_categories ORDER BY name ASC")
+      .all()
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        color: r.color,
+        monthly_limit: r.monthly_limit == null ? null : Number(r.monthly_limit),
+      }));
+  }
+
+  upsertCategory(c) {
+    this.conn
+      .prepare(
+        `INSERT INTO v2_categories(id, name, color, monthly_limit) VALUES(?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color, monthly_limit=excluded.monthly_limit`
+      )
+      .run(c.id, c.name, c.color, c.monthly_limit == null ? null : Math.trunc(c.monthly_limit));
+  }
+
+  deleteCategory(id) {
+    this.conn.prepare("DELETE FROM v2_categories WHERE id = ?").run(id);
+  }
+
+  getExpenses() {
+    return this.conn
+      .prepare(
+        "SELECT id, title, category_id, amount, date, notes, linked_item_id, tax_deductible, account_id, project, reimbursable FROM v2_expenses ORDER BY date DESC, rowid DESC"
+      )
+      .all()
+      .map((r) => ({
+        id: r.id,
+        title: r.title,
+        category_id: r.category_id,
+        amount: Number(r.amount),
+        date: Number(r.date),
+        notes: r.notes || "",
+        linked_item_id: r.linked_item_id ?? null,
+        tax_deductible: Number(r.tax_deductible) !== 0,
+        account_id: r.account_id || "acc_main",
+        project: r.project || "",
+        reimbursable: Number(r.reimbursable) !== 0,
+      }));
+  }
+
+  upsertExpense(e) {
+    this.conn
+      .prepare(
+        `INSERT INTO v2_expenses(id, title, category_id, amount, date, notes, linked_item_id, tax_deductible, account_id, project, reimbursable)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           title=excluded.title, category_id=excluded.category_id, amount=excluded.amount,
+           date=excluded.date, notes=excluded.notes, linked_item_id=excluded.linked_item_id,
+           tax_deductible=excluded.tax_deductible, account_id=excluded.account_id,
+           project=excluded.project, reimbursable=excluded.reimbursable`
+      )
+      .run(
+        e.id,
+        e.title,
+        e.category_id,
+        Math.trunc(e.amount),
+        Math.trunc(e.date),
+        e.notes || "",
+        e.linked_item_id ?? null,
+        e.tax_deductible ? 1 : 0,
+        e.account_id || "acc_main",
+        e.project || "",
+        e.reimbursable ? 1 : 0
+      );
+  }
+
+  deleteExpense(id) {
+    this.conn.prepare("DELETE FROM v2_expenses WHERE id = ?").run(id);
+  }
+
+  deleteExpenseForItem(itemId) {
+    this.conn.prepare("DELETE FROM v2_expenses WHERE linked_item_id = ?").run(itemId);
+  }
+
+  getMonthlyBudgets() {
+    const out = {};
+    for (const r of this.conn.prepare("SELECT month, amount FROM v2_monthly_budgets").all()) {
+      out[r.month] = Number(r.amount);
+    }
+    return out;
+  }
+
+  setMonthlyBudget(ym, amount) {
+    this.conn
+      .prepare(
+        "INSERT INTO v2_monthly_budgets(month, amount) VALUES(?, ?) ON CONFLICT(month) DO UPDATE SET amount=excluded.amount"
+      )
+      .run(ym, Math.trunc(amount));
+  }
+
+  getCollections() {
+    return this.conn
+      .prepare(
+        "SELECT id, name, description, color, default_category_id, default_monthly_budget, sector, wishlist_label, owned_label, status_options FROM v2_collections ORDER BY rowid ASC"
+      )
+      .all()
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        description: r.description || "",
+        color: r.color,
+        default_category_id: r.default_category_id,
+        default_monthly_budget: Number(r.default_monthly_budget),
+        sector: r.sector || "General",
+        wishlist_label: r.wishlist_label || "Wishlist",
+        owned_label: r.owned_label || "Owned",
+        status_options: parseStatusOptions(r.status_options),
+      }));
+  }
+
+  upsertCollection(c) {
+    const opts = Array.isArray(c.status_options) && c.status_options.length > 0
+      ? c.status_options
+      : DEFAULT_STATUS_OPTIONS;
+    this.conn
+      .prepare(
+        `INSERT INTO v2_collections(id, name, description, color, default_category_id, default_monthly_budget, sector, wishlist_label, owned_label, status_options)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name=excluded.name, description=excluded.description, color=excluded.color,
+           default_category_id=excluded.default_category_id, default_monthly_budget=excluded.default_monthly_budget,
+           sector=excluded.sector, wishlist_label=excluded.wishlist_label, owned_label=excluded.owned_label,
+           status_options=excluded.status_options`
+      )
+      .run(
+        c.id,
+        c.name,
+        c.description || "",
+        c.color,
+        c.default_category_id,
+        Math.trunc(c.default_monthly_budget || 0),
+        c.sector || "General",
+        c.wishlist_label || opts[0] || "Wishlist",
+        c.owned_label || opts[1] || "Owned",
+        JSON.stringify(opts)
+      );
+  }
+
+  deleteCollection(id) {
+    this.conn.prepare("DELETE FROM v2_collection_items WHERE collection_id = ?").run(id);
+    this.conn.prepare("DELETE FROM v2_collection_month_budgets WHERE collection_id = ?").run(id);
+    this.conn.prepare("DELETE FROM v2_collections WHERE id = ?").run(id);
+    // Re-sync installed presets immediately
+    this.getInstalledPresets();
+  }
+
+  getCollectionItems() {
+    const normalizeStatus = (s) => {
+      const low = String(s || "Wishlist").trim();
+      if (low.toLowerCase() === "wishlist") return "Wishlist";
+      if (low.toLowerCase() === "purchased") return "Purchased";
+      if (low.toLowerCase() === "owned") return "Owned";
+      if (low.toLowerCase() === "gifted") return "Gifted";
+      if (low.toLowerCase() === "refunded") return "Refunded";
+      return low;
+    };
+    return this.conn
+      .prepare(
+        "SELECT id, collection_id, name, price, subtitle, notes, status, purchased_month, purchased_date FROM v2_collection_items ORDER BY rowid DESC"
+      )
+      .all()
+      .map((r) => ({
+        id: r.id,
+        collection_id: r.collection_id,
+        name: r.name,
+        price: Number(r.price),
+        subtitle: r.subtitle || "",
+        notes: r.notes || "",
+        status: normalizeStatus(r.status),
+        purchased_month: r.purchased_month ?? null,
+        purchased_date: r.purchased_date == null ? null : Number(r.purchased_date),
+      }));
+  }
+
+  upsertCollectionItem(it) {
+    const statusStr = String(it.status || "Wishlist").trim();
+    // If user changes a previously purchased item to Refunded or Wishlist, remove linked debit!
+    if (["refunded", "wishlist", "returned", "cancelled"].includes(statusStr.toLowerCase())) {
+      this.deleteExpenseForItem(it.id);
+    }
+    this.conn
+      .prepare(
+        `INSERT INTO v2_collection_items(id, collection_id, name, price, subtitle, notes, status, purchased_month, purchased_date)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           collection_id=excluded.collection_id, name=excluded.name, price=excluded.price,
+           subtitle=excluded.subtitle, notes=excluded.notes, status=excluded.status,
+           purchased_month=excluded.purchased_month, purchased_date=excluded.purchased_date`
+      )
+      .run(
+        it.id,
+        it.collection_id,
+        it.name,
+        Math.trunc(it.price || 0),
+        it.subtitle || "",
+        it.notes || "",
+        statusStr,
+        it.purchased_month ?? null,
+        it.purchased_date == null ? null : Math.trunc(it.purchased_date)
+      );
+  }
+
+  deleteCollectionItem(id) {
+    this.deleteExpenseForItem(id);
+    this.conn.prepare("DELETE FROM v2_collection_items WHERE id = ?").run(id);
+  }
+
+  getCollectionMonthBudgets() {
+    const out = {};
+    for (const r of this.conn
+      .prepare("SELECT collection_id, month, amount FROM v2_collection_month_budgets")
+      .all()) {
+      out[`${r.collection_id}|${r.month}`] = Number(r.amount);
+    }
+    return out;
+  }
+
+  setCollectionMonthBudget(collectionId, ym, amount) {
+    this.conn
+      .prepare(
+        `INSERT INTO v2_collection_month_budgets(collection_id, month, amount) VALUES(?, ?, ?)
+         ON CONFLICT(collection_id, month) DO UPDATE SET amount=excluded.amount`
+      )
+      .run(collectionId, ym, Math.trunc(amount));
+  }
+
+  purchaseItemInMonth(itemId, collectionId, year, month) {
+    const item = this.getCollectionItems().find((i) => i.id === itemId);
+    const col = this.getCollections().find((c) => c.id === collectionId);
+    if (!item || !col) throw new Error("Item or collection not found");
+
+    const mk = { year, month };
+    const ym = monthAsYm(mk);
+    const cur = currentMonthKey();
+    const date =
+      year === cur.year && month === cur.month
+        ? todayIntDate()
+        : year * 10000 + month * 100 + Math.min(15, daysInMonth(mk));
+
+    this.upsertCollectionItem({
+      ...item,
+      status: "Purchased",
+      purchased_month: ym,
+      purchased_date: date,
+    });
+
+    this.deleteExpenseForItem(item.id);
+    this.upsertExpense({
+      id: crypto.randomUUID(),
+      title: item.name,
+      category_id: col.default_category_id,
+      amount: -Math.abs(item.price),
+      date,
+      notes: item.subtitle ? `${col.name} • ${item.subtitle}` : col.name,
+      linked_item_id: item.id,
+      tax_deductible: false,
+      account_id: "acc_main",
+      project: col.sector !== "General" ? col.sector : "",
+      reimbursable: false,
+    });
+  }
+
+  unpurchaseItem(itemId) {
+    const item = this.getCollectionItems().find((i) => i.id === itemId);
+    if (!item) throw new Error("Item not found");
+    this.upsertCollectionItem({
+      ...item,
+      status: "Wishlist",
+      purchased_month: null,
+      purchased_date: null,
+    });
+    this.deleteExpenseForItem(item.id);
+  }
+
+  getGoals() {
+    return this.conn
+      .prepare("SELECT id, name, target_amount, saved_amount, color, note FROM v2_goals ORDER BY rowid ASC")
+      .all()
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        target_amount: Number(r.target_amount),
+        saved_amount: Number(r.saved_amount),
+        color: r.color,
+        note: r.note || "",
+      }));
+  }
+
+  upsertGoal(g) {
+    this.conn
+      .prepare(
+        `INSERT INTO v2_goals(id, name, target_amount, saved_amount, color, note) VALUES(?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name=excluded.name, target_amount=excluded.target_amount, saved_amount=excluded.saved_amount,
+           color=excluded.color, note=excluded.note`
+      )
+      .run(
+        g.id,
+        g.name,
+        Math.trunc(g.target_amount),
+        Math.trunc(g.saved_amount || 0),
+        g.color,
+        g.note || ""
+      );
+  }
+
+  deleteGoal(id) {
+    this.conn.prepare("DELETE FROM v2_goals WHERE id = ?").run(id);
+  }
+
+  getSubscriptions() {
+    return this.conn
+      .prepare(
+        "SELECT id, name, amount, category_id, billing_day, active FROM v2_subscriptions ORDER BY billing_day ASC"
+      )
+      .all()
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        amount: Number(r.amount),
+        category_id: r.category_id,
+        billing_day: Number(r.billing_day),
+        active: Number(r.active) !== 0,
+      }));
+  }
+
+  upsertSubscription(s) {
+    this.conn
+      .prepare(
+        `INSERT INTO v2_subscriptions(id, name, amount, category_id, billing_day, active) VALUES(?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name=excluded.name, amount=excluded.amount, category_id=excluded.category_id,
+           billing_day=excluded.billing_day, active=excluded.active`
+      )
+      .run(
+        s.id,
+        s.name,
+        Math.trunc(s.amount),
+        s.category_id,
+        Math.trunc(s.billing_day || 1),
+        s.active ? 1 : 0
+      );
+  }
+
+  deleteSubscription(id) {
+    this.conn.prepare("DELETE FROM v2_subscriptions WHERE id = ?").run(id);
+  }
+
+  getAccounts() {
+    return this.conn
+      .prepare("SELECT id, name, account_type, opening_balance, notes FROM v2_accounts ORDER BY rowid ASC")
+      .all()
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        account_type: r.account_type || "Bank",
+        opening_balance: Number(r.opening_balance),
+        notes: r.notes || "",
+      }));
+  }
+
+  upsertAccount(a) {
+    this.conn
+      .prepare(
+        `INSERT INTO v2_accounts(id, name, account_type, opening_balance, notes) VALUES(?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name=excluded.name, account_type=excluded.account_type,
+           opening_balance=excluded.opening_balance, notes=excluded.notes`
+      )
+      .run(a.id, a.name, a.account_type || "Bank", Math.trunc(a.opening_balance || 0), a.notes || "");
+  }
+
+  deleteAccount(id) {
+    if (id === "acc_main") return;
+    this.conn.prepare("UPDATE v2_expenses SET account_id = 'acc_main' WHERE account_id = ?").run(id);
+    this.conn.prepare("DELETE FROM v2_accounts WHERE id = ?").run(id);
+  }
+
+  getInvoices() {
+    return this.conn
+      .prepare(
+        "SELECT id, invoice_number, client_name, project, amount, due_date, status, notes, linked_expense_id FROM v2_invoices ORDER BY due_date DESC, rowid DESC"
+      )
+      .all()
+      .map((r) => ({
+        id: r.id,
+        invoice_number: r.invoice_number,
+        client_name: r.client_name,
+        project: r.project || "",
+        amount: Number(r.amount),
+        due_date: Number(r.due_date),
+        status: r.status || "Draft",
+        notes: r.notes || "",
+        linked_expense_id: r.linked_expense_id ?? null,
+      }));
+  }
+
+  upsertInvoice(inv) {
+    this.conn
+      .prepare(
+        `INSERT INTO v2_invoices(id, invoice_number, client_name, project, amount, due_date, status, notes, linked_expense_id)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           invoice_number=excluded.invoice_number, client_name=excluded.client_name,
+           project=excluded.project, amount=excluded.amount, due_date=excluded.due_date,
+           status=excluded.status, notes=excluded.notes, linked_expense_id=excluded.linked_expense_id`
+      )
+      .run(
+        inv.id,
+        inv.invoice_number,
+        inv.client_name,
+        inv.project || "",
+        Math.trunc(inv.amount),
+        Math.trunc(inv.due_date),
+        inv.status || "Draft",
+        inv.notes || "",
+        inv.linked_expense_id ?? null
+      );
+  }
+
+  deleteInvoice(id) {
+    const existing = this.getInvoices().find((i) => i.id === id);
+    if (existing && existing.linked_expense_id) {
+      this.deleteExpense(existing.linked_expense_id);
+    }
+    this.conn.prepare("DELETE FROM v2_invoices WHERE id = ?").run(id);
+  }
+
+  markInvoicePaid(id) {
+    const inv = this.getInvoices().find((i) => i.id === id);
+    if (!inv) throw new Error("Invoice not found");
+    if (inv.status === "Paid") return;
+
+    const cats = this.getCategories();
+    const incomeCat =
+      cats.find(
+        (c) =>
+          c.name.toLowerCase().includes("income") ||
+          c.name.toLowerCase().includes("revenue") ||
+          c.name.toLowerCase().includes("sales")
+      )?.id ||
+      cats[0]?.id ||
+      "cat_income";
+
+    const expId = crypto.randomUUID();
+    this.upsertExpense({
+      id: expId,
+      title: `Invoice ${inv.invoice_number} — ${inv.client_name}`,
+      category_id: incomeCat,
+      amount: Math.abs(inv.amount),
+      date: todayIntDate(),
+      notes: inv.notes || "Invoice payment received",
+      linked_item_id: null,
+      tax_deductible: false,
+      account_id: "acc_main",
+      project: inv.project || "",
+      reimbursable: false,
+    });
+    this.upsertInvoice({ ...inv, status: "Paid", linked_expense_id: expId });
+  }
+
+  unmarkInvoicePaid(id) {
+    const inv = this.getInvoices().find((i) => i.id === id);
+    if (!inv) throw new Error("Invoice not found");
+    if (inv.linked_expense_id) {
+      this.deleteExpense(inv.linked_expense_id);
+    }
+    this.upsertInvoice({ ...inv, status: "Sent", linked_expense_id: null });
+  }
+
+  clearAll() {
+    this.conn.exec(`
+      DELETE FROM v2_expenses;
+      DELETE FROM v2_collection_items;
+      DELETE FROM v2_collection_month_budgets;
+      DELETE FROM v2_collections;
+      DELETE FROM v2_monthly_budgets;
+      DELETE FROM v2_categories;
+      DELETE FROM v2_goals;
+      DELETE FROM v2_subscriptions;
+      DELETE FROM v2_invoices;
+    `);
+  }
+
+  backupTo(destPath) {
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    this.conn.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+    fs.copyFileSync(this.path, destPath);
+  }
+
+  restoreFrom(srcPath) {
+    this.conn.close();
+    fs.copyFileSync(srcPath, this.path);
+    for (const suffix of ["-wal", "-shm"]) {
+      const p = this.path + suffix;
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    }
+    this.conn = new DatabaseSync(this.path);
+    this.initSchema();
+  }
+
+  /**
+   * 9 Universal Industry & Sector Presets (Non-destructive additive packs, ZERO fake transactions!)
+   */
+  applyPreset(presetKey) {
+    if (!this.getPref("gemini_api_key")) {
+      this.setPref("gemini_api_key", DEFAULT_GEMINI_KEY);
+    }
+
+    if (presetKey === "personal_gamer") {
+      for (const [id, name, color, lim] of [
+        ["cat_games", "Games", "#F8FAFC", 15000],
+        ["cat_food", "Food & Coffee", "#CBD5E1", 45000],
+        ["cat_bills", "Rent & Bills", "#94A3B8", 125000],
+        ["cat_tech", "Tech & Gear", "#64748B", 25000],
+        ["cat_shop", "Shopping", "#475569", 20000],
+        ["cat_subs", "Subscriptions", "#E2E8F0", 8000],
+        ["cat_income", "Income", "#F1F5F9", null],
+      ]) {
+        this.upsertCategory({ id, name, color, monthly_limit: lim });
+      }
+      this.upsertCollection({
+        id: "col_games",
+        name: "Game Library",
+        description: "Track games with prices — plan & buy out of your monthly allowance",
+        color: "#F8FAFC",
+        default_category_id: "cat_games",
+        default_monthly_budget: 15000,
+        sector: "Gaming & Entertainment",
+        wishlist_label: "Wishlist",
+        owned_label: "Owned",
+        status_options: ["Wishlist", "Owned", "Purchased", "Gifted", "Refunded", "Pre-Ordered"],
+      });
+      this.upsertCollection({
+        id: "col_tech",
+        name: "Tech & Desk Setup",
+        description: "Hardware wishlist & upgrades planned across months",
+        color: "#94A3B8",
+        default_category_id: "cat_tech",
+        default_monthly_budget: 25000,
+        sector: "Hardware & Tech",
+        wishlist_label: "Wishlist",
+        owned_label: "Owned",
+        status_options: ["Wishlist", "Owned", "Purchased", "Gifted", "Refunded", "Sold"],
+      });
+    } else if (presetKey === "freelancer_creator") {
+      for (const [id, name, color, lim] of [
+        ["cat_clients", "Client Income", "#F8FAFC", null],
+        ["cat_saas", "Software & SaaS", "#CBD5E1", 35000],
+        ["cat_gear", "Studio & Gear", "#94A3B8", 60000],
+        ["cat_tax", "Tax Reserve", "#64748B", 80000],
+        ["cat_living", "Living & Food", "#475569", 110000],
+      ]) {
+        this.upsertCategory({ id, name, color, monthly_limit: lim });
+      }
+      this.upsertCollection({
+        id: "col_gear",
+        name: "Studio Gear & Tools",
+        description: "Camera, audio & production upgrades funded month by month",
+        color: "#CBD5E1",
+        default_category_id: "cat_gear",
+        default_monthly_budget: 50000,
+        sector: "Creator & Media Studio",
+        wishlist_label: "Planned",
+        owned_label: "In Studio",
+        status_options: ["Planned", "In Studio", "Purchased", "Rented", "Gifted", "Refunded"],
+      });
+    } else if (presetKey === "small_business") {
+      for (const [id, name, color, lim] of [
+        ["cat_rev", "Revenue", "#F8FAFC", null],
+        ["cat_cloud", "Cloud & Infra", "#CBD5E1", 150000],
+        ["cat_mkt", "Marketing & Ads", "#94A3B8", 200000],
+        ["cat_ops", "Operations", "#64748B", 180000],
+        ["cat_equip", "Equipment", "#475569", 250000],
+      ]) {
+        this.upsertCategory({ id, name, color, monthly_limit: lim });
+      }
+      this.upsertCollection({
+        id: "col_assets",
+        name: "Equipment & Procurement",
+        description: "Planned hardware, licenses & vendor assets by month",
+        color: "#94A3B8",
+        default_category_id: "cat_equip",
+        default_monthly_budget: 250000,
+        sector: "Business Operations",
+        wishlist_label: "To Procure",
+        owned_label: "Deployed",
+        status_options: ["To Procure", "Deployed", "Purchased", "Leased", "Returned", "Retired"],
+      });
+    } else if (presetKey === "student") {
+      for (const [id, name, color, lim] of [
+        ["cat_allow", "Allowance / Job", "#F8FAFC", null],
+        ["cat_food_stu", "Food & Snacks", "#CBD5E1", 28000],
+        ["cat_books", "Books & Courses", "#94A3B8", 12000],
+        ["cat_fun", "Campus & Hangouts", "#64748B", 15000],
+        ["cat_transit", "Transit & Dorm", "#475569", 20000],
+      ]) {
+        this.upsertCategory({ id, name, color, monthly_limit: lim });
+      }
+      this.upsertCollection({
+        id: "col_student",
+        name: "Books & Courses",
+        description: "Track study materials, textbooks & courses within allowance",
+        color: "#CBD5E1",
+        default_category_id: "cat_books",
+        default_monthly_budget: 10000,
+        sector: "Education & Study",
+        wishlist_label: "Wishlist",
+        owned_label: "Owned",
+        status_options: ["Wishlist", "Owned", "Purchased", "Borrowed", "Gifted", "Refunded"],
+      });
+    } else if (presetKey === "retail_ecom") {
+      for (const [id, name, color, lim] of [
+        ["cat_sales", "Store Sales", "#F8FAFC", null],
+        ["cat_cogs", "Inventory & COGS", "#CBD5E1", 300000],
+        ["cat_ship", "Shipping & Logistics", "#94A3B8", 80000],
+        ["cat_ads", "Paid Ads & Promo", "#64748B", 120000],
+        ["cat_pack", "Packaging & Store", "#475569", 50000],
+      ]) {
+        this.upsertCategory({ id, name, color, monthly_limit: lim });
+      }
+      this.upsertCollection({
+        id: "col_inventory",
+        name: "Inventory & Supplier Orders",
+        description: "Plan SKU restocks & supplier batches against monthly capital",
+        color: "#E2E8F0",
+        default_category_id: "cat_cogs",
+        default_monthly_budget: 300000,
+        sector: "Retail & E-Commerce",
+        wishlist_label: "To Restock",
+        owned_label: "In Stock",
+        status_options: ["To Restock", "In Stock", "Purchased", "Sample", "Returned", "Sold Out"],
+      });
+    } else if (presetKey === "family_home") {
+      for (const [id, name, color, lim] of [
+        ["cat_hh_inc", "Household Income", "#F8FAFC", null],
+        ["cat_groceries", "Groceries & Market", "#CBD5E1", 70000],
+        ["cat_utilities", "Home & Utilities", "#94A3B8", 140000],
+        ["cat_health", "Healthcare & Wellness", "#64748B", 35000],
+        ["cat_edu", "Family & Education", "#475569", 45000],
+      ]) {
+        this.upsertCategory({ id, name, color, monthly_limit: lim });
+      }
+      this.upsertCollection({
+        id: "col_home",
+        name: "Home Upgrades & Appliances",
+        description: "Plan furniture, repairs & home projects month by month",
+        color: "#CBD5E1",
+        default_category_id: "cat_utilities",
+        default_monthly_budget: 60000,
+        sector: "Household & Real Estate",
+        wishlist_label: "Planned",
+        owned_label: "Owned",
+        status_options: ["Planned", "Owned", "Purchased", "Gifted", "Refunded", "Warranty"],
+      });
+    } else if (presetKey === "healthcare_clinic") {
+      for (const [id, name, color, lim] of [
+        ["cat_med_inc", "Patient & Clinic Fees", "#F8FAFC", null],
+        ["cat_med_sup", "Medical Supplies", "#CBD5E1", 180000],
+        ["cat_med_lab", "Lab & Diagnostics", "#94A3B8", 120000],
+        ["cat_med_ins", "Compliance & Insurance", "#64748B", 90000],
+      ]) {
+        this.upsertCategory({ id, name, color, monthly_limit: lim });
+      }
+      this.upsertCollection({
+        id: "col_clinic",
+        name: "Clinical Equipment & Stock",
+        description: "Track diagnostic gear, consumables & vendor replenishments",
+        color: "#CBD5E1",
+        default_category_id: "cat_med_sup",
+        default_monthly_budget: 150000,
+        sector: "Healthcare & Clinic",
+        wishlist_label: "Requisition",
+        owned_label: "On Hand",
+        status_options: ["Requisition", "On Hand", "Purchased", "Loaned", "Returned", "Expired"],
+      });
+    } else if (presetKey === "real_estate") {
+      for (const [id, name, color, lim] of [
+        ["cat_re_rent", "Rental Income", "#F8FAFC", null],
+        ["cat_re_maint", "Repairs & Maintenance", "#CBD5E1", 100000],
+        ["cat_re_tax", "Property Tax & HOA", "#94A3B8", 150000],
+        ["cat_re_reno", "Renovations", "#64748B", 250000],
+      ]) {
+        this.upsertCategory({ id, name, color, monthly_limit: lim });
+      }
+      this.upsertCollection({
+        id: "col_property",
+        name: "Property Renovations & Fixtures",
+        description: "Track unit upgrades, appliances & contractor materials",
+        color: "#94A3B8",
+        default_category_id: "cat_re_reno",
+        default_monthly_budget: 200000,
+        sector: "Real Estate & Property",
+        wishlist_label: "Planned",
+        owned_label: "Installed",
+        status_options: ["Planned", "Installed", "Purchased", "Warranty", "Refunded", "Pending Quote"],
+      });
+    } else if (presetKey === "hospitality_food") {
+      for (const [id, name, color, lim] of [
+        ["cat_fb_sales", "Cafe / Restaurant Sales", "#F8FAFC", null],
+        ["cat_fb_ing", "Ingredients & Produce", "#CBD5E1", 220000],
+        ["cat_fb_eq", "Kitchen Equipment", "#94A3B8", 120000],
+        ["cat_fb_staff", "Staff & Operations", "#64748B", 300000],
+      ]) {
+        this.upsertCategory({ id, name, color, monthly_limit: lim });
+      }
+      this.upsertCollection({
+        id: "col_kitchen",
+        name: "Kitchen & Bar Equipment",
+        description: "Plan appliances, tableware & supplier bulk orders",
+        color: "#E2E8F0",
+        default_category_id: "cat_fb_eq",
+        default_monthly_budget: 120000,
+        sector: "Food & Hospitality",
+        wishlist_label: "To Order",
+        owned_label: "In Kitchen",
+        status_options: ["To Order", "In Kitchen", "Purchased", "Leased", "Returned", "Spares"],
+      });
+    } else {
+      throw new Error(`Unknown preset: ${presetKey}`);
+    }
+
+    this.markPresetInstalled(presetKey);
+  }
+
+  seedCleanDefaults() {
+    this.clearAll();
+    this.setPref("default_monthly_budget", "250000");
+    this.setPref("currency", detectLocationCurrency());
+    this.setPref("theme", "dark");
+    this.setPref("tax_rate_pct", "20");
+    this.setPref("installed_presets", "");
+    this.setPref("auto_backup_days", "7");
+    const detectedDrive = detectGoogleDriveFolder();
+    if (detectedDrive) {
+      this.setPref("auto_backup_dir", detectedDrive);
+    }
+    if (!this.getPref("gemini_api_key")) {
+      this.setPref("gemini_api_key", DEFAULT_GEMINI_KEY);
+    }
+    this.applyPreset("personal_gamer");
+  }
+
+  seedBlank() {
+    this.clearAll();
+    this.setPref("default_monthly_budget", "200000");
+    this.setPref("installed_presets", "");
+    for (const [id, name, color] of [
+      ["cat_general", "General", "#F8FAFC"],
+      ["cat_food", "Food", "#CBD5E1"],
+      ["cat_bills", "Bills", "#94A3B8"],
+      ["cat_work", "Work & Business", "#64748B"],
+      ["cat_income", "Income", "#E2E8F0"],
+    ]) {
+      this.upsertCategory({ id, name, color, monthly_limit: null });
+    }
+  }
+
+  buildStatePayload() {
+    let geminiKey = this.getPref("gemini_api_key");
+    if (!geminiKey) {
+      geminiKey = DEFAULT_GEMINI_KEY;
+      this.setPref("gemini_api_key", geminiKey);
+    }
+    const theme = this.getPref("theme") === "light" ? "light" : "dark";
+    let currency = this.getPref("currency");
+    if (!currency) {
+      currency = detectLocationCurrency();
+      this.setPref("currency", currency);
+    }
+    const privacyMode = this.getPref("privacy_mode") === "1";
+    const defaultMonthlyBudget = Number(this.getPref("default_monthly_budget") || 250000);
+    const taxRatePct = Number(this.getPref("tax_rate_pct") || 20);
+    const autoBackupDays = Number(this.getPref("auto_backup_days") || 0);
+    const autoBackupDir =
+      this.getPref("auto_backup_dir") || detectGoogleDriveFolder() || defaultBackupDir();
+    const lastBackupAt = this.getPref("last_backup_at") || "";
+    const gdriveToken = this.getPref("gdrive_access_token") || "";
+    const updateRepo = this.getPref("update_repo") || DEFAULT_UPDATE_REPO;
+
+    return {
+      app_version: APP_DISPLAY_VERSION,
+      update_repo: updateRepo,
+      db_path: this.path,
+      theme,
+      currency,
+      detected_currency: detectLocationCurrency(),
+      privacy_mode: privacyMode,
+      default_monthly_budget: defaultMonthlyBudget,
+      tax_rate_pct: taxRatePct,
+      auto_backup_days: autoBackupDays,
+      auto_backup_dir: autoBackupDir,
+      detected_gdrive_dir: detectGoogleDriveFolder(),
+      last_backup_at: lastBackupAt,
+      gdrive_token_configured: Boolean(gdriveToken),
+      gemini_api_key: geminiKey,
+      installed_presets: this.getInstalledPresets(),
+      categories: this.getCategories(),
+      expenses: this.getExpenses(),
+      monthly_budgets: this.getMonthlyBudgets(),
+      collections: this.getCollections(),
+      collection_items: this.getCollectionItems(),
+      collection_month_budgets: this.getCollectionMonthBudgets(),
+      goals: this.getGoals(),
+      subscriptions: this.getSubscriptions(),
+      accounts: this.getAccounts(),
+      invoices: this.getInvoices(),
+    };
+  }
+}
+
+module.exports = {
+  SpendTraceDb,
+  APP_DISPLAY_VERSION,
+  DEFAULT_GEMINI_KEY,
+  defaultDbPath,
+  defaultBackupDir,
+  detectGoogleDriveFolder,
+  detectLocationCurrency,
+  todayIntDate,
+  currentMonthKey,
+  monthAsYm,
+  daysInMonth,
+};

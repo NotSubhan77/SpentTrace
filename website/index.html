@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpendTrace — Universal Personal &amp; Business Finance Desktop App</title>
+  <meta name="description" content="SpendTrace v0.00.1 — Sleek monochrome personal & business finance desktop app with local SQLite, Google Drive auto-backup, 9 industry presets, and SpendTrace AI." />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --bg-subtle: #f8fafc;
+      --bg-card: #ffffff;
+      --bg-elevated: #f1f5f9;
+      --text: #090a0d;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --btn-bg: #0f172a;
+      --btn-fg: #ffffff;
+      --btn-hover: #1e293b;
+      --grid-line: rgba(15, 23, 42, 0.05);
+      --glow: rgba(15, 23, 42, 0.12);
+    }
+    html.dark {
+      --bg: #07080a;
+      --bg-subtle: #0c0e12;
+      --bg-card: #111318;
+      --bg-elevated: #171a21;
+      --text: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --border: rgba(248, 250, 252, 0.09);
+      --border-strong: rgba(248, 250, 252, 0.2);
+      --btn-bg: #f8fafc;
+      --btn-fg: #090a0d;
+      --btn-hover: #e2e8f0;
+      --grid-line: rgba(248, 250, 252, 0.04);
+      --glow: rgba(248, 250, 252, 0.14);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 36px 36px;
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Navbar */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(16px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      text-decoration: none;
+      color: var(--text);
+    }
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 16px var(--glow);
+    }
+    .brand-name { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+    .version-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+    }
+    .nav-links { display: flex; align-items: center; gap: 24px; }
+    .nav-links a {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-decoration: none;
+      transition: color 0.15s;
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+
+    /* Buttons */
+    .btn-primary, .btn-secondary {
+      height: 42px;
+      padding: 0 18px;
+      border-radius: 11px;
+      font-size: 13.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .btn-primary {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 8px 24px var(--glow);
+    }
+    .btn-primary:hover { background: var(--btn-hover); transform: translateY(-1px); }
+    .btn-secondary {
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+    }
+    .btn-secondary:hover { background: var(--bg-elevated); }
+    .btn-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .btn-icon:hover { border-color: var(--border-strong); }
+
+    /* Hero */
+    .hero { padding: 84px 0 56px; text-align: center; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 24px;
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text);
+      box-shadow: 0 0 12px var(--text);
+    }
+    h1 {
+      font-size: clamp(36px, 5.6vw, 64px);
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.08;
+      max-width: 820px;
+      margin: 0 auto 20px;
+    }
+    .hero-sub {
+      font-size: clamp(15px, 2vw, 18px);
+      color: var(--text-muted);
+      max-width: 650px;
+      margin: 0 auto 32px;
+    }
+    .hero-cta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .hero-meta {
+      margin-top: 16px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Interactive App Mockup */
+    .mockup-wrap {
+      margin: 56px auto 0;
+      max-width: 980px;
+      border-radius: 20px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+      text-align: left;
+    }
+    .mockup-topbar {
+      height: 42px;
+      padding: 0 16px;
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .dots { display: flex; gap: 7px; }
+    .dots span {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--border-strong);
+    }
+    .mockup-tabs { display: flex; gap: 6px; }
+    .mockup-tab {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .mockup-tab.active {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+    }
+    .mockup-body {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      min-height: 360px;
+    }
+    .mockup-sidebar {
+      border-right: 1px solid var(--border);
+      padding: 18px 14px;
+      background: var(--bg-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .side-item {
+      padding: 8px 10px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+    .side-item.active {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .mockup-main { padding: 22px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi-card {
+      padding: 14px;
+      border-radius: 12px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+    }
+    .kpi-label { font-size: 11px; color: var(--text-muted); }
+    .kpi-val { font-size: 20px; font-weight: 800; margin-top: 4px; letter-spacing: -0.02em; }
+    .row-list { display: flex; flex-direction: column; gap: 8px; }
+    .tx-row {
+      padding: 11px 14px;
+      border-radius: 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+    }
+    .tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+      margin-right: 8px;
+    }
+
+    /* Sections */
+    section { padding: 68px 0; }
+    .section-head { text-align: center; max-width: 680px; margin: 0 auto 44px; }
+    .section-head h2 {
+      font-size: clamp(26px, 3.6vw, 38px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 10px;
+    }
+    .section-head p { color: var(--text-muted); font-size: 15px; }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .card {
+      padding: 24px;
+      border-radius: 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      transition: border-color 0.16s, transform 0.16s;
+    }
+    .card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .card-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+    .card h3 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+    .card p { font-size: 13.5px; color: var(--text-muted); }
+
+    /* Presets pills */
+    .pills-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      max-width: 860px;
+      margin: 0 auto;
+    }
+    .sector-pill {
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    /* Release Box */
+    .release-box {
+      border-radius: 20px;
+      padding: 36px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 32px;
+      align-items: center;
+    }
+    .changelog-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+    .changelog-list li {
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    @media (max-width: 880px) {
+      .features-grid { grid-template-columns: 1fr; }
+      .mockup-body { grid-template-columns: 1fr; }
+      .mockup-sidebar { display: none; }
+      .kpi-grid { grid-template-columns: 1fr; }
+      .release-box { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M3 13.5H7.2L9.8 7.5L13.4 17L16.2 11.2L18 13.5H21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="20.5" cy="13.5" r="1.6" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="brand-name">SpendTrace</span>
+        <span class="version-pill">v0.00.1</span>
+      </a>
+
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#industries">Industries</a>
+        <a href="#backup">Backup &amp; Privacy</a>
+        <a href="#download">Download</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="themeToggle" class="btn-icon" title="Switch Obsidian Black / Alabaster White" aria-label="Toggle theme">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+        <a class="btn-primary" href="#download" style="height:38px;padding:0 15px;">Download v0.00.1</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="pulse-dot"></span>
+          <span>v0.00.1 Initial Release &bull; Windows Installer + In-App Auto-Updater</span>
+        </div>
+
+        <h1>Universal finance, engineered in monochrome clarity.</h1>
+        <p class="hero-sub">
+          Track debits &amp; credits, manage AI-tailored collections across any industry, generate invoices, estimate taxes, and auto-backup your local SQLite vault to Google Drive — all in one fast desktop app.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn-primary" href="https://github.com/NotSubhan77/SpentTrace/releases/latest" target="_blank" rel="noreferrer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Download Windows Installer (.exe)</span>
+          </a>
+          <a class="btn-secondary" href="https://github.com/NotSubhan77/SpentTrace" target="_blank" rel="noreferrer">
+            <span>View on GitHub (SpentTrace)</span>
+          </a>
+        </div>
+        <div class="hero-meta">Windows 10 / 11 (64-bit) &bull; Local SQLite WAL &bull; 14 Global Currencies (INR, USD, EUR &amp; more)</div>
+
+        <!-- Interactive Desktop UI Preview -->
+        <div class="mockup-wrap">
+          <div class="mockup-topbar">
+            <div class="dots"><span></span><span></span><span></span></div>
+            <div class="mockup-tabs">
+              <button class="mockup-tab active" data-pane="ledger">Debits &amp; Credits</button>
+              <button class="mockup-tab" data-pane="collections">AI Collections</button>
+              <button class="mockup-tab" data-pane="hub">Finance Hub</button>
+            </div>
+            <span style="font-size:11px;color:var(--text-muted);font-weight:600;">SpendTrace v0.00.1</span>
+          </div>
+
+          <div class="mockup-body">
+            <div class="mockup-sidebar">
+              <div class="side-item">Dashboard</div>
+              <div class="side-item active" id="sideActiveLabel">Transactions</div>
+              <div class="side-item">Collections</div>
+              <div class="side-item">Analytics</div>
+              <div class="side-item">Finance Hub</div>
+              <div class="side-item">SpendTrace AI</div>
+            </div>
+
+            <div class="mockup-main" id="mockupPane">
+              <div class="kpi-grid">
+                <div class="kpi-card">
+                  <div class="kpi-label">Debits (Selected Month)</div>
+                  <div class="kpi-val">&#8377;24,850.00</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Credits (Income)</div>
+                  <div class="kpi-val">&#8377;1,15,000.00</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Remaining Budget</div>
+                  <div class="kpi-val">&#8377;75,150.00</div>
+                </div>
+              </div>
+              <div class="row-list">
+                <div class="tx-row">
+                  <div><span class="tag">Games</span><strong>Red Dead Redemption 2</strong></div>
+                  <strong>-&#8377;2,499.00</strong>
+                </div>
+                <div class="tx-row">
+                  <div><span class="tag">Client Income</span><strong>UI Design Milestone #2</strong></div>
+                  <strong>+&#8377;45,000.00</strong>
+                </div>
+                <div class="tx-row">
+                  <div><span class="tag">Studio Gear</span><strong>USB-C Audio Interface (Tax-Deductible)</strong></div>
+                  <strong>-&#8377;12,500.00</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Everything personal &amp; business finance needs</h2>
+          <p>Zero clutter, pure Black / Grey / Slate / White craftsmanship, and real local-first power.</p>
+        </div>
+
+        <div class="features-grid">
+          <div class="card">
+            <span class="card-badge">Ledger</span>
+            <h3>Split Debits &amp; Credits</h3>
+            <p>Dedicated Debits (default) and Credits tabs with instant wallet, category, search, tax-deductible, and CSV import/export support.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">SpendTrace AI</span>
+            <h3>AI-Tailored Collection Statuses</h3>
+            <p>Every collection adapts to its sector — Wishlist, Owned, Purchased, Gifted, Refunded, Pre-Ordered, or custom AI-generated lifecycles.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Finance Hub</span>
+            <h3>Invoices, P&amp;L &amp; Multi-Wallets</h3>
+            <p>Create &amp; export printable HTML invoices, track real-time P&amp;L &amp; tax reserves with Month/Year scope, manage wallets, and run margin calculators.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Analytics</span>
+            <h3>Smart Category Limits &amp; Goals</h3>
+            <p>Every category—including newly created ones—appears instantly in Category Limits vs. Actual with inline editing, plus editable Savings Goals &amp; Recurring Bills.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Global Ready</span>
+            <h3>14 Currencies + Location Detect</h3>
+            <p>Native Indian Rupee (&#8377; INR) formatting alongside USD, EUR, GBP, AED, JPY, CAD, AUD, SGD, and automatic region currency detection.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Desktop Native</span>
+            <h3>In-App Updates &amp; Control Panel Setup</h3>
+            <p>Installed cleanly via Windows NSIS installer with Control Panel registration and a built-in GitHub Release update checker inside Settings.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="industries">
+      <div class="container">
+        <div class="section-head">
+          <h2>9 Combinable Industry Presets</h2>
+          <p>Mix and match sector packs without overwriting your previous workspace or injecting fake demo items.</p>
+        </div>
+        <div class="pills-wrap">
+          <span class="sector-pill">Personal &amp; Gamer</span>
+          <span class="sector-pill">Freelancer &amp; Creator</span>
+          <span class="sector-pill">Business &amp; Startup</span>
+          <span class="sector-pill">Student Life</span>
+          <span class="sector-pill">Retail &amp; E-Commerce</span>
+          <span class="sector-pill">Family &amp; Household</span>
+          <span class="sector-pill">Healthcare &amp; Clinic</span>
+          <span class="sector-pill">Real Estate &amp; Property</span>
+          <span class="sector-pill">Food &amp; Hospitality</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="backup">
+      <div class="container">
+        <div class="release-box">
+          <div>
+            <span class="card-badge">Local-First SQLite + Cloud Sync</span>
+            <h2 style="font-size:28px;font-weight:800;letter-spacing:-0.03em;margin-bottom:10px;">
+              Your financial vault stays yours.
+            </h2>
+            <p style="font-size:14.5px;color:var(--text-muted);">
+              SpendTrace stores all data locally in SQLite WAL mode. Schedule automatic backups every <strong>1, 7, 14, or 30 days</strong> to your Google Drive sync folder, or upload directly to Google Drive in one click. Destructive resets are locked behind typing <strong>SpendTrace</strong>.
+            </p>
+            <ul class="changelog-list">
+              <li>&#10003; Built-in 1 / 7 / 14 / 30-day automatic SQLite backup scheduler</li>
+              <li>&#10003; Automatic Google Drive Desktop folder detection + direct Drive API upload</li>
+              <li>&#10003; Typed "SpendTrace" confirmation guard for Start Fresh Blank</li>
+              <li>&#10003; Instant Privacy Mode toggle to blur all amounts on screen</li>
+            </ul>
+          </div>
+
+          <div id="download" style="padding:24px;border-radius:16px;background:var(--bg-elevated);border:1px solid var(--border-strong);">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+              <strong style="font-size:16px;">SpendTrace for Windows</strong>
+              <span class="version-pill">v0.00.1</span>
+            </div>
+            <p style="font-size:13px;color:var(--text-muted);margin-bottom:18px;">
+              Official Windows NSIS installer with Start Menu &amp; Desktop shortcuts, Windows Control Panel uninstaller entry, and in-app update support.
+            </p>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <a class="btn-primary" href="https://github.com/NotSubhan77/SpentTrace/releases/latest" target="_blank" rel="noreferrer">
+                Download SpendTrace-Setup-0.0.1.exe
+              </a>
+              <a class="btn-secondary" href="https://github.com/NotSubhan77/SpentTrace" target="_blank" rel="noreferrer">
+                Source &amp; Releases on GitHub
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div><strong>SpendTrace</strong> &bull; Universal Finance Desktop App &bull; v0.00.1</div>
+      <div>Built with Next.js, React, Electron &amp; SQLite</div>
+    </div>
+  </footer>
+
+  <script>
+    const html = document.documentElement;
+    document.getElementById("themeToggle").addEventListener("click", () => {
+      html.classList.toggle("dark");
+    });
+
+    const panes = {
+      ledger: {
+        side: "Transactions",
+        html: `
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Debits (Selected Month)</div><div class="kpi-val">&#8377;24,850.00</div></div>
+            <div class="kpi-card"><div class="kpi-label">Credits (Income)</div><div class="kpi-val">&#8377;1,15,000.00</div></div>
+            <div class="kpi-card"><div class="kpi-label">Remaining Budget</div><div class="kpi-val">&#8377;75,150.00</div></div>
+          </div>
+          <div class="row-list">
+            <div class="tx-row"><div><span class="tag">Games</span><strong>Red Dead Redemption 2</strong></div><strong>-&#8377;2,499.00</strong></div>
+            <div class="tx-row"><div><span class="tag">Client Income</span><strong>UI Design Milestone #2</strong></div><strong>+&#8377;45,000.00</strong></div>
+            <div class="tx-row"><div><span class="tag">Studio Gear</span><strong>USB-C Audio Interface (Tax-Deductible)</strong></div><strong>-&#8377;12,500.00</strong></div>
+          </div>`
+      },
+      collections: {
+        side: "Collections",
+        html: `
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Game Library Allowance</div><div class="kpi-val">&#8377;12,000.00</div></div>
+            <div class="kpi-card"><div class="kpi-label">Owned / Gifted Items</div><div class="kpi-val">6 items</div></div>
+            <div class="kpi-card"><div class="kpi-label">AI Status Lifecycle</div><div class="kpi-val" style="font-size:13px;">Wishlist &bull; Owned &bull; Gifted &bull; Refunded</div></div>
+          </div>
+          <div class="row-list">
+            <div class="tx-row"><div><span class="tag">Wishlist</span><strong>GTA VI Collector Edition</strong></div><strong>&#8377;6,999.00</strong></div>
+            <div class="tx-row"><div><span class="tag">Owned</span><strong>Red Dead Redemption 2</strong></div><strong>&#8377;2,499.00</strong></div>
+            <div class="tx-row"><div><span class="tag">Refunded</span><strong>Pre-Order DLC Pack</strong></div><strong>&#8377;1,499.00</strong></div>
+          </div>`
+      },
+      hub: {
+        side: "Finance Hub",
+        html: `
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Paid Invoices</div><div class="kpi-val">&#8377;1,80,000.00</div></div>
+            <div class="kpi-card"><div class="kpi-label">Est. Tax Reserve (20%)</div><div class="kpi-val">&#8377;31,200.00</div></div>
+            <div class="kpi-card"><div class="kpi-label">Net Worth (3 Wallets)</div><div class="kpi-val">&#8377;4,42,500.00</div></div>
+          </div>
+          <div class="row-list">
+            <div class="tx-row"><div><span class="tag">Paid</span><strong>INV-1001 &bull; Acme Studio</strong></div><strong>&#8377;65,000.00</strong></div>
+            <div class="tx-row"><div><span class="tag">Sent</span><strong>INV-1002 &bull; Northstar Labs</strong></div><strong>&#8377;42,000.00</strong></div>
+            <div class="tx-row"><div><span class="tag">Wallet</span><strong>Main Bank &amp; Business Operating</strong></div><strong>Synced Live</strong></div>
+          </div>`
+      }
+    };
+
+    document.querySelectorAll(".mockup-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".mockup-tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const p = panes[btn.dataset.pane];
+        if (p) {
+          document.getElementById("mockupPane").innerHTML = p.html;
+          document.getElementById("sideActiveLabel").textContent = p.side;
+        }
+      });
+    });
+  </script>
+</body>
+</html>

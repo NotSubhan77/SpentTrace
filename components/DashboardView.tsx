@@ -1,0 +1,668 @@
+"use client";
+
+import React, { useState, useMemo } from "react";
+import {
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Tooltip,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Line,
+} from "recharts";
+import {
+  Pencil,
+  Briefcase,
+  Plus,
+  ChevronRight,
+  TrendingUp,
+  Layers,
+  ReceiptText,
+} from "lucide-react";
+import { SpendTracePulseSvg } from "./BrandLogos";
+import {
+  AppStatePayload,
+  Category,
+  Cents,
+  Expense,
+  MonthKey,
+  MONTHS_SHORT,
+  TabId,
+  daysInMonth,
+  formatIntDatePretty,
+  formatMoney,
+  monthAsYm,
+  monthEndDate,
+  monthStartDate,
+  parseMoneyInput,
+  todayIntDate,
+  currentMonthKey,
+} from "@/lib/types";
+
+interface DashboardViewProps {
+  state: AppStatePayload;
+  activeMonth: MonthKey;
+  onEditMonthBudget: () => void;
+  onMagicLog: (sentence: string) => Promise<void>;
+  magicStatus: string | null;
+  aiBusy: boolean;
+  onQuickAddExpense: (exp: Expense) => Promise<void>;
+  onError: (msg: string) => void;
+  onJumpTab: (tab: TabId) => void;
+  onJumpCollection: (id: string) => void;
+}
+
+export function DashboardView({
+  state,
+  activeMonth,
+  onEditMonthBudget,
+  onMagicLog,
+  magicStatus,
+  aiBusy,
+  onQuickAddExpense,
+  onError,
+  onJumpTab,
+  onJumpCollection,
+}: DashboardViewProps) {
+  const [magicInput, setMagicInput] = useState("");
+  const [isIncome, setIsIncome] = useState(false);
+  const [title, setTitle] = useState("");
+  const [amountStr, setAmountStr] = useState("");
+  const [categoryId, setCategoryId] = useState(
+    () =>
+      state.categories.find((c) => c.name !== "Income")?.id ??
+      state.categories[0]?.id ??
+      ""
+  );
+  const [taxDeductible, setTaxDeductible] = useState(false);
+
+  const ym = monthAsYm(activeMonth);
+  const start = monthStartDate(activeMonth);
+  const end = monthEndDate(activeMonth);
+  const budget = state.monthly_budgets[ym] ?? state.default_monthly_budget;
+
+  const { spent, income, catBreakdown, dailyPace, recent } = useMemo(() => {
+    let sp = 0;
+    let inc = 0;
+    const byCat = new Map<string, Cents>();
+    const days = daysInMonth(activeMonth);
+    const daily = new Array<number>(days).fill(0);
+    const monthExps: Expense[] = [];
+
+    for (const e of state.expenses) {
+      if (e.date >= start && e.date <= end) {
+        monthExps.push(e);
+        if (e.amount < 0) {
+          sp += -e.amount;
+          byCat.set(e.category_id, (byCat.get(e.category_id) ?? 0) + -e.amount);
+          const dayIdx = Math.max(0, Math.min(days - 1, (e.date % 100) - 1));
+          daily[dayIdx] += -e.amount / 100;
+        } else {
+          inc += e.amount;
+        }
+      }
+    }
+
+    const catMap = new Map<string, Category>(state.categories.map((c) => [c.id, c]));
+    const breakdown = Array.from(byCat.entries())
+      .map(([cid, amount]) => {
+        const c = catMap.get(cid);
+        return {
+          id: cid,
+          name: c?.name ?? "Other",
+          color: c?.color ?? "#14B8A6",
+          amount,
+          value: amount / 100,
+        };
+      })
+      .sort((a, b) => b.amount - a.amount);
+
+    let cum = 0;
+    const idealStep = budget > 0 ? budget / 100 / days : 0;
+    const pace = daily.map((d, i) => {
+      cum += d;
+      return {
+        day: `D${i + 1}`,
+        spent: Number(cum.toFixed(2)),
+        ideal: Number((idealStep * (i + 1)).toFixed(2)),
+      };
+    });
+
+    return {
+      spent: sp,
+      income: inc,
+      catBreakdown: breakdown,
+      dailyPace: pace,
+      recent: monthExps.slice(0, 10),
+    };
+  }, [state.expenses, state.categories, activeMonth, start, end, budget]);
+
+  const remaining = budget - spent;
+  const pct = budget > 0 ? Math.min(1.5, spent / budget) : 0;
+  const pctBar = Math.min(100, Math.round(pct * 100));
+  const barColor =
+    pct > 1 ? "var(--red)" : pct > 0.8 ? "var(--amber)" : "var(--green)";
+
+  const catMap = useMemo(
+    () => new Map(state.categories.map((c) => [c.id, c])),
+    [state.categories]
+  );
+
+  const handleManualSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = title.trim();
+    const parsed = parseMoneyInput(amountStr);
+    if (!trimmed || parsed === null || parsed <= 0) {
+      onError("Enter both a title and a valid amount (e.g. 24.50)");
+      return;
+    }
+    const chosenCat = isIncome
+      ? state.categories.find((c) => c.name === "Income")?.id ?? categoryId
+      : categoryId || state.categories[0]?.id || "";
+    const cur = currentMonthKey();
+    const date =
+      activeMonth.year === cur.year && activeMonth.month === cur.month
+        ? todayIntDate()
+        : start + 14;
+    await onQuickAddExpense({
+      id: crypto.randomUUID(),
+      title: trimmed,
+      category_id: chosenCat,
+      amount: isIncome ? parsed : -parsed,
+      date,
+      notes: "",
+      linked_item_id: null,
+      tax_deductible: taxDeductible,
+      account_id: state.accounts[0]?.id ?? "acc_main",
+      project: "",
+      reimbursable: false,
+    });
+    setTitle("");
+    setAmountStr("");
+    setTaxDeductible(false);
+  };
+
+  return (
+    <div className="space-y-3.5 pb-24">
+      {/* 1. Symmetrical 3-Column Hero KPI Cards */}
+      <div className="grid grid-cols-3 gap-3.5 items-stretch">
+        <div className="m-card p-5 flex flex-col justify-between min-h-[132px]">
+          <div className="flex items-center justify-between">
+            <span className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+              {MONTHS_SHORT[activeMonth.month - 1]} Budget
+            </span>
+            <button
+              type="button"
+              onClick={onEditMonthBudget}
+              title="Edit monthly budget"
+              className="m-icon-btn !w-7 !h-7"
+            >
+              <Pencil size={14} />
+            </button>
+          </div>
+          <div className="text-[28px] font-bold tracking-tight text-[var(--text-primary)] my-1">
+            {formatMoney(budget, state.currency, state.privacy_mode)}
+          </div>
+          <div className="text-xs text-[var(--text-muted)]">
+            Income: {formatMoney(income, state.currency, state.privacy_mode)}
+          </div>
+        </div>
+
+        <div className="m-card p-5 flex flex-col justify-between min-h-[132px]">
+          <div className="flex items-center justify-between h-7">
+            <span className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+              Spent in {MONTHS_SHORT[activeMonth.month - 1]}
+            </span>
+          </div>
+          <div className="text-[28px] font-bold tracking-tight text-[var(--text-primary)] my-1">
+            {formatMoney(spent, state.currency, state.privacy_mode)}
+          </div>
+          <div className="text-xs font-medium" style={{ color: barColor }}>
+            {Math.round(pct * 100)}% of budget used
+          </div>
+        </div>
+
+        <div className="m-card p-5 flex flex-col justify-between min-h-[132px]">
+          <div className="flex items-center justify-between h-7">
+            <span className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+              Remaining Left
+            </span>
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                remaining >= 0
+                  ? "bg-[var(--green-soft)] text-[var(--green)]"
+                  : "bg-[var(--red-soft)] text-[var(--red)]"
+              }`}
+            >
+              {remaining >= 0 ? "On Track" : "Over Budget"}
+            </span>
+          </div>
+          <div
+            className={`text-[28px] font-bold tracking-tight my-1 ${
+              remaining >= 0 ? "text-[var(--green)]" : "text-[var(--red)]"
+            }`}
+          >
+            {formatMoney(remaining, state.currency, state.privacy_mode)}
+          </div>
+          <div className="w-full h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{ width: `${pctBar}%`, backgroundColor: barColor }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 2. SpendTrace AI Natural-Language Quick Log */}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!magicInput.trim() || aiBusy) return;
+          const s = magicInput;
+          setMagicInput("");
+          await onMagicLog(s);
+        }}
+        className="m-card px-4 py-3"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="relative flex-1">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] pointer-events-none">
+              <SpendTracePulseSvg size={15} />
+            </span>
+            <input
+              type="text"
+              value={magicInput}
+              onChange={(e) => setMagicInput(e.target.value)}
+              placeholder='SpendTrace AI quick log: "Coffee $6 and Client AWS bill $48 deductible"'
+              className="m-input w-full !pl-9"
+            />
+          </div>
+          <button type="submit" disabled={aiBusy} className="m-btn-primary shrink-0">
+            <SpendTracePulseSvg size={15} />
+            <span>{aiBusy ? "Parsing..." : "AI Log"}</span>
+          </button>
+        </div>
+        {magicStatus && (
+          <div className="mt-2 text-xs font-medium text-[var(--accent)]">{magicStatus}</div>
+        )}
+      </form>
+
+      {/* 3. Manual Quick Log Bar (100% Pixel-Exact 38px Horizontal Symmetry!) */}
+      <form onSubmit={handleManualSubmit} className="m-card px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          {/* Segmented Out | In Toggle */}
+          <div className="h-[38px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsIncome(false)}
+              className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
+                !isIncome
+                  ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              Out
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsIncome(true)}
+              className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
+                isIncome
+                  ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              In
+            </button>
+          </div>
+
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Title or store..."
+            className="m-input flex-1 min-w-[160px]"
+          />
+
+          <input
+            type="text"
+            value={amountStr}
+            onChange={(e) => setAmountStr(e.target.value)}
+            placeholder="0.00"
+            className="m-input w-[112px] shrink-0"
+          />
+
+          <select
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            className="m-input w-[160px] shrink-0 cursor-pointer"
+          >
+            {state.categories.map((c) => (
+              <option key={c.id} value={c.id} className="bg-[#16181e] text-white">
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setTaxDeductible((v) => !v)}
+            title="Mark as Business / Tax-Deductible"
+            className={`w-[38px] h-[38px] rounded-[10px] flex items-center justify-center border cursor-pointer transition-colors shrink-0 ${
+              taxDeductible
+                ? "bg-[var(--amber-soft)] border-[var(--amber)]/50 text-[var(--amber)]"
+                : "bg-[var(--bg-input)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Briefcase size={16} />
+          </button>
+
+          <button type="submit" className="m-btn-primary shrink-0">
+            <Plus size={15} />
+            <span>Log</span>
+          </button>
+        </div>
+      </form>
+
+      {/* 4. Symmetrical 2-Column Charts Row */}
+      <div className="grid grid-cols-2 gap-3.5 items-stretch">
+        <div className="m-card p-5 h-[296px] flex flex-col">
+          <div className="flex items-center justify-between mb-3 shrink-0">
+            <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+              Spending Breakdown
+            </span>
+            <button
+              type="button"
+              onClick={() => onJumpTab("analytics")}
+              className="m-icon-btn !w-8 !h-8"
+              title="Open full Analytics"
+            >
+              <TrendingUp size={15} />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 flex items-center gap-4">
+            <div className="relative w-[184px] h-[184px] shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={
+                      catBreakdown.length > 0
+                        ? catBreakdown
+                        : [{ name: "Empty", value: 1, color: "rgba(255,255,255,0.08)" }]
+                    }
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={56}
+                    outerRadius={82}
+                    paddingAngle={catBreakdown.length > 1 ? 3 : 0}
+                    stroke="none"
+                  >
+                    {(catBreakdown.length > 0
+                      ? catBreakdown
+                      : [{ name: "Empty", value: 1, color: "rgba(128,128,128,0.18)" }]
+                    ).map((entry, idx) => (
+                      <Cell key={idx} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  {catBreakdown.length > 0 && (
+                    <Tooltip
+                      formatter={(val: number) =>
+                        formatMoney(Math.round(val * 100), state.currency, state.privacy_mode)
+                      }
+                      contentStyle={{
+                        background: "var(--bg-elevated)",
+                        border: "1px solid var(--border-strong)",
+                        borderRadius: "10px",
+                        fontSize: "12px",
+                        color: "var(--text-primary)",
+                      }}
+                    />
+                  )}
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-[11px] text-[var(--text-muted)]">Spent</span>
+                <span className="text-[14px] font-bold text-[var(--text-primary)]">
+                  {formatMoney(spent, state.currency, state.privacy_mode)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex-1 min-w-0 space-y-2 overflow-y-auto max-h-[210px] pr-1">
+              {catBreakdown.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">No expenses logged this month.</p>
+              ) : (
+                catBreakdown.slice(0, 6).map((c) => {
+                  const share = spent > 0 ? Math.round((c.amount / spent) * 100) : 0;
+                  return (
+                    <div key={c.id} className="flex items-center justify-between gap-2 text-[12.5px]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: c.color }}
+                        />
+                        <span className="truncate text-[var(--text-primary)]">{c.name}</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {formatMoney(c.amount, state.currency, state.privacy_mode)}
+                        </span>
+                        <span className="text-[11px] text-[var(--text-muted)] w-8 text-right">
+                          {share}%
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="m-card p-5 h-[296px] flex flex-col">
+          <div className="flex items-center justify-between mb-3 shrink-0">
+            <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+              Daily Spending Pace
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)]">Dashed = Ideal Pace</span>
+          </div>
+          <div className="flex-1 min-h-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={dailyPace} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="dashPaceGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"} stopOpacity={0.28} />
+                    <stop offset="100%" stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"} stopOpacity={0.01} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+                <XAxis
+                  dataKey="day"
+                  tick={{ fill: "var(--text-muted)", fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  interval="preserveStartEnd"
+                />
+                <YAxis
+                  tick={{ fill: "var(--text-muted)", fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  hide={state.privacy_mode}
+                />
+                <Tooltip
+                  formatter={(val: number, name: string) => [
+                    formatMoney(Math.round(val * 100), state.currency, state.privacy_mode),
+                    name === "spent" ? "Actual" : "Ideal Pace",
+                  ]}
+                  contentStyle={{
+                    background: "var(--bg-elevated)",
+                    border: "1px solid var(--border-strong)",
+                    borderRadius: "10px",
+                    fontSize: "12px",
+                  }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="ideal"
+                  stroke="var(--text-muted)"
+                  strokeDasharray="5 5"
+                  strokeWidth={1.5}
+                  dot={false}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="spent"
+                  stroke={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
+                  strokeWidth={2.2}
+                  fill="url(#dashPaceGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Symmetrical 2-Column Bottom Row: Collections + Recent Activity */}
+      <div className="grid grid-cols-2 gap-3.5 items-stretch">
+        <div className="m-card p-5 h-[296px] flex flex-col">
+          <div className="flex items-center justify-between mb-3 shrink-0">
+            <div className="flex items-center gap-2">
+              <Layers size={16} className="text-[var(--accent)]" />
+              <span className="text-[15px] font-semibold">
+                Collections ({MONTHS_SHORT[activeMonth.month - 1]})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onJumpTab("collections")}
+              className="m-icon-btn !w-7 !h-7"
+              title="Open Collections"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
+            {state.collections.map((col) => {
+              const limit =
+                state.collection_month_budgets[`${col.id}|${ym}`] ??
+                col.default_monthly_budget;
+              const bought = state.collection_items
+                .filter(
+                  (i) =>
+                    i.collection_id === col.id &&
+                    i.status === "Purchased" &&
+                    i.purchased_month === ym
+                )
+                .reduce((acc, i) => acc + i.price, 0);
+              const left = limit - bought;
+              const frac = limit > 0 ? Math.min(100, Math.round((bought / limit) * 100)) : 0;
+
+              return (
+                <button
+                  key={col.id}
+                  type="button"
+                  onClick={() => onJumpCollection(col.id)}
+                  className="w-full text-left p-3.5 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: col.color }}
+                      />
+                      <span className="truncate">{col.name}</span>
+                    </span>
+                    <span
+                      className={`text-xs font-semibold shrink-0 ${
+                        left >= 0 ? "text-[var(--green)]" : "text-[var(--red)]"
+                      }`}
+                    >
+                      {formatMoney(left, state.currency, state.privacy_mode)} left /{" "}
+                      {formatMoney(limit, state.currency, state.privacy_mode)}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${frac}%`,
+                        backgroundColor: left < 0 ? "var(--red)" : "var(--accent)",
+                      }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="m-card p-5 h-[296px] flex flex-col">
+          <div className="flex items-center justify-between mb-3 shrink-0">
+            <div className="flex items-center gap-2">
+              <ReceiptText size={16} className="text-[var(--text-secondary)]" />
+              <span className="text-[15px] font-semibold">
+                Recent in {MONTHS_SHORT[activeMonth.month - 1]}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onJumpTab("transactions")}
+              className="m-icon-btn !w-7 !h-7"
+              title="View all transactions"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+            {recent.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">No activity yet this month.</p>
+            ) : (
+              recent.map((e) => {
+                const cat = catMap.get(e.category_id);
+                return (
+                  <div
+                    key={e.id}
+                    className="flex items-center justify-between gap-3 py-1.5 px-2.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] shrink-0">
+                        <span
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{ backgroundColor: cat?.color ?? "#14b8a6" }}
+                        />
+                        {cat?.name ?? "Other"}
+                      </span>
+                      <span className="text-[13px] text-[var(--text-primary)] truncate">
+                        {e.title}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        {formatIntDatePretty(e.date)}
+                      </span>
+                      <span
+                        className={`text-[13px] font-semibold ${
+                          e.amount >= 0 ? "text-[var(--green)]" : "text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {e.amount > 0 ? "+" : ""}
+                        {formatMoney(e.amount, state.currency, state.privacy_mode)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
