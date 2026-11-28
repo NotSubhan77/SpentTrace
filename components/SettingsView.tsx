@@ -895,7 +895,7 @@ export const SettingsView = React.memo(function SettingsView({
                   </span>
                 </div>
                 <p className="text-xs text-[var(--text-muted)] mt-1">
-                  SpendTrace notifies you with a popup whenever a newer release is published — updates only install when you click Update.
+                  SpendTrace updates its internal app code directly in-app and restarts automatically — no new installer needed.
                 </p>
               </div>
 
@@ -933,11 +933,11 @@ export const SettingsView = React.memo(function SettingsView({
                       >
                         <Download size={14} />
                         <span>
-                          {installingUpdate ? "Downloading..." : "Download & Install"}
+                          {installingUpdate ? "Applying Update..." : "Update & Restart"}
                         </span>
                       </button>
                     )}
-                    {updateResult.htmlUrl && (
+                    {!updateResult.downloadUrl && updateResult.htmlUrl && (
                       <button
                         type="button"
                         onClick={() => onOpenExternal(updateResult.htmlUrl!)}

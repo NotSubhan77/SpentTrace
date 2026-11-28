@@ -4,8 +4,12 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.8";
+const APP_DISPLAY_VERSION = "0.00.9";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
+
+function getActiveDisplayVersion() {
+  return (process.env.SPENDTRACE_ACTIVE_VERSION || "").trim() || APP_DISPLAY_VERSION;
+}
 
 let cachedPublisherConfig = null;
 /** Loads publisher-bundled config (Gemini AI key & Google OAuth Desktop Client, gitignored from public repo). */
@@ -23,19 +27,27 @@ function getPublisherConfig() {
     ""
   ).trim();
 
-  const localCfgPath = path.join(__dirname, "oauth.local.json");
-  try {
-    if (fs.existsSync(localCfgPath)) {
-      const parsed = JSON.parse(fs.readFileSync(localCfgPath, "utf8"));
-      const block = parsed.installed || parsed.web || parsed;
-      if (!geminiApiKey) geminiApiKey = String(parsed.geminiApiKey || "").trim();
-      if (!clientId) clientId = String(block.googleClientId || block.client_id || "").trim();
-      if (!clientSecret) {
-        clientSecret = String(block.googleClientSecret || block.client_secret || "").trim();
+  const candidatePaths = [
+    path.join(__dirname, "oauth.local.json"),
+    process.env.SPENDTRACE_BUILTIN_ELECTRON_DIR
+      ? path.join(process.env.SPENDTRACE_BUILTIN_ELECTRON_DIR, "oauth.local.json")
+      : "",
+  ].filter(Boolean);
+
+  for (const localCfgPath of candidatePaths) {
+    try {
+      if (fs.existsSync(localCfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(localCfgPath, "utf8"));
+        const block = parsed.installed || parsed.web || parsed;
+        if (!geminiApiKey) geminiApiKey = String(parsed.geminiApiKey || "").trim();
+        if (!clientId) clientId = String(block.googleClientId || block.client_id || "").trim();
+        if (!clientSecret) {
+          clientSecret = String(block.googleClientSecret || block.client_secret || "").trim();
+        }
       }
+    } catch {
+      // ignore invalid config
     }
-  } catch {
-    // ignore invalid config
   }
 
   cachedPublisherConfig = { geminiApiKey, clientId, clientSecret };
@@ -1349,7 +1361,7 @@ class SpendTraceDb {
     }
 
     return {
-      app_version: APP_DISPLAY_VERSION,
+      app_version: getActiveDisplayVersion(),
       update_repo: updateRepo,
       db_path: this.path,
       db_size_bytes: dbSizeBytes,

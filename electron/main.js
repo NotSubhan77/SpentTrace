@@ -7,8 +7,33 @@ const https = require("node:https");
 const { spawn } = require("node:child_process");
 const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require("electron");
 const {
+  resolveActiveBundle,
+  checkForOtaUpdate,
+  downloadAndApplyOtaBundle,
+} = require("./ota");
+
+// Expose built-in electron directory so OTA-updated modules always keep access to oauth.local.json
+process.env.SPENDTRACE_BUILTIN_ELECTRON_DIR = __dirname;
+
+const builtinDbMod = require("./db");
+const BUILTIN_OUT_DIR = path.join(__dirname, "..", "out");
+let activeBundle = resolveActiveBundle(__dirname, BUILTIN_OUT_DIR, builtinDbMod.APP_DISPLAY_VERSION);
+process.env.SPENDTRACE_ACTIVE_VERSION = activeBundle.activeVersion;
+
+function loadHotModule(name) {
+  if (activeBundle.isOta) {
+    try {
+      return require(path.join(activeBundle.electronDir, name));
+    } catch {
+      // Fall back to built-in module safely
+    }
+  }
+  return require(path.join(__dirname, name));
+}
+
+const {
   SpendTraceDb,
-  APP_DISPLAY_VERSION,
+  APP_DISPLAY_VERSION: LOADED_VERSION,
   DEFAULT_UPDATE_REPO,
   DEFAULT_GEMINI_KEY,
   defaultDbPath,
@@ -19,26 +44,27 @@ const {
   detectLocationCurrency,
   todayIntDate,
   currentMonthKey,
-} = require("./db");
+} = loadHotModule("db.js");
+const APP_DISPLAY_VERSION = activeBundle.activeVersion || LOADED_VERSION;
 const {
   aiChat,
   aiInsights,
   aiMagicParse,
   aiGenerateCollectionStatuses,
   aiAnalyticsConclusion,
-} = require("./ai");
-const { exportExpensesCsv, importExpensesCsv } = require("./csv");
+} = loadHotModule("ai.js");
+const { exportExpensesCsv, importExpensesCsv } = loadHotModule("csv.js");
 const {
   connectGoogleDrive,
   getValidAccessToken,
   uploadBackupToDriveFolder,
   downloadLatestBackupFromDrive,
   parseGoogleOAuthJson,
-} = require("./gdrive");
+} = loadHotModule("gdrive.js");
 const {
   loginWithGoogle,
   cancelGoogleLogin,
-} = require("./googleAuth");
+} = loadHotModule("googleAuth.js");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -72,7 +98,7 @@ let db;
 let mainWindow = null;
 
 function registerProtocol() {
-  const outDir = path.join(__dirname, "..", "out");
+  const outDir = activeBundle.outDir || BUILTIN_OUT_DIR;
   protocol.handle("app", (request) => {
     const url = new URL(request.url);
     let relPath = decodeURIComponent(url.pathname);
@@ -651,105 +677,61 @@ function registerIpc() {
     await shell.openPath(dir);
   });
 
-  // In-App GitHub Updater: checks Releases -> Pre-releases -> Tags so new versions ALWAYS trigger!
+  // In-App Live OTA Updater: fetches updates/latest.json directly — installs internal code without a new .exe!
   ipcMain.handle("check_for_updates", async () => {
-    const targetRepo = DEFAULT_UPDATE_REPO;
-    const headers = {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "SpendTrace-Updater",
-    };
-
-    const pickExeAsset = (assets) => {
-      const list = (assets || []).filter(
-        (a) =>
-          typeof a.name === "string" &&
-          a.name.toLowerCase().endsWith(".exe") &&
-          a.browser_download_url
-      );
-      return (
-        list.find((a) => a.name.toLowerCase().includes("setup")) ||
-        list[0] ||
-        null
-      );
-    };
-
-    // 1. Check published /releases/latest
-    let releaseObj = null;
-    const latestResp = await fetch(`https://api.github.com/repos/${targetRepo}/releases/latest`, {
-      headers,
-    });
-    if (latestResp.ok) {
-      releaseObj = await latestResp.json();
-    } else if (latestResp.status === 404) {
-      // 2. Fallback: check all /releases (including pre-releases)
-      const listResp = await fetch(`https://api.github.com/repos/${targetRepo}/releases?per_page=10`, {
+    try {
+      return await checkForOtaUpdate(APP_DISPLAY_VERSION);
+    } catch (otaErr) {
+      // Fallback: check GitHub releases only if OTA feed is unreachable
+      const targetRepo = DEFAULT_UPDATE_REPO;
+      const headers = {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "SpendTrace-Updater",
+      };
+      const latestResp = await fetch(`https://api.github.com/repos/${targetRepo}/releases/latest`, {
         headers,
       });
-      if (listResp.ok) {
-        const list = await listResp.json();
-        const nonDraft = (Array.isArray(list) ? list : []).filter((r) => !r.draft && r.tag_name);
-        nonDraft.sort((a, b) => compareSemver(b.tag_name, a.tag_name));
-        if (nonDraft[0]) releaseObj = nonDraft[0];
-      }
-    } else {
-      throw new Error(`GitHub Release check failed (HTTP ${latestResp.status})`);
-    }
-
-    if (releaseObj && releaseObj.tag_name) {
-      const latestTag = String(releaseObj.tag_name).replace(/^v/i, "");
-      const exeAsset = pickExeAsset(releaseObj.assets);
-      const updateAvailable = compareSemver(latestTag, APP_DISPLAY_VERSION) > 0;
-      return {
-        currentVersion: APP_DISPLAY_VERSION,
-        latestVersion: latestTag,
-        updateAvailable,
-        releaseNotes: String(
-          releaseObj.body || `SpendTrace v${latestTag} is ready to install.`
-        ).slice(0, 500),
-        downloadUrl: exeAsset ? exeAsset.browser_download_url : null,
-        htmlUrl: releaseObj.html_url || `https://github.com/${targetRepo}/releases`,
-      };
-    }
-
-    // 3. Fallback: check Git /tags when releases haven't been published yet
-    const tagsResp = await fetch(`https://api.github.com/repos/${targetRepo}/tags?per_page=20`, {
-      headers,
-    });
-    if (tagsResp.ok) {
-      const tags = await tagsResp.json();
-      const verTags = (Array.isArray(tags) ? tags : [])
-        .map((t) => String(t.name || ""))
-        .filter((name) => /^v?\d+\.\d+\.\d+$/i.test(name));
-      verTags.sort((a, b) => compareSemver(b, a));
-      if (verTags[0]) {
-        const latestTag = verTags[0].replace(/^v/i, "");
-        const updateAvailable = compareSemver(latestTag, APP_DISPLAY_VERSION) > 0;
+      if (latestResp.ok) {
+        const releaseObj = await latestResp.json();
+        const latestTag = String(releaseObj.tag_name || APP_DISPLAY_VERSION).replace(/^v/i, "");
+        const assets = (releaseObj.assets || []).filter(
+          (a) => typeof a.name === "string" && a.name.toLowerCase().endsWith(".exe") && a.browser_download_url
+        );
+        const exeAsset = assets.find((a) => a.name.toLowerCase().includes("setup")) || assets[0] || null;
         return {
           currentVersion: APP_DISPLAY_VERSION,
           latestVersion: latestTag,
-          updateAvailable,
-          releaseNotes: updateAvailable
-            ? `SpendTrace v${latestTag} has been tagged on GitHub. Open the Releases page to download the latest Windows installer.`
-            : `You are on the latest version (v${APP_DISPLAY_VERSION}).`,
-          downloadUrl: null,
-          htmlUrl: `https://github.com/${targetRepo}/releases`,
+          updateAvailable: compareSemver(latestTag, APP_DISPLAY_VERSION) > 0,
+          releaseNotes: String(releaseObj.body || `SpendTrace v${latestTag} is ready.`).slice(0, 500),
+          downloadUrl: exeAsset ? exeAsset.browser_download_url : null,
+          htmlUrl: releaseObj.html_url || `https://github.com/${targetRepo}/releases`,
         };
       }
+      throw otaErr;
     }
-
-    return {
-      currentVersion: APP_DISPLAY_VERSION,
-      latestVersion: APP_DISPLAY_VERSION,
-      updateAvailable: false,
-      releaseNotes: `You are on the latest version (v${APP_DISPLAY_VERSION}).`,
-      downloadUrl: null,
-      htmlUrl: `https://github.com/${targetRepo}/releases`,
-    };
   });
 
-  // Zovio-style direct 1-click streaming download + silent NSIS install (/S) + auto-relaunch!
+  // Live OTA Internal Code Update (.json.gz -> extract & instant relaunch) OR direct silent .exe install
   ipcMain.handle("download_and_install_update", async (_e, { downloadUrl, fileName }) => {
-    if (!downloadUrl) throw new Error("No installer download URL available.");
+    if (!downloadUrl) throw new Error("No update bundle URL available.");
+
+    const isOtaBundle =
+      downloadUrl.toLowerCase().includes(".json.gz") ||
+      downloadUrl.toLowerCase().includes("/updates/bundle");
+
+    if (isOtaBundle) {
+      const result = await downloadAndApplyOtaBundle(downloadUrl, (progress) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("update_download_progress", progress);
+        }
+      });
+      setTimeout(() => {
+        app.relaunch();
+        app.exit(0);
+      }, 450);
+      return { path: result.path, version: result.version };
+    }
+
     const safeName = (fileName || `SpendTrace-Setup-Update-${Date.now()}.exe`).replace(
       /[^a-zA-Z0-9._-]/g,
       "_"
