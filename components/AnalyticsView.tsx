@@ -432,12 +432,14 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                   fill={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
                   radius={[6, 6, 0, 0]}
                   maxBarSize={24}
+                  isAnimationActive={false}
                 />
                 <Bar
                   dataKey="spent"
                   fill={state.theme === "dark" ? "#7c8aa0" : "#64748b"}
                   radius={[6, 6, 0, 0]}
                   maxBarSize={24}
+                  isAnimationActive={false}
                 />
               </BarChart>
             </ResponsiveContainer>
@@ -501,6 +503,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                   strokeDasharray="5 5"
                   strokeWidth={1.5}
                   dot={false}
+                  isAnimationActive={false}
                 />
                 <Area
                   type="monotone"
@@ -508,6 +511,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                   stroke={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
                   strokeWidth={2.2}
                   fill="url(#anaBurnGrad)"
+                  isAnimationActive={false}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -767,6 +771,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                     outerRadius={76}
                     paddingAngle={donutSlices.length > 1 ? 3 : 0}
                     stroke="none"
+                    isAnimationActive={false}
                   >
                     {(donutSlices.length > 0
                       ? donutSlices

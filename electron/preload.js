@@ -44,13 +44,10 @@ contextBridge.exposeInMainWorld("spendtrace", {
   pickBackupFolder: () => ipcRenderer.invoke("pick_backup_folder"),
   runAutoBackupNow: () => ipcRenderer.invoke("run_auto_backup_now"),
   openBackupFolder: () => ipcRenderer.invoke("open_backup_folder"),
-  launchOneDrive: () => ipcRenderer.invoke("launch_onedrive"),
-  gdriveImportOAuthJson: () => ipcRenderer.invoke("gdrive_import_oauth_json"),
-  gdriveSaveOAuthClient: (clientId, clientSecret) =>
-    ipcRenderer.invoke("gdrive_save_oauth_client", { clientId, clientSecret }),
   gdriveConnect: () => ipcRenderer.invoke("gdrive_connect"),
   gdriveDisconnect: () => ipcRenderer.invoke("gdrive_disconnect"),
   uploadBackupGdrive: () => ipcRenderer.invoke("upload_backup_gdrive"),
+  gdriveRestoreLatest: () => ipcRenderer.invoke("gdrive_restore_latest"),
   checkForUpdates: (repo) => ipcRenderer.invoke("check_for_updates", { repo }),
   downloadAndInstallUpdate: (downloadUrl, fileName) =>
     ipcRenderer.invoke("download_and_install_update", { downloadUrl, fileName }),

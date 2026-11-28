@@ -175,41 +175,17 @@
   background-size: 100% 100%, 28px 28px, 100% 100%;
 }
 
-/* Slow-drifting monochrome specular orbs behind frosted glass panes */
-@keyframes liquidDriftA {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(38px, 24px, 0) scale(1.07);
-  }
-}
-
-@keyframes liquidDriftB {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(-34px, -28px, 0) scale(1.09);
-  }
-}
-
+/* Static GPU-friendly monochrome specular orbs behind frosted glass panes (zero CPU/GPU idle drain!) */
 .liquid-orb-1 {
   background: var(--orb-1);
-  will-change: transform;
-  animation: liquidDriftA 20s ease-in-out infinite;
 }
 
 .liquid-orb-2 {
   background: var(--orb-2);
-  will-change: transform;
-  animation: liquidDriftB 24s ease-in-out infinite;
 }
 
 .liquid-orb-3 {
   background: var(--orb-3);
-  will-change: transform;
-  animation: liquidDriftA 28s ease-in-out infinite reverse;
 }
 
 /* Liquid Glass Floating Sidebar Rail */
@@ -217,8 +193,8 @@
   background: var(--glass-sidebar-bg);
   border: 1px solid var(--border-outer);
   box-shadow: var(--sidebar-shadow);
-  backdrop-filter: blur(32px) saturate(185%);
-  -webkit-backdrop-filter: blur(32px) saturate(185%);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
   position: relative;
 }
 
@@ -239,8 +215,8 @@
   background: var(--glass-card-bg);
   border: 1px solid var(--border-outer);
   box-shadow: var(--card-shadow);
-  backdrop-filter: blur(26px) saturate(180%);
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
   border-radius: 20px;
 }
 
@@ -256,13 +232,11 @@
   z-index: 1;
 }
 
-/* Elevated Inner Liquid Glass Tile */
+/* Elevated Inner Liquid Glass Tile (no nested backdrop-filter for ultra-fast 60-120fps scrolling!) */
 .m-elevated {
   background: var(--bg-elevated);
   border: 1px solid var(--border-outer);
   box-shadow: var(--glass-elevated-rim);
-  backdrop-filter: blur(16px) saturate(165%);
-  -webkit-backdrop-filter: blur(16px) saturate(165%);
   border-radius: 14px;
 }
 
@@ -271,8 +245,8 @@
   background: var(--glass-card-bg);
   border: 1px solid var(--border-outer);
   box-shadow: var(--glass-elevated-rim), 0 6px 20px -8px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
 }
 
 /* Unified 38px Liquid Glass Input & Select */
@@ -281,14 +255,12 @@
   background: var(--bg-input);
   border: 1px solid var(--border-outer);
   box-shadow: var(--glass-input-shadow);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   color: var(--text-primary);
   border-radius: 12px;
   padding: 0 13px;
   font-size: 13.5px;
   outline: none;
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
 
 .m-input::placeholder {
@@ -347,8 +319,6 @@
   gap: 7px;
   border: 1px solid var(--border-outer);
   box-shadow: var(--glass-elevated-rim);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease, transform 110ms ease;
 }

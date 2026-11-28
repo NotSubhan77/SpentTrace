@@ -56,7 +56,7 @@ interface DashboardViewProps {
   onJumpCollection: (id: string) => void;
 }
 
-export function DashboardView({
+export const DashboardView = React.memo(function DashboardView({
   state,
   activeMonth,
   onEditMonthBudget,
@@ -432,6 +432,7 @@ export function DashboardView({
                     outerRadius={82}
                     paddingAngle={catBreakdown.length > 1 ? 3 : 0}
                     stroke="none"
+                    isAnimationActive={false}
                   >
                     {(catBreakdown.length > 0
                       ? catBreakdown
@@ -584,6 +585,7 @@ export function DashboardView({
                   strokeDasharray="5 5"
                   strokeWidth={1.5}
                   dot={false}
+                  isAnimationActive={false}
                 />
                 <Area
                   type="monotone"
@@ -591,6 +593,7 @@ export function DashboardView({
                   stroke={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
                   strokeWidth={2.2}
                   fill="url(#dashPaceGrad)"
+                  isAnimationActive={false}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -736,4 +739,4 @@ export function DashboardView({
       </div>
     </div>
   );
-}
+});

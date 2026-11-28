@@ -14,6 +14,7 @@ import {
   SavingsGoal,
   Subscription,
   TabId,
+  UpdateCheckResult,
   currentMonthKey,
   monthAsYm,
   monthEndDate,
@@ -39,6 +40,7 @@ import {
   ItemEditModal,
   SubModal,
   TransactionModal,
+  UpdateAvailableModal,
   monthLabelFull,
 } from "@/components/Modals";
 
@@ -69,7 +71,7 @@ const HEADER_META: Record<TabId, { title: string; subtitle: string }> = {
   },
   settings: {
     title: "Settings",
-    subtitle: "9 Industry presets, global currencies, OneDrive & cloud auto-backups, and updates",
+    subtitle: "9 Industry presets, global currencies, Google Drive cloud backups, and updates",
   },
 };
 
@@ -110,6 +112,7 @@ export default function SpendTraceApp() {
   const [editingSub, setEditingSub] = useState<Subscription | null>(null);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [pendingUpdate, setPendingUpdate] = useState<UpdateCheckResult | null>(null);
 
   const applyNewState = useCallback((next: AppStatePayload) => {
     setState(next);
@@ -120,12 +123,31 @@ export default function SpendTraceApp() {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => setSplash(false), 820);
+    let cancelled = false;
     api
       .getState()
-      .then(applyNewState)
-      .catch((err) => setErrorBanner(String(err)));
-    return () => clearTimeout(timer);
+      .then((next) => {
+        if (cancelled) return;
+        applyNewState(next);
+        setSplash(false);
+        // Check GitHub for newer releases/tags in the background and show popup if available
+        api
+          .checkForUpdates()
+          .then((res) => {
+            if (!cancelled && res && res.updateAvailable) {
+              setPendingUpdate(res);
+            }
+          })
+          .catch(() => {});
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setErrorBanner(String(err));
+        setSplash(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [applyNewState]);
 
   useEffect(() => {
@@ -314,7 +336,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.3"}
+            appVersion={state.app_version || "0.00.4"}
           />
 
           <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
@@ -388,15 +410,13 @@ export default function SpendTraceApp() {
                 tab === "ai" ? "overflow-hidden" : "overflow-y-auto"
               }`}
             >
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={tab}
-                  initial={{ opacity: 0, y: 8, scale: 0.995 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -5, scale: 0.995 }}
-                  transition={{ type: "spring", stiffness: 380, damping: 32, mass: 0.7 }}
-                  className={tab === "ai" ? "h-full" : ""}
-                >
+              <motion.div
+                key={tab}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.1, ease: "easeOut" }}
+                className={tab === "ai" ? "h-full" : ""}
+              >
                   {tab === "dashboard" && (
                     <DashboardView
                       state={state}
@@ -624,16 +644,10 @@ export default function SpendTraceApp() {
                       onSetCurrency={(sym) =>
                         runMutation(() => api.setPref("currency", sym))
                       }
-                      onDetectCurrency={() =>
-                        runMutation(() => api.detectCurrency())
-                      }
                       onSetDefaultBudget={(cents) =>
                         runMutation(() =>
                           api.setPref("default_monthly_budget", String(cents))
                         )
-                      }
-                      onSetApiKey={(key) =>
-                        runMutation(() => api.setPref("gemini_api_key", key))
                       }
                       onAddCategory={(c) =>
                         runMutation(() => api.upsertCategory(c))
@@ -672,7 +686,9 @@ export default function SpendTraceApp() {
                           setErrorBanner(null);
                           const res = await api.runAutoBackupNow();
                           applyNewState(res.state);
-                          return `Saved SQLite backup to ${res.dest}`;
+                          return res.cloudUploaded
+                            ? `Saved locally & uploaded to Google Drive (${res.dest})`
+                            : `Saved SQLite backup to ${res.dest}`;
                         } catch (e) {
                           setErrorBanner(String(e));
                           return null;
@@ -685,10 +701,37 @@ export default function SpendTraceApp() {
                           setErrorBanner(String(e));
                         }
                       }}
-                      onLaunchOneDrive={async () => {
+                      onGdriveConnect={async () => {
                         try {
-                          await api.launchOneDrive();
-                          return "Launching Microsoft OneDrive — sign in to sync SpendTrace Backups to the cloud.";
+                          setErrorBanner(null);
+                          const res = await api.gdriveConnect();
+                          applyNewState(res.state);
+                          return `Signed in to Google Drive as ${res.email}`;
+                        } catch (e) {
+                          setErrorBanner(String(e));
+                          return null;
+                        }
+                      }}
+                      onGdriveDisconnect={async () => {
+                        await runMutation(() => api.gdriveDisconnect());
+                      }}
+                      onUploadBackupGdrive={async () => {
+                        try {
+                          setErrorBanner(null);
+                          const res = await api.uploadBackupGdrive();
+                          applyNewState(res.state);
+                          return `Backed up vault to Google Drive (${res.fileName})`;
+                        } catch (e) {
+                          setErrorBanner(String(e));
+                          return null;
+                        }
+                      }}
+                      onRestoreBackupGdrive={async () => {
+                        try {
+                          setErrorBanner(null);
+                          const res = await api.gdriveRestoreLatest();
+                          applyNewState(res.state);
+                          return `Restored vault from Google Drive (${res.fileName})`;
                         } catch (e) {
                           setErrorBanner(String(e));
                           return null;
@@ -697,7 +740,11 @@ export default function SpendTraceApp() {
                       onCheckForUpdates={async () => {
                         try {
                           setErrorBanner(null);
-                          return await api.checkForUpdates();
+                          const res = await api.checkForUpdates();
+                          if (res && res.updateAvailable) {
+                            setPendingUpdate(res);
+                          }
+                          return res;
                         } catch (e) {
                           setErrorBanner(String(e));
                           return null;
@@ -722,8 +769,7 @@ export default function SpendTraceApp() {
                       }}
                     />
                   )}
-                </motion.div>
-              </AnimatePresence>
+              </motion.div>
             </main>
           </div>
 
@@ -853,6 +899,26 @@ export default function SpendTraceApp() {
             open={confirmResetOpen}
             onClose={() => setConfirmResetOpen(false)}
             onConfirm={() => runMutation(() => api.seedBlank())}
+          />
+
+          <UpdateAvailableModal
+            update={pendingUpdate}
+            onClose={() => setPendingUpdate(null)}
+            onInstall={async (url) => {
+              try {
+                setErrorBanner(null);
+                await api.downloadAndInstallUpdate(url);
+              } catch (e) {
+                setErrorBanner(String(e));
+              }
+            }}
+            onOpenRelease={async (url) => {
+              try {
+                await api.openExternalUrl(url);
+              } catch (e) {
+                setErrorBanner(String(e));
+              }
+            }}
           />
         </div>
       )}

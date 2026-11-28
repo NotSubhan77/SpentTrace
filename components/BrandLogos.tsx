@@ -81,40 +81,23 @@ export function StartupSplash({ visible }: { visible: boolean }) {
       {visible && (
         <motion.div
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.32, ease: "easeOut" } }}
+          exit={{ opacity: 0, transition: { duration: 0.18, ease: "easeOut" } }}
           className="fixed inset-0 z-[100] flex flex-col items-center justify-center material-canvas"
         >
-          <motion.div
-            initial={{ scale: 0.88, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 0.34, ease: "easeOut" }}
-            className="flex flex-col items-center"
-          >
-            <div className="relative">
-              <div
-                className="absolute inset-[-28px] rounded-full blur-2xl ai-glow-aura"
-                style={{
-                  background:
-                    "radial-gradient(circle, var(--ai-glow-1) 0%, transparent 72%)",
-                }}
-              />
-              <SpendTraceLogo size={64} />
-            </div>
-            <h1 className="mt-4 text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+          <div className="flex flex-col items-center">
+            <SpendTraceLogo size={54} />
+            <h1 className="mt-3 text-xl font-bold tracking-tight text-[var(--text-primary)]">
               SpendTrace
             </h1>
-            <p className="text-xs text-[var(--text-muted)] mt-1">
-              Universal Personal &amp; Business Finance
-            </p>
-            <div className="mt-6 w-44 h-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+            <div className="mt-3.5 w-28 h-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
               <motion.div
                 initial={{ x: "-100%" }}
-                animate={{ x: "0%" }}
-                transition={{ duration: 0.72, ease: "easeInOut" }}
-                className="h-full w-full rounded-full bg-[var(--accent)]"
+                animate={{ x: "100%" }}
+                transition={{ duration: 0.55, repeat: Infinity, ease: "easeInOut" }}
+                className="h-full w-1/2 rounded-full bg-[var(--accent)]"
               />
             </div>
-          </motion.div>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>

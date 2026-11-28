@@ -72,12 +72,6 @@ interface SpendTraceBridge {
     state: AppStatePayload;
   }>;
   openBackupFolder: () => Promise<void>;
-  launchOneDrive: () => Promise<boolean>;
-  gdriveImportOAuthJson: () => Promise<AppStatePayload | null>;
-  gdriveSaveOAuthClient: (
-    clientId: string,
-    clientSecret: string
-  ) => Promise<AppStatePayload>;
   gdriveConnect: () => Promise<{
     email: string;
     state: AppStatePayload;
@@ -86,6 +80,11 @@ interface SpendTraceBridge {
   uploadBackupGdrive: () => Promise<{
     fileId: string;
     fileName: string;
+    state: AppStatePayload;
+  }>;
+  gdriveRestoreLatest: () => Promise<{
+    fileName: string;
+    modifiedTime: string;
     state: AppStatePayload;
   }>;
   checkForUpdates: (repo?: string) => Promise<UpdateCheckResult>;
@@ -165,13 +164,10 @@ export const api = {
   pickBackupFolder: () => bridge().pickBackupFolder(),
   runAutoBackupNow: () => bridge().runAutoBackupNow(),
   openBackupFolder: () => bridge().openBackupFolder(),
-  launchOneDrive: () => bridge().launchOneDrive(),
-  gdriveImportOAuthJson: () => bridge().gdriveImportOAuthJson(),
-  gdriveSaveOAuthClient: (clientId: string, clientSecret: string) =>
-    bridge().gdriveSaveOAuthClient(clientId, clientSecret),
   gdriveConnect: () => bridge().gdriveConnect(),
   gdriveDisconnect: () => bridge().gdriveDisconnect(),
   uploadBackupGdrive: () => bridge().uploadBackupGdrive(),
+  gdriveRestoreLatest: () => bridge().gdriveRestoreLatest(),
   checkForUpdates: (repo?: string) => bridge().checkForUpdates(repo),
   downloadAndInstallUpdate: (downloadUrl: string, fileName?: string) =>
     bridge().downloadAndInstallUpdate(downloadUrl, fileName),

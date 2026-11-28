@@ -11,7 +11,7 @@ const {
   defaultDbPath,
   defaultBackupDir,
   detectGoogleDriveFolder,
-  detectCloudDrives,
+  getPublisherConfig,
   getPublisherGoogleOAuth,
   detectLocationCurrency,
   todayIntDate,
@@ -29,6 +29,7 @@ const {
   connectGoogleDrive,
   getValidAccessToken,
   uploadBackupToDriveFolder,
+  downloadLatestBackupFromDrive,
   parseGoogleOAuthJson,
 } = require("./gdrive");
 
@@ -125,10 +126,9 @@ async function performScheduledBackup(force = false) {
     return null;
   }
 
-  const detectedDrives = detectCloudDrives();
   const targetDir =
     db.getPref("auto_backup_dir") ||
-    detectedDrives[0]?.backup_path ||
+    detectGoogleDriveFolder() ||
     defaultBackupDir();
   const stamp = new Date().toISOString().slice(0, 10);
   const fileName = `spendtrace-backup-${stamp}.sqlite`;
@@ -615,78 +615,122 @@ function registerIpc() {
     }
   });
 
+  ipcMain.handle("gdrive_restore_latest", async () => {
+    const validToken = await getValidAccessToken(db, getPublisherGoogleOAuth());
+    const tmpPath = path.join(os.tmpdir(), `spendtrace-restore-${Date.now()}.sqlite`);
+    try {
+      const info = await downloadLatestBackupFromDrive(validToken, tmpPath);
+      db.restoreFrom(tmpPath);
+      return {
+        fileName: info.fileName,
+        modifiedTime: info.modifiedTime,
+        state: db.buildStatePayload(),
+      };
+    } finally {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore
+      }
+    }
+  });
+
   ipcMain.handle("open_backup_folder", async () => {
     const dir =
       db.getPref("auto_backup_dir") ||
-      detectCloudDrives()[0]?.backup_path ||
+      detectGoogleDriveFolder() ||
       defaultBackupDir();
     fs.mkdirSync(dir, { recursive: true });
     await shell.openPath(dir);
   });
 
-  ipcMain.handle("launch_onedrive", async () => {
-    const candidates = [
-      path.join(process.env.LOCALAPPDATA || "", "Microsoft", "OneDrive", "OneDrive.exe"),
-      "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe",
-      "C:\\Program Files (x86)\\Microsoft OneDrive\\OneDrive.exe",
-    ];
-    for (const exe of candidates) {
-      if (exe && fs.existsSync(exe)) {
-        await shell.openPath(exe);
-        return true;
-      }
-    }
-    throw new Error("Microsoft OneDrive desktop app was not found on this PC.");
-  });
-
-  // In-App GitHub Release Updater (strictly manual, always checks official SpendTrace releases)
+  // In-App GitHub Updater: checks Releases -> Pre-releases -> Tags so new versions ALWAYS trigger!
   ipcMain.handle("check_for_updates", async () => {
     const targetRepo = DEFAULT_UPDATE_REPO;
-    if (!targetRepo || !targetRepo.includes("/")) {
-      return {
-        currentVersion: APP_DISPLAY_VERSION,
-        latestVersion: APP_DISPLAY_VERSION,
-        updateAvailable: false,
-        releaseNotes: "Set your GitHub repo (owner/SpentTrace) in Settings to check for new releases.",
-        downloadUrl: null,
-        htmlUrl: null,
-      };
-    }
-    const resp = await fetch(`https://api.github.com/repos/${targetRepo}/releases/latest`, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "User-Agent": "SpendTrace-Updater",
-      },
+    const headers = {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "SpendTrace-Updater",
+    };
+
+    const pickExeAsset = (assets) =>
+      (assets || []).find(
+        (a) =>
+          typeof a.name === "string" &&
+          a.name.toLowerCase().endsWith(".exe") &&
+          a.browser_download_url
+      );
+
+    // 1. Check published /releases/latest
+    let releaseObj = null;
+    const latestResp = await fetch(`https://api.github.com/repos/${targetRepo}/releases/latest`, {
+      headers,
     });
-    if (resp.status === 404) {
+    if (latestResp.ok) {
+      releaseObj = await latestResp.json();
+    } else if (latestResp.status === 404) {
+      // 2. Fallback: check all /releases (including pre-releases)
+      const listResp = await fetch(`https://api.github.com/repos/${targetRepo}/releases?per_page=10`, {
+        headers,
+      });
+      if (listResp.ok) {
+        const list = await listResp.json();
+        const nonDraft = (Array.isArray(list) ? list : []).filter((r) => !r.draft && r.tag_name);
+        nonDraft.sort((a, b) => compareSemver(b.tag_name, a.tag_name));
+        if (nonDraft[0]) releaseObj = nonDraft[0];
+      }
+    } else {
+      throw new Error(`GitHub Release check failed (HTTP ${latestResp.status})`);
+    }
+
+    if (releaseObj && releaseObj.tag_name) {
+      const latestTag = String(releaseObj.tag_name).replace(/^v/i, "");
+      const exeAsset = pickExeAsset(releaseObj.assets);
+      const updateAvailable = compareSemver(latestTag, APP_DISPLAY_VERSION) > 0;
       return {
         currentVersion: APP_DISPLAY_VERSION,
-        latestVersion: APP_DISPLAY_VERSION,
-        updateAvailable: false,
-        releaseNotes: "You are on the latest version (v" + APP_DISPLAY_VERSION + ").",
-        downloadUrl: null,
-        htmlUrl: `https://github.com/${targetRepo}/releases`,
+        latestVersion: latestTag,
+        updateAvailable,
+        releaseNotes: String(
+          releaseObj.body || `SpendTrace v${latestTag} is ready to install.`
+        ).slice(0, 500),
+        downloadUrl: exeAsset ? exeAsset.browser_download_url : null,
+        htmlUrl: releaseObj.html_url || `https://github.com/${targetRepo}/releases`,
       };
     }
-    if (!resp.ok) {
-      throw new Error(`GitHub Release check failed (HTTP ${resp.status})`);
+
+    // 3. Fallback: check Git /tags when releases haven't been published yet
+    const tagsResp = await fetch(`https://api.github.com/repos/${targetRepo}/tags?per_page=20`, {
+      headers,
+    });
+    if (tagsResp.ok) {
+      const tags = await tagsResp.json();
+      const verTags = (Array.isArray(tags) ? tags : [])
+        .map((t) => String(t.name || ""))
+        .filter((name) => /^v?\d+\.\d+\.\d+$/i.test(name));
+      verTags.sort((a, b) => compareSemver(b, a));
+      if (verTags[0]) {
+        const latestTag = verTags[0].replace(/^v/i, "");
+        const updateAvailable = compareSemver(latestTag, APP_DISPLAY_VERSION) > 0;
+        return {
+          currentVersion: APP_DISPLAY_VERSION,
+          latestVersion: latestTag,
+          updateAvailable,
+          releaseNotes: updateAvailable
+            ? `SpendTrace v${latestTag} has been tagged on GitHub. Open the Releases page to download the latest Windows installer.`
+            : `You are on the latest version (v${APP_DISPLAY_VERSION}).`,
+          downloadUrl: null,
+          htmlUrl: `https://github.com/${targetRepo}/releases`,
+        };
+      }
     }
-    const data = await resp.json();
-    const latestTag = String(data.tag_name || APP_DISPLAY_VERSION).replace(/^v/i, "");
-    const exeAsset = (data.assets || []).find(
-      (a) =>
-        typeof a.name === "string" &&
-        a.name.toLowerCase().endsWith(".exe") &&
-        a.browser_download_url
-    );
-    const updateAvailable = compareSemver(latestTag, APP_DISPLAY_VERSION) > 0;
+
     return {
       currentVersion: APP_DISPLAY_VERSION,
-      latestVersion: latestTag,
-      updateAvailable,
-      releaseNotes: String(data.body || "New SpendTrace update available.").slice(0, 400),
-      downloadUrl: exeAsset ? exeAsset.browser_download_url : null,
-      htmlUrl: data.html_url || `https://github.com/${targetRepo}/releases`,
+      latestVersion: APP_DISPLAY_VERSION,
+      updateAvailable: false,
+      releaseNotes: `You are on the latest version (v${APP_DISPLAY_VERSION}).`,
+      downloadUrl: null,
+      htmlUrl: `https://github.com/${targetRepo}/releases`,
     };
   });
 
@@ -764,7 +808,7 @@ function registerIpc() {
   });
 
   ipcMain.handle("ai_generate_statuses", async (_e, { name, sector, description }) => {
-    const key = db.getPref("gemini_api_key") || DEFAULT_GEMINI_KEY;
+    const key = getPublisherConfig().geminiApiKey || db.getPref("gemini_api_key") || DEFAULT_GEMINI_KEY;
     return aiGenerateCollectionStatuses(key, name, sector, description);
   });
 

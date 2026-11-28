@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Check, X, Plus, AlertTriangle } from "lucide-react";
+import { Check, X, Plus, AlertTriangle, Download, ExternalLink, ArrowUpCircle } from "lucide-react";
 import {
   Account,
   Category,
@@ -15,6 +15,7 @@ import {
   MONTHS_FULL,
   SavingsGoal,
   Subscription,
+  UpdateCheckResult,
   formatIntDateIso,
   parseIsoDate,
   parseMoneyInput,
@@ -1208,6 +1209,96 @@ export function ConfirmResetModal({
           </button>
         </div>
       </form>
+    </ModalShell>
+  );
+}
+
+export function UpdateAvailableModal({
+  update,
+  onClose,
+  onInstall,
+  onOpenRelease,
+}: {
+  update: UpdateCheckResult | null;
+  onClose: () => void;
+  onInstall: (url: string) => Promise<void>;
+  onOpenRelease: (url: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <ModalShell
+      open={Boolean(update && update.updateAvailable)}
+      title="New SpendTrace Update Available"
+      onClose={onClose}
+    >
+      {update && (
+        <div className="space-y-4">
+          <div className="m-elevated p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-[12px] bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center shrink-0">
+                <ArrowUpCircle size={20} />
+              </div>
+              <div>
+                <div className="text-[14.5px] font-bold text-[var(--text-primary)]">
+                  SpendTrace v{update.latestVersion}
+                </div>
+                <div className="text-xs text-[var(--text-muted)]">
+                  Currently installed: v{update.currentVersion}
+                </div>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)]">
+              Ready
+            </span>
+          </div>
+
+          {update.releaseNotes && (
+            <div className="m-elevated p-3.5 text-xs text-[var(--text-secondary)] whitespace-pre-wrap max-h-[150px] overflow-y-auto leading-relaxed">
+              {update.releaseNotes}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} className="m-btn-secondary">
+              Later
+            </button>
+            {update.downloadUrl ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await onInstall(update.downloadUrl!);
+                    onClose();
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="m-btn-primary"
+              >
+                <Download size={14} />
+                <span>{busy ? "Downloading..." : "Download & Install"}</span>
+              </button>
+            ) : (
+              update.htmlUrl && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onOpenRelease(update.htmlUrl!);
+                    onClose();
+                  }}
+                  className="m-btn-primary"
+                >
+                  <ExternalLink size={14} />
+                  <span>Download Update</span>
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      )}
     </ModalShell>
   );
 }

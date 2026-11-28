@@ -363,9 +363,47 @@ async function uploadBackupToDriveFolder(accessToken, filePath, fileName) {
   return resp.json();
 }
 
+/** Lists the latest SpendTrace SQLite backup in the user's Google Drive "SpendTrace Backups" folder and downloads it to destPath. */
+async function downloadLatestBackupFromDrive(accessToken, destPath) {
+  const folderId = await ensureSpendTraceFolder(accessToken);
+  const query = folderId
+    ? `'${folderId}' in parents and trashed=false`
+    : "name contains 'spendtrace-backup-' and trashed=false";
+  const listUrl = `${DRIVE_FILES_URL}?q=${encodeURIComponent(
+    query
+  )}&orderBy=modifiedTime desc&fields=files(id,name,modifiedTime,size)&pageSize=1`;
+
+  const listResp = await fetch(listUrl, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!listResp.ok) {
+    throw new Error(`Could not list Google Drive backups (HTTP ${listResp.status})`);
+  }
+  const listData = await listResp.json();
+  const latest = listData.files && listData.files[0];
+  if (!latest || !latest.id) {
+    throw new Error("No SpendTrace backup found in your Google Drive yet.");
+  }
+
+  const dlResp = await fetch(`${DRIVE_FILES_URL}/${latest.id}?alt=media`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!dlResp.ok) {
+    throw new Error(`Failed to download backup from Google Drive (HTTP ${dlResp.status})`);
+  }
+  const buf = Buffer.from(await dlResp.arrayBuffer());
+  fs.writeFileSync(destPath, buf);
+  return {
+    fileId: latest.id,
+    fileName: latest.name,
+    modifiedTime: latest.modifiedTime || "",
+  };
+}
+
 module.exports = {
   connectGoogleDrive,
   getValidAccessToken,
   uploadBackupToDriveFolder,
+  downloadLatestBackupFromDrive,
   parseGoogleOAuthJson,
 };

@@ -1,4 +1,5 @@
 {
+  "geminiApiKey": "YOUR_PUBLISHER_GEMINI_API_KEY",
   "googleClientId": "YOUR_DESKTOP_OAUTH_CLIENT_ID.apps.googleusercontent.com",
   "googleClientSecret": "YOUR_DESKTOP_OAUTH_CLIENT_SECRET"
 }

@@ -2,32 +2,51 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const crypto = require("node:crypto");
-const { execSync } = require("node:child_process");
 const { DatabaseSync } = require("node:sqlite");
 
-const DEFAULT_GEMINI_KEY = process.env.GEMINI_API_KEY || "";
-
-const APP_DISPLAY_VERSION = "0.00.3";
+const APP_DISPLAY_VERSION = "0.00.4";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
-let cachedOneDriveCheck = { ts: 0, running: false };
-function isOneDriveRunning() {
-  if (Date.now() - cachedOneDriveCheck.ts < 8000) return cachedOneDriveCheck.running;
-  let running = false;
+let cachedPublisherConfig = null;
+/** Loads publisher-bundled config (Gemini AI key & Google OAuth Desktop Client, gitignored from public repo). */
+function getPublisherConfig() {
+  if (cachedPublisherConfig) return cachedPublisherConfig;
+  let geminiApiKey = (process.env.GEMINI_API_KEY || "").trim();
+  let clientId = (
+    process.env.SPENDTRACE_GDRIVE_CLIENT_ID ||
+    process.env.GOOGLE_OAUTH_CLIENT_ID ||
+    ""
+  ).trim();
+  let clientSecret = (
+    process.env.SPENDTRACE_GDRIVE_CLIENT_SECRET ||
+    process.env.GOOGLE_OAUTH_CLIENT_SECRET ||
+    ""
+  ).trim();
+
+  const localCfgPath = path.join(__dirname, "oauth.local.json");
   try {
-    if (process.platform === "win32") {
-      const out = execSync('tasklist /FI "IMAGENAME eq OneDrive.exe" /NH', {
-        encoding: "utf8",
-        timeout: 1500,
-        windowsHide: true,
-      });
-      running = out.toLowerCase().includes("onedrive.exe");
+    if (fs.existsSync(localCfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(localCfgPath, "utf8"));
+      const block = parsed.installed || parsed.web || parsed;
+      if (!geminiApiKey) geminiApiKey = String(parsed.geminiApiKey || "").trim();
+      if (!clientId) clientId = String(block.googleClientId || block.client_id || "").trim();
+      if (!clientSecret) {
+        clientSecret = String(block.googleClientSecret || block.client_secret || "").trim();
+      }
     }
   } catch {
-    running = false;
+    // ignore invalid config
   }
-  cachedOneDriveCheck = { ts: Date.now(), running };
-  return running;
+
+  cachedPublisherConfig = { geminiApiKey, clientId, clientSecret };
+  return cachedPublisherConfig;
+}
+
+const DEFAULT_GEMINI_KEY = getPublisherConfig().geminiApiKey;
+
+function getPublisherGoogleOAuth() {
+  const cfg = getPublisherConfig();
+  return { clientId: cfg.clientId, clientSecret: cfg.clientSecret };
 }
 
 function defaultDbPath() {
@@ -42,7 +61,9 @@ function defaultBackupDir() {
   return path.join(localAppData, "ActualRS", "Tracker", "backups");
 }
 
+let cachedGdriveFolder = null;
 function detectGoogleDriveFolder() {
+  if (cachedGdriveFolder !== null) return cachedGdriveFolder;
   const candidates = [
     "G:\\My Drive",
     "H:\\My Drive",
@@ -52,82 +73,15 @@ function detectGoogleDriveFolder() {
   for (const c of candidates) {
     try {
       if (fs.existsSync(c) && fs.statSync(c).isDirectory()) {
-        return path.join(c, "SpendTrace Backups");
+        cachedGdriveFolder = path.join(c, "SpendTrace Backups");
+        return cachedGdriveFolder;
       }
     } catch {
       // ignore
     }
   }
-  return "";
-}
-
-/** Auto-detect all installed cloud sync drives on the user's computer (zero login needed). */
-function detectCloudDrives() {
-  const found = [];
-  const addIfExists = (id, name, candidates) => {
-    for (const dir of candidates) {
-      if (!dir) continue;
-      try {
-        if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
-          found.push({
-            id,
-            name,
-            backup_path: path.join(dir, "SpendTrace Backups"),
-          });
-          return;
-        }
-      } catch {
-        // ignore
-      }
-    }
-  };
-
-  addIfExists("gdrive", "Google Drive", [
-    "G:\\My Drive",
-    "H:\\My Drive",
-    path.join(os.homedir(), "Google Drive", "My Drive"),
-    path.join(os.homedir(), "Google Drive"),
-  ]);
-  addIfExists("onedrive", "Microsoft OneDrive", [
-    process.env.OneDrive,
-    process.env.OneDriveConsumer,
-    process.env.OneDriveCommercial,
-    path.join(os.homedir(), "OneDrive"),
-  ]);
-  addIfExists("dropbox", "Dropbox", [path.join(os.homedir(), "Dropbox")]);
-  addIfExists("icloud", "iCloud Drive", [path.join(os.homedir(), "iCloudDrive")]);
-
-  return found;
-}
-
-/** Loads publisher-bundled Google OAuth Desktop credentials (shipped in release builds, gitignored from public repo). */
-function getPublisherGoogleOAuth() {
-  let clientId = (
-    process.env.SPENDTRACE_GDRIVE_CLIENT_ID ||
-    process.env.GOOGLE_OAUTH_CLIENT_ID ||
-    ""
-  ).trim();
-  let clientSecret = (
-    process.env.SPENDTRACE_GDRIVE_CLIENT_SECRET ||
-    process.env.GOOGLE_OAUTH_CLIENT_SECRET ||
-    ""
-  ).trim();
-
-  if (!clientId) {
-    const localCfgPath = path.join(__dirname, "oauth.local.json");
-    try {
-      if (fs.existsSync(localCfgPath)) {
-        const parsed = JSON.parse(fs.readFileSync(localCfgPath, "utf8"));
-        const block = parsed.installed || parsed.web || parsed;
-        clientId = String(block.googleClientId || block.client_id || "").trim();
-        clientSecret = String(block.googleClientSecret || block.client_secret || "").trim();
-      }
-    } catch {
-      // ignore invalid config
-    }
-  }
-
-  return { clientId, clientSecret };
+  cachedGdriveFolder = "";
+  return cachedGdriveFolder;
 }
 
 /** Detect default currency symbol from OS locale & timezone (e.g. India -> ₹). */
@@ -1359,11 +1313,7 @@ class SpendTraceDb {
   }
 
   buildStatePayload() {
-    let geminiKey = this.getPref("gemini_api_key");
-    if (!geminiKey) {
-      geminiKey = DEFAULT_GEMINI_KEY;
-      this.setPref("gemini_api_key", geminiKey);
-    }
+    const geminiKey = getPublisherConfig().geminiApiKey || this.getPref("gemini_api_key") || "";
     const theme = this.getPref("theme") === "light" ? "light" : "dark";
     let currency = this.getPref("currency");
     if (!currency) {
@@ -1374,11 +1324,8 @@ class SpendTraceDb {
     const defaultMonthlyBudget = Number(this.getPref("default_monthly_budget") || 250000);
     const taxRatePct = Number(this.getPref("tax_rate_pct") || 20);
     const autoBackupDays = Number(this.getPref("auto_backup_days") || 0);
-    const detectedCloudDrives = detectCloudDrives();
     const autoBackupDir =
-      this.getPref("auto_backup_dir") ||
-      detectedCloudDrives[0]?.backup_path ||
-      defaultBackupDir();
+      this.getPref("auto_backup_dir") || detectGoogleDriveFolder() || defaultBackupDir();
     const lastBackupAt = this.getPref("last_backup_at") || "";
     const gdriveToken = this.getPref("gdrive_access_token") || "";
     const gdriveRefresh = this.getPref("gdrive_refresh_token") || "";
@@ -1386,12 +1333,19 @@ class SpendTraceDb {
     const pubOAuth = getPublisherGoogleOAuth();
     const gdriveClientId = pubOAuth.clientId || this.getPref("gdrive_client_id") || "";
     const gdriveConnected = Boolean(gdriveRefresh || gdriveToken);
-    const updateRepo = this.getPref("update_repo") || DEFAULT_UPDATE_REPO;
+    const updateRepo = DEFAULT_UPDATE_REPO;
+    let dbSizeBytes = 0;
+    try {
+      dbSizeBytes = fs.statSync(this.path).size;
+    } catch {
+      dbSizeBytes = 0;
+    }
 
     return {
       app_version: APP_DISPLAY_VERSION,
       update_repo: updateRepo,
       db_path: this.path,
+      db_size_bytes: dbSizeBytes,
       theme,
       currency,
       detected_currency: detectLocationCurrency(),
@@ -1401,8 +1355,6 @@ class SpendTraceDb {
       auto_backup_days: autoBackupDays,
       auto_backup_dir: autoBackupDir,
       detected_gdrive_dir: detectGoogleDriveFolder(),
-      detected_cloud_drives: detectedCloudDrives,
-      onedrive_running: isOneDriveRunning(),
       business_profile: {
         name: this.getPref("business_name") || "",
         email: this.getPref("business_email") || "",
@@ -1439,9 +1391,8 @@ module.exports = {
   defaultDbPath,
   defaultBackupDir,
   detectGoogleDriveFolder,
-  detectCloudDrives,
+  getPublisherConfig,
   getPublisherGoogleOAuth,
-  isOneDriveRunning,
   detectLocationCurrency,
   todayIntDate,
   currentMonthKey,

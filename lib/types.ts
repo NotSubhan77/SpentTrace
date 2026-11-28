@@ -159,6 +159,7 @@ export interface AppStatePayload {
   app_version: string;
   update_repo: string;
   db_path: string;
+  db_size_bytes: number;
   theme: AppTheme;
   currency: string;
   detected_currency: string;
@@ -168,8 +169,6 @@ export interface AppStatePayload {
   auto_backup_days: number;
   auto_backup_dir: string;
   detected_gdrive_dir: string;
-  detected_cloud_drives: CloudDriveOption[];
-  onedrive_running: boolean;
   business_profile: BusinessProfile;
   last_backup_at: string;
   gdrive_token_configured: boolean;
