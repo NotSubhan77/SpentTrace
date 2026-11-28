@@ -19,7 +19,7 @@ import {
   MONTHS_SHORT,
   TabId,
   Cents,
-  ZovioUser,
+  AuthUser,
   formatMoney,
 } from "@/lib/types";
 import { SpendTraceAiLogo, SpendTraceLogo } from "./BrandLogos";
@@ -38,7 +38,7 @@ interface SidebarProps {
   privacy: boolean;
   aiBusy: boolean;
   appVersion: string;
-  zovioUser: ZovioUser | null;
+  authUser: AuthUser | null;
   onOpenLogin: () => void;
 }
 
@@ -64,7 +64,7 @@ export function Sidebar({
   privacy,
   aiBusy,
   appVersion,
-  zovioUser,
+  authUser,
   onOpenLogin,
 }: SidebarProps) {
   return (
@@ -192,33 +192,36 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* 4. Pinned Bottom Footer — Zovio Account chip, Amount card, and Settings directly below */}
+      {/* 4. Pinned Bottom Footer — Account chip, Amount card, and Settings directly below */}
       <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-col gap-2 shrink-0">
-        {zovioUser ? (
+        {authUser ? (
           <button
             type="button"
             onClick={() => onSelectTab("settings")}
-            title={`Signed in with Zovio (${zovioUser.email})`}
+            title={`Signed in as ${authUser.email}`}
             className="w-full px-2.5 py-2 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-outer)] hover:border-[var(--border-strong)] flex items-center gap-2.5 text-left cursor-pointer transition-colors"
           >
-            <span className="w-7 h-7 rounded-full bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] text-[11px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
-              {zovioUser.avatar ? (
+            <span
+              style={{ background: "var(--glass-btn-bg)" }}
+              className="w-7 h-7 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0 overflow-hidden"
+            >
+              {authUser.avatar ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={zovioUser.avatar}
-                  alt={zovioUser.name}
+                  src={authUser.avatar}
+                  alt={authUser.name}
                   className="w-full h-full object-cover"
                 />
               ) : (
-                (zovioUser.name || "Z").charAt(0).toUpperCase()
+                (authUser.name || "S").charAt(0).toUpperCase()
               )}
             </span>
             <div className="min-w-0 flex-1">
               <div className="text-[12px] font-semibold text-[var(--text-primary)] truncate leading-tight">
-                {zovioUser.name}
+                {authUser.name}
               </div>
               <div className="text-[10px] text-[var(--text-muted)] truncate">
-                Zovio &bull; @{zovioUser.username}
+                {authUser.email}
               </div>
             </div>
           </button>
@@ -230,9 +233,8 @@ export function Sidebar({
           >
             <span className="flex items-center gap-2">
               <LogIn size={13} />
-              <span>Sign in with Zovio</span>
+              <span>Sign in with Google</span>
             </span>
-            <span className="text-[10px] text-[var(--text-muted)]">Local</span>
           </button>
         )}
 

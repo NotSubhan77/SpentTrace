@@ -12,7 +12,7 @@ import {
   Subscription,
   UpdateCheckResult,
   WorkspacePresetKey,
-  ZovioUser,
+  AuthUser,
 } from "./types";
 
 interface SpendTraceBridge {
@@ -88,14 +88,9 @@ interface SpendTraceBridge {
     modifiedTime: string;
     state: AppStatePayload;
   }>;
-  zovioLoginEmail: (
-    emailOrUser: string,
-    password: string
-  ) => Promise<{ user: ZovioUser; state: AppStatePayload }>;
-  zovioLoginBrowser: () => Promise<{ user: ZovioUser; state: AppStatePayload }>;
-  zovioCancelBrowserLogin: () => Promise<boolean>;
-  zovioLogout: () => Promise<AppStatePayload>;
-  authSkipLocal: () => Promise<AppStatePayload>;
+  authGoogleLogin: () => Promise<{ user: AuthUser; state: AppStatePayload }>;
+  authCancelLogin: () => Promise<boolean>;
+  authLogout: () => Promise<AppStatePayload>;
   checkForUpdates: (repo?: string) => Promise<UpdateCheckResult>;
   downloadAndInstallUpdate: (
     downloadUrl: string,
@@ -180,12 +175,9 @@ export const api = {
   gdriveDisconnect: () => bridge().gdriveDisconnect(),
   uploadBackupGdrive: () => bridge().uploadBackupGdrive(),
   gdriveRestoreLatest: () => bridge().gdriveRestoreLatest(),
-  zovioLoginEmail: (emailOrUser: string, password: string) =>
-    bridge().zovioLoginEmail(emailOrUser, password),
-  zovioLoginBrowser: () => bridge().zovioLoginBrowser(),
-  zovioCancelBrowserLogin: () => bridge().zovioCancelBrowserLogin(),
-  zovioLogout: () => bridge().zovioLogout(),
-  authSkipLocal: () => bridge().authSkipLocal(),
+  authGoogleLogin: () => bridge().authGoogleLogin(),
+  authCancelLogin: () => bridge().authCancelLogin(),
+  authLogout: () => bridge().authLogout(),
   checkForUpdates: (repo?: string) => bridge().checkForUpdates(repo),
   downloadAndInstallUpdate: (downloadUrl: string, fileName?: string) =>
     bridge().downloadAndInstallUpdate(downloadUrl, fileName),

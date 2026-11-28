@@ -36,10 +36,9 @@ const {
   parseGoogleOAuthJson,
 } = require("./gdrive");
 const {
-  loginWithZovioEmail,
-  loginWithZovioBrowser,
-  cancelZovioBrowserLogin,
-} = require("./zovioAuth");
+  loginWithGoogle,
+  cancelGoogleLogin,
+} = require("./googleAuth");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -842,24 +841,14 @@ function registerIpc() {
     }
   });
 
-  // Zovio Authentication Handlers (Native SpendTrace Loopback SSO — NEVER opens Zovio Desktop!)
-  ipcMain.handle("zovio_login_email", async (_e, { emailOrUser, password }) => {
-    const res = await loginWithZovioEmail(emailOrUser, password);
-    db.setPref("zovio_user_json", JSON.stringify(res.user));
-    db.setPref("zovio_token", res.token || "");
-    db.setPref("auth_skipped", "0");
-    return { user: res.user, state: db.buildStatePayload() };
-  });
-
-  ipcMain.handle("zovio_login_browser", async () => {
+  // Standalone SpendTrace Google Account Auth (Zovio Auth kept aside & unused)
+  ipcMain.handle("auth_google_login", async () => {
     const pubOAuth = getPublisherGoogleOAuth();
     const clientId = pubOAuth.clientId || db.getPref("gdrive_client_id") || "";
     const clientSecret = pubOAuth.clientSecret || db.getPref("gdrive_client_secret") || "";
-    const res = await loginWithZovioBrowser({ clientId, clientSecret, shell });
-    db.setPref("zovio_user_json", JSON.stringify(res.user));
-    db.setPref("zovio_token", res.token || "");
-    db.setPref("auth_skipped", "0");
-    // Also auto-connect Google Drive Backup from the exact same sign-in!
+    const res = await loginWithGoogle({ clientId, clientSecret, shell });
+    db.setPref("auth_user_json", JSON.stringify(res.user));
+    // Auto-connect Google Drive cloud backup in the same sign-in
     if (res.gdrive && res.gdrive.access_token) {
       db.setPref("gdrive_access_token", res.gdrive.access_token);
       if (res.gdrive.refresh_token) db.setPref("gdrive_refresh_token", res.gdrive.refresh_token);
@@ -874,22 +863,20 @@ function registerIpc() {
     return { user: res.user, state: db.buildStatePayload() };
   });
 
-  ipcMain.handle("zovio_cancel_browser_login", () => {
-    cancelZovioBrowserLogin();
+  ipcMain.handle("auth_cancel_login", () => {
+    cancelGoogleLogin();
     return true;
   });
 
-  ipcMain.handle("zovio_logout", () => {
-    cancelZovioBrowserLogin();
+  ipcMain.handle("auth_logout", () => {
+    cancelGoogleLogin();
+    db.setPref("auth_user_json", "");
     db.setPref("zovio_user_json", "");
     db.setPref("zovio_token", "");
-    db.setPref("auth_skipped", "0");
-    return db.buildStatePayload();
-  });
-
-  ipcMain.handle("auth_skip_local", () => {
-    cancelZovioBrowserLogin();
-    db.setPref("auth_skipped", "1");
+    db.setPref("gdrive_access_token", "");
+    db.setPref("gdrive_refresh_token", "");
+    db.setPref("gdrive_expires_at", "");
+    db.setPref("gdrive_email", "");
     return db.buildStatePayload();
   });
 

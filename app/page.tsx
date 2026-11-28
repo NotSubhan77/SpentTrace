@@ -313,13 +313,11 @@ export default function SpendTraceApp() {
   };
 
   const meta = HEADER_META[tab];
-  const shouldShowLogin = Boolean(
-    state && (showLoginOverride || (!state.zovio_user && !state.auth_skipped))
-  );
+  const shouldShowLogin = Boolean(state && (showLoginOverride || !state.auth_user));
 
   return (
     <div className="h-screen w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
-      {/* Ambient Monochrome Specular Orbs for Real Liquid Glass Refraction */}
+      {/* Ambient Ocean Blue & Emerald Specular Orbs for Real Liquid Glass Refraction */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
         <div className="liquid-orb-1 absolute -top-28 left-[16%] w-[520px] h-[520px] rounded-full blur-[72px]" />
         <div className="liquid-orb-2 absolute bottom-[-160px] right-[8%] w-[560px] h-[560px] rounded-full blur-[86px]" />
@@ -331,17 +329,17 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.6"}
+          appVersion={state.app_version || "0.00.7"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
-          onZovioBrowserLogin={async () => {
-            const res = await api.zovioLoginBrowser();
+          onGoogleLogin={async () => {
+            const res = await api.authGoogleLogin();
             applyNewState(res.state);
             setShowLoginOverride(false);
           }}
-          onZovioCancelBrowser={async () => {
-            await api.zovioCancelBrowserLogin();
+          onCancelLogin={async () => {
+            await api.authCancelLogin();
           }}
         />
       )}
@@ -367,8 +365,8 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.6"}
-            zovioUser={state.zovio_user}
+            appVersion={state.app_version || "0.00.7"}
+            authUser={state.auth_user}
             onOpenLogin={() => setShowLoginOverride(true)}
           />
 
@@ -801,8 +799,8 @@ export default function SpendTraceApp() {
                         }
                       }}
                       onOpenLogin={() => setShowLoginOverride(true)}
-                      onZovioLogout={async () => {
-                        await runMutation(() => api.zovioLogout());
+                      onAuthLogout={async () => {
+                        await runMutation(() => api.authLogout());
                         setShowLoginOverride(true);
                       }}
                     />

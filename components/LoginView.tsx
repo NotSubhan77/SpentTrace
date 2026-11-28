@@ -10,29 +10,29 @@ interface LoginViewProps {
   theme: AppTheme;
   appVersion: string;
   onToggleTheme: () => Promise<void>;
-  onZovioBrowserLogin: () => Promise<void>;
-  onZovioCancelBrowser: () => Promise<void>;
+  onGoogleLogin: () => Promise<void>;
+  onCancelLogin: () => Promise<void>;
 }
 
-/** Crisp Zovio Z Emblem */
-function ZovioMark({ size = 20 }: { size?: number }) {
+/** Official 4-color Google G Emblem */
+function GoogleMark({ size = 19 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect
-        x="2"
-        y="2"
-        width="20"
-        height="20"
-        rx="6"
-        stroke="currentColor"
-        strokeWidth="2.1"
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"
       />
       <path
-        d="M7.5 8H16.5L7.5 16H16.5"
-        stroke="currentColor"
-        strokeWidth="2.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        fill="#4285F4"
+        d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21.4 7.4 24 12 24z"
       />
     </svg>
   );
@@ -42,8 +42,8 @@ export function LoginView({
   theme,
   appVersion,
   onToggleTheme,
-  onZovioBrowserLogin,
-  onZovioCancelBrowser,
+  onGoogleLogin,
+  onCancelLogin,
 }: LoginViewProps) {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -52,7 +52,7 @@ export function LoginView({
     setErrorMsg(null);
     setBusy(true);
     try {
-      await onZovioBrowserLogin();
+      await onGoogleLogin();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.toLowerCase().includes("cancelled")) {
@@ -64,7 +64,7 @@ export function LoginView({
   };
 
   const handleCancel = async () => {
-    await onZovioCancelBrowser();
+    await onCancelLogin();
     setBusy(false);
   };
 
@@ -80,7 +80,7 @@ export function LoginView({
         {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
       </button>
 
-      {/* Ultra-Clean Centered Sign in with Zovio Liquid Glass Card */}
+      {/* Ultra-Clean Centered Google Login Liquid Glass Card */}
       <motion.div
         initial={{ opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -99,7 +99,7 @@ export function LoginView({
               </span>
             </div>
             <p className="text-[13px] text-[var(--text-muted)]">
-              Sign in with your Zovio account to continue
+              Sign in with Google to access SpendTrace &amp; Drive backup
             </p>
           </div>
         </div>
@@ -121,11 +121,13 @@ export function LoginView({
           <button
             type="button"
             onClick={handleSignIn}
-            className="m-btn-primary w-full !h-[48px] !rounded-[14px] !text-[14.5px] !font-bold justify-between px-5"
+            className="m-btn-primary w-full !h-[48px] !rounded-[14px] !text-[14.5px] !font-bold justify-between px-4"
           >
-            <span className="flex items-center gap-2.5">
-              <ZovioMark size={20} />
-              <span>Sign in with Zovio</span>
+            <span className="flex items-center gap-3">
+              <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shadow-sm shrink-0">
+                <GoogleMark size={16} />
+              </span>
+              <span>Continue with Google</span>
             </span>
             <ArrowRight size={17} />
           </button>
@@ -135,10 +137,10 @@ export function LoginView({
               <span className="w-4 h-4 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent)] animate-spin shrink-0" />
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-[var(--text-primary)]">
-                  Signing in with Zovio...
+                  Waiting for Google Sign-In...
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  Finish in your browser to return straight to SpendTrace.
+                  Finish signing in inside your browser to open SpendTrace.
                 </div>
               </div>
             </div>
