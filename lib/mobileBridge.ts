@@ -26,9 +26,208 @@ import {
 const STORAGE_KEY = "spendtrace_mobile_vault_v1";
 const PIN_HASH_KEY = "spendtrace_mobile_pin_hash_v1";
 const GDRIVE_TOKEN_KEY = "spendtrace_mobile_gdrive_tokens_v1";
+const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.18";
+const APP_VERSION = "0.00.19";
+
+function readLastSyncedHash(): string {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage.getItem(LAST_SYNCED_HASH_KEY) || "" : "";
+  } catch {
+    return "";
+  }
+}
+
+function saveLastSyncedHash(hash: string) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      if (!hash) localStorage.removeItem(LAST_SYNCED_HASH_KEY);
+      else localStorage.setItem(LAST_SYNCED_HASH_KEY, hash);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Deterministic canonical vault hash (100% identical to electron/lanSync.js computeVaultHash).
+ */
+function computeVaultHash(s: AppStatePayload): string {
+  const sortById = <T extends { id: string }>(arr: T[] | undefined) =>
+    (Array.isArray(arr) ? [...arr] : [])
+      .filter((x) => x && x.id)
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+
+  const sortMap = (obj: Record<string, number> | undefined) => {
+    const out: Record<string, number> = {};
+    if (obj && typeof obj === "object") {
+      for (const k of Object.keys(obj).sort()) out[k] = Number(obj[k] || 0);
+    }
+    return out;
+  };
+
+  const canonical = {
+    currency: s.currency || "₹",
+    default_monthly_budget: Number(s.default_monthly_budget || 0),
+    tax_rate_pct: Number(s.tax_rate_pct || 0),
+    business_profile: {
+      name: s.business_profile?.name || "",
+      email: s.business_profile?.email || "",
+      tax_id: s.business_profile?.tax_id || "",
+      address: s.business_profile?.address || "",
+    },
+    categories: sortById(s.categories).map((c) => ({
+      id: c.id,
+      name: c.name || "",
+      color: c.color || "",
+      monthly_limit: c.monthly_limit ?? null,
+    })),
+    accounts: sortById(s.accounts).map((a) => ({
+      id: a.id,
+      name: a.name || "",
+      account_type: a.account_type || "Bank",
+      opening_balance: Number(a.opening_balance || 0),
+      notes: a.notes || "",
+    })),
+    expenses: sortById(s.expenses).map((e) => ({
+      id: e.id,
+      title: e.title || "",
+      category_id: e.category_id || "",
+      amount: Number(e.amount || 0),
+      date: Number(e.date || 0),
+      notes: e.notes || "",
+      linked_item_id: e.linked_item_id ?? null,
+      tax_deductible: Boolean(e.tax_deductible),
+      account_id: e.account_id || "",
+      project: e.project || "",
+      reimbursable: Boolean(e.reimbursable),
+    })),
+    monthly_budgets: sortMap(s.monthly_budgets),
+    collections: sortById(s.collections).map((c) => ({
+      id: c.id,
+      name: c.name || "",
+      description: c.description || "",
+      color: c.color || "",
+      default_category_id: c.default_category_id || "",
+      default_monthly_budget: Number(c.default_monthly_budget || 0),
+      sector: c.sector || "General",
+      wishlist_label: c.wishlist_label || "Wishlist",
+      owned_label: c.owned_label || "Owned",
+      status_options: Array.isArray(c.status_options) ? c.status_options : [],
+    })),
+    collection_items: sortById(s.collection_items).map((i) => ({
+      id: i.id,
+      collection_id: i.collection_id || "",
+      name: i.name || "",
+      price: Number(i.price || 0),
+      subtitle: i.subtitle || "",
+      notes: i.notes || "",
+      status: i.status || "Wishlist",
+      purchased_month: i.purchased_month ?? null,
+      purchased_date: i.purchased_date ?? null,
+    })),
+    collection_month_budgets: sortMap(s.collection_month_budgets),
+    goals: sortById(s.goals).map((g) => ({
+      id: g.id,
+      name: g.name || "",
+      target_amount: Number(g.target_amount || 0),
+      saved_amount: Number(g.saved_amount || 0),
+      color: g.color || "",
+      note: g.note || "",
+    })),
+    subscriptions: sortById(s.subscriptions).map((x) => ({
+      id: x.id,
+      name: x.name || "",
+      amount: Number(x.amount || 0),
+      category_id: x.category_id || "",
+      billing_day: Number(x.billing_day || 1),
+      active: Boolean(x.active),
+      auto_pay: Boolean(x.auto_pay),
+      paid_months: Array.isArray(x.paid_months) ? [...x.paid_months].sort() : [],
+    })),
+    invoices: sortById(s.invoices).map((inv) => ({
+      id: inv.id,
+      invoice_number: inv.invoice_number || "",
+      client_name: inv.client_name || "",
+      client_email: inv.client_email || "",
+      client_address: inv.client_address || "",
+      project: inv.project || "",
+      amount: Number(inv.amount || 0),
+      issue_date: Number(inv.issue_date || 0),
+      due_date: Number(inv.due_date || 0),
+      status: inv.status || "Draft",
+      notes: inv.notes || "",
+      linked_expense_id: inv.linked_expense_id ?? null,
+      items: Array.isArray(inv.items)
+        ? inv.items.map((it) => ({
+            description: it.description || "",
+            qty: Number(it.qty || 1),
+            unit_price: Number(it.unit_price || 0),
+          }))
+        : [],
+      tax_pct: Number(inv.tax_pct || 0),
+      discount_pct: Number(inv.discount_pct || 0),
+      payment_terms: inv.payment_terms || "",
+    })),
+    ious: sortById(s.ious).map((x) => ({
+      id: x.id,
+      person: x.person || "",
+      direction: x.direction || "lent",
+      amount: Number(x.amount || 0),
+      paid_amount: Number(x.paid_amount || 0),
+      date: Number(x.date || 0),
+      due_date: x.due_date ?? null,
+      note: x.note || "",
+      settled: Boolean(x.settled),
+      settled_expense_id: x.settled_expense_id ?? null,
+    })),
+  };
+
+  const str = JSON.stringify(canonical);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0xdeadbeef;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+function applyRemoteSnapshot(
+  local: AppStatePayload,
+  remote: AppStatePayload,
+  nowIso: string,
+  geminiApiKey?: string
+): AppStatePayload {
+  return {
+    ...local,
+    currency: remote.currency || local.currency,
+    default_monthly_budget: remote.default_monthly_budget ?? local.default_monthly_budget,
+    tax_rate_pct: remote.tax_rate_pct ?? local.tax_rate_pct,
+    business_profile: remote.business_profile
+      ? { ...local.business_profile, ...remote.business_profile }
+      : local.business_profile,
+    gemini_api_key: geminiApiKey || local.gemini_api_key,
+    categories: Array.isArray(remote.categories) && remote.categories.length > 0 ? remote.categories : local.categories,
+    accounts: Array.isArray(remote.accounts) && remote.accounts.length > 0 ? remote.accounts : local.accounts,
+    expenses: Array.isArray(remote.expenses) ? remote.expenses : local.expenses,
+    monthly_budgets: remote.monthly_budgets || {},
+    collections: Array.isArray(remote.collections) ? remote.collections : [],
+    collection_items: Array.isArray(remote.collection_items) ? remote.collection_items : [],
+    collection_month_budgets: remote.collection_month_budgets || {},
+    goals: Array.isArray(remote.goals) ? remote.goals : [],
+    subscriptions: Array.isArray(remote.subscriptions) ? remote.subscriptions : [],
+    invoices: Array.isArray(remote.invoices) ? remote.invoices : [],
+    ious: Array.isArray(remote.ious) ? remote.ious : [],
+    linked_desktop: local.linked_desktop
+      ? { ...local.linked_desktop, lastSync: nowIso }
+      : local.linked_desktop,
+  };
+}
 
 type OtaProgressCb = (data: { percent: number; receivedBytes: number; totalBytes: number }) => void;
 const otaProgressListeners = new Set<OtaProgressCb>();
@@ -396,10 +595,26 @@ async function persistState(next: AppStatePayload): Promise<AppStatePayload> {
   return finalized;
 }
 
-async function mutate(fn: (s: AppStatePayload) => AppStatePayload): Promise<AppStatePayload> {
+let autoPushTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleBackgroundPush() {
+  if (autoPushTimer) clearTimeout(autoPushTimer);
+  autoPushTimer = setTimeout(() => {
+    autoPushTimer = null;
+    mobileBridge.liveSyncTick().catch(() => {});
+  }, 280);
+}
+
+async function mutate(
+  fn: (s: AppStatePayload) => AppStatePayload,
+  triggerLanSync = true
+): Promise<AppStatePayload> {
   const cur = await loadState();
   const next = fn(cur);
-  return persistState(next);
+  const saved = await persistState(next);
+  if (triggerLanSync && saved.linked_desktop?.host && saved.linked_desktop?.sessionToken) {
+    scheduleBackgroundPush();
+  }
+  return saved;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -1282,22 +1497,38 @@ export const mobileBridge = {
       }
     }
     try {
-      const resp = await fetch(
-        `https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/latest.json?t=${Date.now()}`,
-        { cache: "no-store" }
-      );
-      if (!resp.ok) throw new Error("Offline");
-      const m = await resp.json();
-      const latest = String(m.version || activeVer).replace(/^v/i, "").trim();
+      let m: Record<string, unknown> | null = null;
+      // 1. Zero-cache GitHub Contents API raw endpoint first (no 5-minute Fastly CDN lag!)
+      try {
+        const apiResp = await fetch(
+          `https://api.github.com/repos/NotSubhan77/SpentTrace/contents/updates/latest.json?ref=main&t=${Date.now()}`,
+          {
+            cache: "no-store",
+            headers: { Accept: "application/vnd.github.raw" },
+          }
+        );
+        if (apiResp.ok) m = await apiResp.json();
+      } catch {
+        // fall through to raw CDN
+      }
+      if (!m) {
+        const resp = await fetch(
+          `https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/latest.json?t=${Date.now()}`,
+          { cache: "no-store" }
+        );
+        if (!resp.ok) throw new Error("Offline");
+        m = await resp.json();
+      }
+      const latest = String(m?.version || activeVer).replace(/^v/i, "").trim();
       const updateAvailable = compareSemver(latest, activeVer) > 0;
       return {
         currentVersion: activeVer,
         latestVersion: latest,
         updateAvailable,
         releaseNotes: updateAvailable
-          ? String(m.notes || `SpendTrace v${latest} live mobile update available.`)
+          ? String(m?.notes || `SpendTrace v${latest} live mobile update available.`)
           : `SpendTrace Mobile v${activeVer} is already up to date.`,
-        downloadUrl: updateAvailable && m.bundleUrl ? String(m.bundleUrl) : null,
+        downloadUrl: updateAvailable && m?.bundleUrl ? String(m.bundleUrl) : null,
         htmlUrl: "https://github.com/NotSubhan77/SpentTrace/releases",
       };
     } catch {
@@ -1376,30 +1607,32 @@ export const mobileBridge = {
 
     const remote = json.mergedState as AppStatePayload | undefined;
     const nowIso = json.syncedAt || new Date().toISOString();
-    return mutate((s) => ({
-      ...s,
-      currency: remote?.currency || s.currency,
-      default_monthly_budget: remote?.default_monthly_budget ?? s.default_monthly_budget,
-      gemini_api_key: json.geminiApiKey || s.gemini_api_key,
-      categories: mergeById(s.categories, remote?.categories),
-      accounts: mergeById(s.accounts, remote?.accounts),
-      expenses: mergeById(s.expenses, remote?.expenses),
-      monthly_budgets: { ...(remote?.monthly_budgets || {}), ...s.monthly_budgets },
-      collections: mergeById(s.collections, remote?.collections),
-      collection_items: mergeById(s.collection_items, remote?.collection_items),
-      goals: mergeById(s.goals, remote?.goals),
-      subscriptions: mergeById(s.subscriptions, remote?.subscriptions),
-      invoices: mergeById(s.invoices, remote?.invoices),
-      ious: mergeById(s.ious, remote?.ious),
-      linked_desktop: {
-        host: pair.host,
-        port: pair.port,
-        name: String(json.desktopName || pair.name || "Windows PC"),
-        sessionToken: String(json.sessionToken || ""),
-        linkedAt: nowIso,
-        lastSync: nowIso,
+    const saved = await mutate(
+      (s) => {
+        const linkedDesk = {
+          host: pair.host,
+          port: pair.port,
+          name: String(json.desktopName || pair.name || "Windows PC"),
+          sessionToken: String(json.sessionToken || ""),
+          linkedAt: nowIso,
+          lastSync: nowIso,
+        };
+        if (remote) {
+          return {
+            ...applyRemoteSnapshot(s, remote, nowIso, json.geminiApiKey),
+            linked_desktop: linkedDesk,
+          };
+        }
+        return {
+          ...s,
+          gemini_api_key: json.geminiApiKey || s.gemini_api_key,
+          linked_desktop: linkedDesk,
+        };
       },
-    }));
+      false
+    );
+    saveLastSyncedHash(String(json.vaultHash || computeVaultHash(saved)));
+    return saved;
   },
 
   syncWithWindowsDesktop: async (): Promise<AppStatePayload> => {
@@ -1408,6 +1641,7 @@ export const mobileBridge = {
     if (!desk || !desk.host || !desk.sessionToken) {
       throw new Error("No Windows PC linked yet. Scan the QR code on Windows first.");
     }
+    const baseHash = readLastSyncedHash();
     const resp = await fetch(`http://${desk.host}:${desk.port}/sync`, {
       method: "POST",
       headers: {
@@ -1416,13 +1650,16 @@ export const mobileBridge = {
       },
       body: JSON.stringify({
         sessionToken: desk.sessionToken,
+        mode: "merge",
+        baseHash,
         authUser: cur.auth_user || null,
         vault: cur,
       }),
     });
     const json = await resp.json();
     if (resp.status === 401) {
-      await mutate((s) => ({ ...s, linked_desktop: null }));
+      saveLastSyncedHash("");
+      await mutate((s) => ({ ...s, linked_desktop: null }), false);
       throw new Error(json.error || "Windows PC was unlinked. Scan the QR code on Windows to link again.");
     }
     if (!resp.ok || !json.ok) {
@@ -1430,21 +1667,19 @@ export const mobileBridge = {
     }
     const remote = json.mergedState as AppStatePayload | undefined;
     const nowIso = json.syncedAt || new Date().toISOString();
-    return mutate((s) => ({
-      ...s,
-      gemini_api_key: json.geminiApiKey || s.gemini_api_key,
-      categories: mergeById(s.categories, remote?.categories),
-      accounts: mergeById(s.accounts, remote?.accounts),
-      expenses: mergeById(s.expenses, remote?.expenses),
-      monthly_budgets: { ...(remote?.monthly_budgets || {}), ...s.monthly_budgets },
-      collections: mergeById(s.collections, remote?.collections),
-      collection_items: mergeById(s.collection_items, remote?.collection_items),
-      goals: mergeById(s.goals, remote?.goals),
-      subscriptions: mergeById(s.subscriptions, remote?.subscriptions),
-      invoices: mergeById(s.invoices, remote?.invoices),
-      ious: mergeById(s.ious, remote?.ious),
-      linked_desktop: s.linked_desktop ? { ...s.linked_desktop, lastSync: nowIso } : null,
-    }));
+    const saved = await mutate(
+      (s) =>
+        remote
+          ? applyRemoteSnapshot(s, remote, nowIso, json.geminiApiKey)
+          : {
+              ...s,
+              gemini_api_key: json.geminiApiKey || s.gemini_api_key,
+              linked_desktop: s.linked_desktop ? { ...s.linked_desktop, lastSync: nowIso } : null,
+            },
+      false
+    );
+    saveLastSyncedHash(String(json.vaultHash || computeVaultHash(saved)));
+    return saved;
   },
 
   unlinkWindowsDesktop: async (): Promise<AppStatePayload> => {
@@ -1464,14 +1699,25 @@ export const mobileBridge = {
         // Still clear local link if PC is offline
       }
     }
-    return mutate((s) => ({ ...s, linked_desktop: null }));
+    saveLastSyncedHash("");
+    return mutate((s) => ({ ...s, linked_desktop: null }), false);
   },
 
   checkDesktopLinkStatus: async (): Promise<{ unlinked: boolean; state?: AppStatePayload }> => {
+    const tick = await mobileBridge.liveSyncTick();
+    return { unlinked: Boolean(tick.unlinked), state: tick.state };
+  },
+
+  liveSyncTick: async (): Promise<{
+    changed: boolean;
+    unlinked?: boolean;
+    direction?: "pulled" | "pushed";
+    state?: AppStatePayload;
+  }> => {
     const cur = await loadState();
     const desk = cur.linked_desktop;
     if (!desk || !desk.host || !desk.sessionToken) {
-      return { unlinked: false };
+      return { changed: false };
     }
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timeoutId = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
@@ -1485,16 +1731,89 @@ export const mobileBridge = {
           signal: ctrl ? ctrl.signal : undefined,
         }
       );
-      if (!resp.ok) return { unlinked: false };
-      const json = await resp.json();
-      if (json && json.ok === true && (json.linked === false || json.tokenValid === false)) {
-        const nextState = await mutate((s) => ({ ...s, linked_desktop: null }));
-        return { unlinked: true, state: nextState };
+      if (!resp.ok) return { changed: false };
+      const status = await resp.json();
+      if (!status || status.ok !== true) return { changed: false };
+
+      // 1. Real-time Desktop → Phone unlink detection
+      if (status.linked === false || status.tokenValid === false) {
+        saveLastSyncedHash("");
+        const nextState = await mutate((s) => ({ ...s, linked_desktop: null }), false);
+        return { changed: true, unlinked: true, state: nextState };
       }
-      return { unlinked: false };
+
+      const pcHash = String(status.vaultHash || "");
+      if (!pcHash) return { changed: false };
+
+      const localHash = computeVaultHash(cur);
+      const baseHash = readLastSyncedHash();
+
+      // Already 100% identical — zero network transfer, zero re-render!
+      if (localHash === pcHash) {
+        if (baseHash !== pcHash) saveLastSyncedHash(pcHash);
+        return { changed: false };
+      }
+
+      // 2. Windows PC changed while Phone was untouched → PULL exact PC snapshot in real time!
+      if (baseHash && localHash === baseHash && pcHash !== baseHash) {
+        const pullResp = await fetch(
+          `http://${desk.host}:${desk.port}/vault?token=${encodeURIComponent(desk.sessionToken)}`,
+          {
+            method: "GET",
+            cache: "no-store",
+            headers: { "X-SpendTrace-Token": desk.sessionToken },
+          }
+        );
+        if (!pullResp.ok) return { changed: false };
+        const pullJson = await pullResp.json();
+        if (pullJson?.ok && pullJson.mergedState) {
+          const nowIso = pullJson.syncedAt || new Date().toISOString();
+          const updated = await mutate(
+            (s) => applyRemoteSnapshot(s, pullJson.mergedState, nowIso, pullJson.geminiApiKey),
+            false
+          );
+          saveLastSyncedHash(String(pullJson.vaultHash || computeVaultHash(updated)));
+          return { changed: true, direction: "pulled", state: updated };
+        }
+        return { changed: false };
+      }
+
+      // 3. Phone changed (or both changed offline) → PUSH or MERGE with PC in real time!
+      const mode = baseHash && pcHash === baseHash ? "push" : "merge";
+      const pushResp = await fetch(`http://${desk.host}:${desk.port}/sync`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-SpendTrace-Token": desk.sessionToken,
+        },
+        body: JSON.stringify({
+          sessionToken: desk.sessionToken,
+          mode,
+          baseHash,
+          authUser: cur.auth_user || null,
+          vault: cur,
+        }),
+      });
+      if (pushResp.status === 401) {
+        saveLastSyncedHash("");
+        const nextState = await mutate((s) => ({ ...s, linked_desktop: null }), false);
+        return { changed: true, unlinked: true, state: nextState };
+      }
+      if (!pushResp.ok) return { changed: false };
+      const pushJson = await pushResp.json();
+      if (pushJson?.ok && pushJson.mergedState) {
+        const nowIso = pushJson.syncedAt || new Date().toISOString();
+        const updated = await mutate(
+          (s) => applyRemoteSnapshot(s, pushJson.mergedState, nowIso, pushJson.geminiApiKey),
+          false
+        );
+        saveLastSyncedHash(String(pushJson.vaultHash || computeVaultHash(updated)));
+        return { changed: true, direction: "pushed", state: updated };
+      }
+      return { changed: false };
     } catch {
-      // PC may be asleep, closed, or phone is off home Wi-Fi — preserve link until Windows explicitly reports unlinked
-      return { unlinked: false };
+      // PC offline / asleep / phone on mobile data — preserve link cleanly
+      return { changed: false };
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
     }

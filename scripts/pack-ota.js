@@ -41,7 +41,7 @@ function walk(dir, prefix) {
 
 walk(OUT_DIR, "out");
 
-const HOT_ELECTRON_FILES = ["db.js", "ai.js", "csv.js", "gdrive.js", "googleAuth.js", "reports.js", "lanSync.js"];
+const HOT_ELECTRON_FILES = ["db.js", "ai.js", "csv.js", "gdrive.js", "googleAuth.js", "reports.js", "lanSync.js", "ota.js"];
 for (const fname of HOT_ELECTRON_FILES) {
   const full = path.join(ELECTRON_DIR, fname);
   if (fs.existsSync(full)) {
@@ -65,7 +65,7 @@ fs.writeFileSync(bundlePath, gz);
 const manifest = {
   version,
   notes,
-  bundleUrl: "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz",
+  bundleUrl: `https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v${version}/updates/bundle.json.gz`,
   sizeBytes: gz.length,
   publishedAt: payload.publishedAt,
 };

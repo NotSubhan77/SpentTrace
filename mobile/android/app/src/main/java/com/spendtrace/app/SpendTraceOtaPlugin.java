@@ -21,7 +21,7 @@ import java.util.zip.GZIPInputStream;
 @CapacitorPlugin(name = "SpendTraceOta")
 public class SpendTraceOtaPlugin extends Plugin {
 
-    private static final String BUILTIN_VERSION = "0.00.18";
+    private static final String BUILTIN_VERSION = "0.00.19";
 
     public static File getOtaCurrentDir(android.content.Context ctx) {
         return new File(new File(ctx.getFilesDir(), "ota"), "current");
@@ -103,6 +103,16 @@ public class SpendTraceOtaPlugin extends Plugin {
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
                 conn.connect();
+
+                if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) {
+                    conn.disconnect();
+                    String fallback = "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz?t=" + System.currentTimeMillis();
+                    conn = (HttpURLConnection) new URL(fallback).openConnection();
+                    conn.setRequestProperty("User-Agent", "SpendTrace-Android-OTA");
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.connect();
+                }
 
                 if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) {
                     call.reject("Download failed: HTTP " + conn.getResponseCode());

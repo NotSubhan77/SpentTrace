@@ -2,19 +2,23 @@
 
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Smartphone, RefreshCw, Wifi, ShieldCheck, Sun, Moon } from "lucide-react";
-import { AppTheme, LanPairInfo } from "@/lib/types";
+import { Smartphone, RefreshCw, Wifi, ShieldCheck, Sun, Moon, ArrowUpCircle } from "lucide-react";
+import { AppTheme, LanPairInfo, UpdateCheckResult } from "@/lib/types";
 import { SpendTraceLogo } from "./BrandLogos";
 
 export function DesktopLinkGate({
   theme,
   appVersion,
+  availableUpdate,
+  onOpenUpdate,
   onToggleTheme,
   getPairInfo,
   rotatePairInfo,
 }: {
   theme: AppTheme;
   appVersion: string;
+  availableUpdate?: UpdateCheckResult | null;
+  onOpenUpdate?: () => void;
   onToggleTheme: () => void;
   getPairInfo: () => Promise<LanPairInfo>;
   rotatePairInfo: () => Promise<LanPairInfo>;
@@ -49,14 +53,26 @@ export function DesktopLinkGate({
       style={{ position: "fixed", inset: 0 }}
       className="z-[95] material-canvas flex items-center justify-center p-6 overflow-y-auto"
     >
-      <button
-        type="button"
-        onClick={onToggleTheme}
-        title="Switch Theme"
-        className="fixed top-5 right-5 m-icon-btn !w-10 !h-10 !rounded-full glass-pill"
-      >
-        {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-      </button>
+      <div className="fixed top-5 right-5 flex items-center gap-2 z-10">
+        {availableUpdate?.updateAvailable && onOpenUpdate && (
+          <button
+            type="button"
+            onClick={onOpenUpdate}
+            className="h-10 px-4 rounded-full inline-flex items-center gap-1.5 text-xs font-bold bg-[var(--accent-soft)] border border-[var(--accent)]/50 text-[var(--accent)] hover:brightness-110 cursor-pointer shadow-lg"
+          >
+            <ArrowUpCircle size={15} />
+            <span>Update to v{availableUpdate.latestVersion}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          title="Switch Theme"
+          className="m-icon-btn !w-10 !h-10 !rounded-full glass-pill"
+        >
+          {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+        </button>
+      </div>
 
       <div className="m-card w-full max-w-[760px] p-7 md:p-9 shadow-2xl grid grid-cols-1 md:grid-cols-[1.15fr_1fr] gap-8 items-center">
         {/* Left Instructions */}

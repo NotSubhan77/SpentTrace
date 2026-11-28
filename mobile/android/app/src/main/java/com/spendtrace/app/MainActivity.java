@@ -33,7 +33,7 @@ public class MainActivity extends BridgeActivity {
         try {
             String activeVer = SpendTraceOtaPlugin.readActiveVersion(this);
             File otaOut = new File(SpendTraceOtaPlugin.getOtaCurrentDir(this), "out");
-            if (SpendTraceOtaPlugin.compareSemver(activeVer, "0.00.18") > 0 && new File(otaOut, "index.html").exists()) {
+            if (SpendTraceOtaPlugin.compareSemver(activeVer, "0.00.19") > 0 && new File(otaOut, "index.html").exists()) {
                 if (getBridge() != null) {
                     getBridge().setServerBasePath(otaOut.getAbsolutePath());
                 }

@@ -6,11 +6,7 @@ const http = require("node:http");
 const https = require("node:https");
 const { spawn } = require("node:child_process");
 const { app, BrowserWindow, ipcMain, dialog, protocol, shell, Notification } = require("electron");
-const {
-  resolveActiveBundle,
-  checkForOtaUpdate,
-  downloadAndApplyOtaBundle,
-} = require("./ota");
+const { resolveActiveBundle } = require("./ota");
 
 // Expose built-in electron directory so OTA-updated modules always keep access to oauth.local.json
 process.env.SPENDTRACE_BUILTIN_ELECTRON_DIR = __dirname;
@@ -30,6 +26,11 @@ function loadHotModule(name) {
   }
   return require(path.join(__dirname, name));
 }
+
+const {
+  checkForOtaUpdate,
+  downloadAndApplyOtaBundle,
+} = loadHotModule("ota.js");
 
 const {
   SpendTraceDb,

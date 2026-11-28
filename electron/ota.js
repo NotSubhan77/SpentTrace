@@ -5,7 +5,9 @@ const http = require("node:http");
 const https = require("node:https");
 const zlib = require("node:zlib");
 
-const OTA_MANIFEST_URL =
+const OTA_API_MANIFEST_URL =
+  "https://api.github.com/repos/NotSubhan77/SpentTrace/contents/updates/latest.json?ref=main";
+const OTA_RAW_MANIFEST_URL =
   "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/latest.json";
 
 function getOtaRootDir() {
@@ -16,6 +18,10 @@ function getOtaRootDir() {
 
 function getOtaCurrentDir() {
   return path.join(getOtaRootDir(), "current");
+}
+
+function getOtaPointerFile() {
+  return path.join(getOtaRootDir(), "active.json");
 }
 
 function compareSemver(a, b) {
@@ -37,34 +43,91 @@ function compareSemver(a, b) {
   return 0;
 }
 
+function cleanupOldBundleDirs(keepDirName) {
+  try {
+    const root = getOtaRootDir();
+    if (!fs.existsSync(root)) return;
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name === keepDirName) continue;
+      if (
+        entry.name.startsWith("bundle-") ||
+        entry.name.startsWith("staging-") ||
+        entry.name.startsWith("prev-")
+      ) {
+        try {
+          fs.rmSync(path.join(root, entry.name), { recursive: true, force: true });
+        } catch {
+          // ignore locked directories from a previous process
+        }
+      }
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
 /**
  * Decides whether to boot from the installed .exe's built-in bundle or a newer OTA hot-update bundle.
+ * Uses versioned folders pointed to by active.json so Windows NEVER hits EPERM/EBUSY directory locks!
  */
 function resolveActiveBundle(builtinElectronDir, builtinOutDir, builtinVersion) {
-  const curDir = getOtaCurrentDir();
-  const verFile = path.join(curDir, "version.json");
-  const otaOut = path.join(curDir, "out");
-  const otaElectron = path.join(curDir, "electron");
+  const rootDir = getOtaRootDir();
+  const candidates = [];
 
+  // 1. Primary: versioned pointer file active.json
   try {
+    const pointerPath = getOtaPointerFile();
+    if (fs.existsSync(pointerPath)) {
+      const ptr = JSON.parse(fs.readFileSync(pointerPath, "utf8"));
+      if (ptr && ptr.dir && ptr.version) {
+        const dir = path.join(rootDir, String(ptr.dir));
+        candidates.push({ version: String(ptr.version).trim(), dir, dirName: String(ptr.dir) });
+      }
+    }
+  } catch {
+    // ignore invalid pointer
+  }
+
+  // 2. Fallback: legacy ota/current folder
+  try {
+    const curDir = getOtaCurrentDir();
+    const verFile = path.join(curDir, "version.json");
+    if (fs.existsSync(verFile)) {
+      const meta = JSON.parse(fs.readFileSync(verFile, "utf8"));
+      if (meta && meta.version) {
+        candidates.push({ version: String(meta.version).trim(), dir: curDir, dirName: "current" });
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  let best = null;
+  for (const c of candidates) {
+    const otaOut = path.join(c.dir, "out");
+    const otaElectron = path.join(c.dir, "electron");
     if (
-      fs.existsSync(verFile) &&
+      c.version &&
+      compareSemver(c.version, builtinVersion) > 0 &&
       fs.existsSync(path.join(otaOut, "index.html")) &&
       fs.existsSync(path.join(otaElectron, "db.js"))
     ) {
-      const meta = JSON.parse(fs.readFileSync(verFile, "utf8"));
-      const otaVer = String(meta.version || "").trim();
-      if (otaVer && compareSemver(otaVer, builtinVersion) > 0) {
-        return {
-          activeVersion: otaVer,
+      if (!best || compareSemver(c.version, best.activeVersion) > 0) {
+        best = {
+          activeVersion: c.version,
           outDir: otaOut,
           electronDir: otaElectron,
+          dirName: c.dirName,
           isOta: true,
         };
       }
     }
-  } catch {
-    // Fall back safely to built-in bundle if OTA metadata is ever corrupted
+  }
+
+  if (best) {
+    setTimeout(() => cleanupOldBundleDirs(best.dirName), 4000);
+    return best;
   }
 
   return {
@@ -76,20 +139,42 @@ function resolveActiveBundle(builtinElectronDir, builtinOutDir, builtinVersion) 
 }
 
 /**
- * Checks updates/latest.json on GitHub Raw for newer OTA internal code updates (no GitHub API rate limit, no .exe needed).
+ * Checks updates/latest.json via GitHub Contents API first (ZERO 5-minute CDN lag!),
+ * with instant fallback to raw.githubusercontent.com.
  */
 async function checkForOtaUpdate(currentVersion) {
-  const url = `${OTA_MANIFEST_URL}?t=${Date.now()}`;
-  const resp = await fetch(url, {
-    headers: {
-      "User-Agent": "SpendTrace-OTA-Updater",
-      "Cache-Control": "no-cache",
-    },
-  });
-  if (!resp.ok) {
-    throw new Error(`Could not check SpendTrace update feed (HTTP ${resp.status}).`);
+  let manifest = null;
+
+  // 1. Zero-cache GitHub Contents API raw endpoint
+  try {
+    const apiResp = await fetch(`${OTA_API_MANIFEST_URL}&t=${Date.now()}`, {
+      headers: {
+        Accept: "application/vnd.github.raw",
+        "User-Agent": "SpendTrace-OTA-Updater",
+        "Cache-Control": "no-cache",
+      },
+    });
+    if (apiResp.ok) {
+      manifest = await apiResp.json();
+    }
+  } catch {
+    // fall through to raw CDN
   }
-  const manifest = await resp.json();
+
+  // 2. Fallback: raw.githubusercontent.com
+  if (!manifest) {
+    const rawResp = await fetch(`${OTA_RAW_MANIFEST_URL}?t=${Date.now()}`, {
+      headers: {
+        "User-Agent": "SpendTrace-OTA-Updater",
+        "Cache-Control": "no-cache",
+      },
+    });
+    if (!rawResp.ok) {
+      throw new Error(`Could not check SpendTrace update feed (HTTP ${rawResp.status}).`);
+    }
+    manifest = await rawResp.json();
+  }
+
   const latestVersion = String(manifest.version || currentVersion).replace(/^v/i, "").trim();
   const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
   const bundleUrl = manifest.bundleUrl ? String(manifest.bundleUrl).trim() : null;
@@ -101,11 +186,11 @@ async function checkForOtaUpdate(currentVersion) {
     releaseNotes: updateAvailable
       ? String(
           manifest.notes ||
-            `SpendTrace v${latestVersion} internal update is ready (~400 KB). Installs directly in-app and restarts automatically.`
+            `SpendTrace v${latestVersion} live update is ready. Installs in-app and restarts automatically.`
         )
       : `You are on the latest version (v${currentVersion}).`,
     downloadUrl: updateAvailable ? bundleUrl : null,
-    htmlUrl: null,
+    htmlUrl: "https://github.com/NotSubhan77/SpentTrace/releases",
   };
 }
 
@@ -158,15 +243,27 @@ function downloadBufferWithProgress(targetUrl, onProgress) {
 }
 
 /**
- * Downloads the compressed internal code bundle (.json.gz), validates it, extracts atomically
- * into %LOCALAPPDATA%\ActualRS\Tracker\ota\current, and prepares instant relaunch.
+ * Downloads the compressed internal code bundle (.json.gz), extracts into a brand-new
+ * versioned folder (ZERO Windows renameSync locks!), and atomically updates active.json.
  */
 async function downloadAndApplyOtaBundle(bundleUrl, onProgress) {
   const urlWithBust = bundleUrl.includes("?")
     ? `${bundleUrl}&t=${Date.now()}`
     : `${bundleUrl}?t=${Date.now()}`;
 
-  const gzBuf = await downloadBufferWithProgress(urlWithBust, onProgress);
+  let gzBuf;
+  try {
+    gzBuf = await downloadBufferWithProgress(urlWithBust, onProgress);
+  } catch (err) {
+    // Fallback to main branch bundle if a tag URL is temporarily unavailable
+    const fallbackUrl = `https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz?t=${Date.now()}`;
+    if (bundleUrl !== fallbackUrl) {
+      gzBuf = await downloadBufferWithProgress(fallbackUrl, onProgress);
+    } else {
+      throw err;
+    }
+  }
+
   if (onProgress) onProgress({ percent: 91, receivedBytes: gzBuf.length, totalBytes: gzBuf.length });
 
   const jsonStr = zlib.gunzipSync(gzBuf).toString("utf8");
@@ -181,12 +278,13 @@ async function downloadAndApplyOtaBundle(bundleUrl, onProgress) {
     throw new Error("Downloaded update bundle is invalid or incomplete.");
   }
 
+  const versionStr = String(bundle.version).trim();
+  const safeVer = versionStr.replace(/[^a-zA-Z0-9._-]/g, "_");
   const rootDir = getOtaRootDir();
-  const stagingDir = path.join(rootDir, `staging-${Date.now()}`);
-  const currentDir = getOtaCurrentDir();
-  const prevDir = path.join(rootDir, `prev-${Date.now()}`);
+  const dirName = `bundle-${safeVer}-${Date.now()}`;
+  const targetDir = path.join(rootDir, dirName);
 
-  fs.mkdirSync(stagingDir, { recursive: true });
+  fs.mkdirSync(targetDir, { recursive: true });
 
   const entries = Object.entries(bundle.files);
   for (const [relPathRaw, b64] of entries) {
@@ -202,57 +300,33 @@ async function downloadAndApplyOtaBundle(bundleUrl, onProgress) {
     if (!relPath.startsWith("out/") && !relPath.startsWith("electron/")) {
       continue;
     }
-    const targetPath = path.join(stagingDir, ...relPath.split("/"));
+    const targetPath = path.join(targetDir, ...relPath.split("/"));
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
     fs.writeFileSync(targetPath, Buffer.from(String(b64), "base64"));
   }
 
-  fs.writeFileSync(
-    path.join(stagingDir, "version.json"),
-    JSON.stringify(
-      {
-        version: String(bundle.version),
-        notes: String(bundle.notes || ""),
-        appliedAt: new Date().toISOString(),
-      },
-      null,
-      2
-    ),
-    "utf8"
-  );
+  const metaObj = {
+    version: versionStr,
+    dir: dirName,
+    notes: String(bundle.notes || ""),
+    appliedAt: new Date().toISOString(),
+  };
+
+  fs.writeFileSync(path.join(targetDir, "version.json"), JSON.stringify(metaObj, null, 2), "utf8");
 
   if (onProgress) onProgress({ percent: 97, receivedBytes: gzBuf.length, totalBytes: gzBuf.length });
 
-  // Atomic swap staging -> current
-  try {
-    if (fs.existsSync(currentDir)) {
-      fs.renameSync(currentDir, prevDir);
-    }
-    fs.renameSync(stagingDir, currentDir);
-    if (fs.existsSync(prevDir)) {
-      fs.rmSync(prevDir, { recursive: true, force: true });
-    }
-  } catch (err) {
-    // Roll back cleanly if rename failed
-    try {
-      if (!fs.existsSync(currentDir) && fs.existsSync(prevDir)) {
-        fs.renameSync(prevDir, currentDir);
-      }
-      if (fs.existsSync(stagingDir)) {
-        fs.rmSync(stagingDir, { recursive: true, force: true });
-      }
-    } catch {
-      // ignore rollback failure
-    }
-    throw err;
-  }
+  // Write active.json pointer atomically (never touches or locks currently-running bundle folder!)
+  const tmpPointer = `${getOtaPointerFile()}.tmp-${Date.now()}`;
+  fs.writeFileSync(tmpPointer, JSON.stringify(metaObj, null, 2), "utf8");
+  fs.renameSync(tmpPointer, getOtaPointerFile());
 
   if (onProgress) onProgress({ percent: 100, receivedBytes: gzBuf.length, totalBytes: gzBuf.length });
-  return { version: String(bundle.version), path: currentDir };
+  return { version: versionStr, path: targetDir };
 }
 
 module.exports = {
-  OTA_MANIFEST_URL,
+  OTA_MANIFEST_URL: OTA_RAW_MANIFEST_URL,
   compareSemver,
   getOtaRootDir,
   getOtaCurrentDir,

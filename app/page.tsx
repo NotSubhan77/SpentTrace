@@ -221,7 +221,7 @@ export default function SpendTraceApp() {
 
   const checkUpdatesSilently = useCallback(async (forcePopup = false) => {
     const now = Date.now();
-    if (!forcePopup && now - lastUpdateCheckRef.current < 45_000) return;
+    if (!forcePopup && now - lastUpdateCheckRef.current < 10_000) return;
     lastUpdateCheckRef.current = now;
     try {
       const res = await api.checkForUpdates();
@@ -265,10 +265,10 @@ export default function SpendTraceApp() {
         setSplash(false);
       });
 
-    // Periodically check for updates every 5 minutes and whenever user returns to the app window
+    // Periodically check for updates every 2 minutes and whenever user returns to the app window
     const intervalId = setInterval(() => {
       if (!cancelled) checkUpdatesSilently(false);
-    }, 5 * 60 * 1000);
+    }, 2 * 60 * 1000);
     const onFocus = () => {
       if (!cancelled) checkUpdatesSilently(false);
     };
@@ -443,8 +443,8 @@ export default function SpendTraceApp() {
   // On Android mobile, allow offline-first access unless user taps "Sign in with Google".
   const shouldShowLogin = Boolean(!isDesktop && state && showLoginOverride);
 
-  // Real-time Desktop → Phone unlink sync: while Android is linked to Windows PC,
-  // check /status every 2s (and on focus/visibility) so unlinking on Windows updates the phone immediately!
+  // Real-time Bidirectional PC ↔ Phone Live Sync (every 1.5s + instant on focus/visibility):
+  // Pulls PC creates/edits/deletes onto Phone, pushes Phone mutations to PC, and detects Desktop unlinks live!
   const linkedDesktopHost = state?.linked_desktop?.host ?? null;
   const linkedDesktopPort = state?.linked_desktop?.port ?? null;
   const linkedDesktopToken = state?.linked_desktop?.sessionToken ?? null;
@@ -452,12 +452,12 @@ export default function SpendTraceApp() {
     if (isDesktop || !linkedDesktopHost || !linkedDesktopPort || !linkedDesktopToken) return;
     let cancelled = false;
     let inFlight = false;
-    const poll = async () => {
+    const syncNow = async () => {
       if (cancelled || inFlight) return;
       inFlight = true;
       try {
-        const res = await api.checkDesktopLinkStatus();
-        if (!cancelled && res.unlinked && res.state) {
+        const res = await api.liveSyncTick();
+        if (!cancelled && res.changed && res.state) {
           applyNewState(res.state);
         }
       } catch {
@@ -466,10 +466,10 @@ export default function SpendTraceApp() {
         inFlight = false;
       }
     };
-    poll();
-    const timer = setInterval(poll, 2000);
+    syncNow();
+    const timer = setInterval(syncNow, 1500);
     const onResume = () => {
-      if (document.visibilityState !== "hidden") poll();
+      if (document.visibilityState !== "hidden") syncNow();
     };
     window.addEventListener("focus", onResume);
     document.addEventListener("visibilitychange", onResume);
@@ -488,7 +488,9 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.18"}
+          appVersion={state.app_version || "0.00.19"}
+          availableUpdate={availableUpdate}
+          onOpenUpdate={() => availableUpdate && setPendingUpdate(availableUpdate)}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -508,7 +510,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.18"}
+          appVersion={state.app_version || "0.00.19"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -544,7 +546,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.18"}
+            appVersion={state.app_version || "0.00.19"}
             authUser={state.auth_user}
             isDesktop={isDesktop}
             linkedPhone={state.linked_phone ?? null}
@@ -1287,35 +1289,6 @@ export default function SpendTraceApp() {
             onConfirm={() => runMutation(() => api.seedBlank())}
           />
 
-          <UpdateAvailableModal
-            update={pendingUpdate}
-            downloadPercent={updateProgress}
-            onClose={() => {
-              if (pendingUpdate?.latestVersion) {
-                dismissedUpdateVerRef.current = pendingUpdate.latestVersion;
-              }
-              setPendingUpdate(null);
-              setUpdateProgress(null);
-            }}
-            onInstall={async (url) => {
-              try {
-                setErrorBanner(null);
-                setUpdateProgress(1);
-                await api.downloadAndInstallUpdate(url);
-              } catch (e) {
-                setUpdateProgress(null);
-                setErrorBanner(String(e));
-                throw e;
-              }
-            }}
-            onOpenRelease={async (url) => {
-              try {
-                await api.openExternalUrl(url);
-              } catch (e) {
-                setErrorBanner(String(e));
-              }
-            }}
-          />
           <QrScannerModal
             open={qrScannerOpen}
             onClose={() => setQrScannerOpen(false)}
@@ -1333,6 +1306,37 @@ export default function SpendTraceApp() {
           />
         </div>
       )}
+
+      {/* Always mounted (even on Windows QR Gate screen!) so Live OTA Updates ALWAYS show! */}
+      <UpdateAvailableModal
+        update={pendingUpdate}
+        downloadPercent={updateProgress}
+        onClose={() => {
+          if (pendingUpdate?.latestVersion) {
+            dismissedUpdateVerRef.current = pendingUpdate.latestVersion;
+          }
+          setPendingUpdate(null);
+          setUpdateProgress(null);
+        }}
+        onInstall={async (url) => {
+          try {
+            setErrorBanner(null);
+            setUpdateProgress(1);
+            await api.downloadAndInstallUpdate(url);
+          } catch (e) {
+            setUpdateProgress(null);
+            setErrorBanner(String(e));
+            throw e;
+          }
+        }}
+        onOpenRelease={async (url) => {
+          try {
+            await api.openExternalUrl(url);
+          } catch (e) {
+            setErrorBanner(String(e));
+          }
+        }}
+      />
     </div>
   );
 }

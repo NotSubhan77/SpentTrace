@@ -1,7 +1,7 @@
 {
-  "version": "0.00.18",
-  "notes": "v0.00.18: Custom Liquid Glass dropdowns everywhere, PDF-only Tax Invoice & Paid Receipt export (no required due date!), and fixed Hub/Lists mobile UI overlaps.",
-  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz",
-  "sizeBytes": 902311,
-  "publishedAt": "2026-11-28T17:35:49.888Z"
+  "version": "0.00.19",
+  "notes": "v0.00.19: Real-time bidirectional PC <-> Phone live sync (1.5s auto-pull + instant push for invoices, expenses, lists & deletes) + bulletproof zero-lock Live OTA updater.",
+  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v0.00.19/updates/bundle.json.gz",
+  "sizeBytes": 913358,
+  "publishedAt": "2026-11-28T17:54:29.580Z"
 }
