@@ -107,12 +107,14 @@ interface SettingsViewProps {
   onSetPref: (key: string, value: string) => Promise<void>;
   onPickBackupFolder: () => Promise<void>;
   onRunAutoBackupNow: () => Promise<string | null>;
-  onCheckForUpdates: (repo?: string) => Promise<UpdateCheckResult | null>;
+  onOpenBackupFolder: () => Promise<void>;
+  onLaunchOneDrive: () => Promise<string | null>;
+  onCheckForUpdates: () => Promise<UpdateCheckResult | null>;
   onDownloadUpdate: (downloadUrl: string) => Promise<string | null>;
   onOpenExternal: (url: string) => Promise<void>;
 }
 
-export function SettingsView({
+export const SettingsView = React.memo(function SettingsView({
   state,
   activeMonth,
   onApplyPreset,
@@ -130,6 +132,8 @@ export function SettingsView({
   onSetPref,
   onPickBackupFolder,
   onRunAutoBackupNow,
+  onOpenBackupFolder,
+  onLaunchOneDrive,
   onCheckForUpdates,
   onDownloadUpdate,
   onOpenExternal,
@@ -147,7 +151,6 @@ export function SettingsView({
   const [catColor, setCatColor] = useState(MONOCHROME_SWATCHES[1]);
 
   // Updater state (100% manual — only installs when user clicks!)
-  const [repoStr, setRepoStr] = useState(state.update_repo || "");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
@@ -164,10 +167,6 @@ export function SettingsView({
   useEffect(() => {
     setApiKey(state.gemini_api_key);
   }, [state.gemini_api_key]);
-
-  useEffect(() => {
-    setRepoStr(state.update_repo || "");
-  }, [state.update_repo]);
 
   const catSpendThisMonth = useMemo(() => {
     const start = monthStartDate(activeMonth);
@@ -200,13 +199,10 @@ export function SettingsView({
     setCheckingUpdate(true);
     setUpdateMsg(null);
     try {
-      if (repoStr.trim() && repoStr.trim() !== state.update_repo) {
-        await onSetPref("update_repo", repoStr.trim());
-      }
-      const res = await onCheckForUpdates(repoStr.trim() || undefined);
+      const res = await onCheckForUpdates();
       setUpdateResult(res);
       if (res && !res.updateAvailable) {
-        setUpdateMsg(`SpendTrace v${res.currentVersion} is already the latest release.`);
+        setUpdateMsg(`SpendTrace v${res.currentVersion} is already the latest version.`);
       }
     } finally {
       setCheckingUpdate(false);
@@ -799,13 +795,59 @@ export function SettingsView({
                     </span>
                     <button
                       type="button"
+                      onClick={onOpenBackupFolder}
+                      className="m-btn-secondary !h-[36px] !text-xs"
+                      title="View your saved .sqlite backup files in File Explorer"
+                    >
+                      <ExternalLink size={14} />
+                      <span>Open Folder</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={onPickBackupFolder}
                       className="m-btn-secondary !h-[36px] !text-xs"
                     >
                       <FolderOpen size={14} />
-                      <span>Choose Folder</span>
+                      <span>Change Folder</span>
                     </button>
                   </div>
+
+                  {/* Honest OneDrive Desktop Sync Status Indicator */}
+                  {state.auto_backup_dir.toLowerCase().includes("onedrive") && (
+                    <div
+                      className={`p-3 rounded-[11px] border flex items-center justify-between gap-3 flex-wrap text-xs ${
+                        state.onedrive_running
+                          ? "bg-[var(--bg-card)] border-[var(--border-strong)] text-[var(--text-primary)]"
+                          : "bg-[var(--amber-soft)] border-[var(--border-strong)] text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold">
+                          {state.onedrive_running
+                            ? "● Microsoft OneDrive is running — backups sync automatically to the cloud"
+                            : "Microsoft OneDrive desktop app is currently closed"}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                          {state.onedrive_running
+                            ? "Your .sqlite snapshots inside SpendTrace Backups are synced by Windows."
+                            : "SpendTrace saved your .sqlite backup locally in your OneDrive folder, but Windows needs the OneDrive app running & signed in to upload it to onedrive.live.com."}
+                        </div>
+                      </div>
+                      {!state.onedrive_running && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const msg = await onLaunchOneDrive();
+                            if (msg) setBackupMsg(msg);
+                          }}
+                          className="m-btn-primary !h-[32px] !px-3 !text-xs shrink-0"
+                        >
+                          <Cloud size={13} />
+                          <span>Launch OneDrive</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {backupMsg && (
@@ -856,29 +898,6 @@ export function SettingsView({
                     <RefreshCw size={14} className={checkingUpdate ? "animate-spin" : ""} />
                     <span>{checkingUpdate ? "Checking..." : "Check for Updates"}</span>
                   </button>
-                </div>
-
-                <div className="m-elevated p-4 space-y-2.5">
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    Release Source (GitHub Repository)
-                  </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <input
-                      type="text"
-                      value={repoStr}
-                      onChange={(e) => setRepoStr(e.target.value)}
-                      placeholder="owner/SpentTrace"
-                      className="m-input w-[280px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => onSetPref("update_repo", repoStr.trim())}
-                      className="m-btn-secondary"
-                    >
-                      <Check size={14} />
-                      <span>Save Repo</span>
-                    </button>
-                  </div>
                 </div>
 
                 {updateResult?.updateAvailable && (
@@ -935,4 +954,4 @@ export function SettingsView({
       </div>
     </div>
   );
-}
+});

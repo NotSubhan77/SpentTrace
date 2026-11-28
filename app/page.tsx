@@ -15,7 +15,6 @@ import {
   Subscription,
   TabId,
   currentMonthKey,
-  daysInMonth,
   monthAsYm,
   monthEndDate,
   monthStartDate,
@@ -85,11 +84,12 @@ export default function SpendTraceApp() {
   // AI state
   const [aiBusy, setAiBusy] = useState(false);
   const [aiInsights, setAiInsights] = useState<string | null>(null);
+  const [aiConclusion, setAiConclusion] = useState<string | null>(null);
   const [magicStatus, setMagicStatus] = useState<string | null>(null);
   const [aiMessages, setAiMessages] = useState<ChatMessage[]>([
     {
       is_user: false,
-      text: "Welcome to **SpendTrace AI**. Ask me about your monthly pace, YTD spending, tax deductibles, invoices, or planned items across any of your Collections.",
+      text: "Welcome to **SpendTrace AI**. Ask me about your monthly pace, YTD spending, tax deductibles, invoices, or switch to **AI Log** to record expenses in plain English.",
     },
   ]);
 
@@ -218,6 +218,40 @@ export default function SpendTraceApp() {
     }
   };
 
+  const handleAiConclusion = async () => {
+    setAiBusy(true);
+    setErrorBanner(null);
+    try {
+      const text = await api.aiAnalyticsConclusion(activeMonth);
+      setAiConclusion(text);
+    } catch (e) {
+      setErrorBanner(String(e));
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleAiLogFromChat = async (sentence: string) => {
+    setAiMessages((prev) => [...prev, { is_user: true, text: `Log: ${sentence}` }]);
+    setAiBusy(true);
+    setErrorBanner(null);
+    try {
+      const res = await api.aiMagicLog(activeMonth, sentence);
+      applyNewState(res.state);
+      setAiMessages((prev) => [
+        ...prev,
+        {
+          is_user: false,
+          text: `Logged **${res.count} transaction${res.count === 1 ? "" : "s"}** directly to your ledger for this month.`,
+        },
+      ]);
+    } catch (e) {
+      setErrorBanner(String(e));
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const handleAiGenerateStatuses = async (
     name: string,
     sector: string,
@@ -280,12 +314,12 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.2"}
+            appVersion={state.app_version || "0.00.3"}
           />
 
           <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
-            {/* Top Header Bar */}
-            <header className="shrink-0 px-6 pt-4 pb-3 flex items-center justify-between gap-4">
+            {/* Top Header Bar (z-30 guarantees MonthPicker calendar always floats above main cards!) */}
+            <header className="relative z-30 shrink-0 px-6 pt-4 pb-3 flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <h1 className="text-[21px] font-bold tracking-tight text-[var(--text-primary)] leading-tight truncate">
                   {meta.title}
@@ -350,17 +384,17 @@ export default function SpendTraceApp() {
             )}
 
             <main
-              className={`flex-1 min-h-0 px-6 pb-4 ${
+              className={`relative z-10 flex-1 min-h-0 px-6 pb-4 ${
                 tab === "ai" ? "overflow-hidden" : "overflow-y-auto"
               }`}
             >
               <AnimatePresence mode="wait">
                 <motion.div
                   key={tab}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16, ease: "easeOut" }}
+                  initial={{ opacity: 0, y: 8, scale: 0.995 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -5, scale: 0.995 }}
+                  transition={{ type: "spring", stiffness: 380, damping: 32, mass: 0.7 }}
                   className={tab === "ai" ? "h-full" : ""}
                 >
                   {tab === "dashboard" && (
@@ -465,6 +499,9 @@ export default function SpendTraceApp() {
                     <AnalyticsView
                       state={state}
                       activeMonth={activeMonth}
+                      aiConclusion={aiConclusion}
+                      aiBusy={aiBusy}
+                      onGenerateConclusion={handleAiConclusion}
                       onAddGoalModal={() => {
                         setEditingGoal(null);
                         setGoalModalOpen(true);
@@ -487,26 +524,16 @@ export default function SpendTraceApp() {
                         setEditingSub(s);
                         setSubModalOpen(true);
                       }}
-                      onPaySub={(s) => {
-                        const day = Math.min(s.billing_day, daysInMonth(activeMonth));
-                        const date =
-                          activeMonth.year * 10000 + activeMonth.month * 100 + day;
-                        return runMutation(() =>
-                          api.upsertExpense({
-                            id: crypto.randomUUID(),
-                            title: s.name,
-                            category_id: s.category_id,
-                            amount: -Math.abs(s.amount),
-                            date,
-                            notes: "Recurring bill paid",
-                            linked_item_id: null,
-                            tax_deductible: false,
-                            account_id: state.accounts[0]?.id ?? "acc_main",
-                            project: "",
-                            reimbursable: false,
-                          })
-                        );
-                      }}
+                      onPaySub={(s) =>
+                        runMutation(() =>
+                          api.paySubscriptionMonth(s.id, activeMonth.year, activeMonth.month)
+                        )
+                      }
+                      onToggleSubAutoPay={(s) =>
+                        runMutation(() =>
+                          api.upsertSubscription({ ...s, auto_pay: !s.auto_pay })
+                        )
+                      }
                       onDeleteSub={(id) =>
                         runMutation(() => api.deleteSubscription(id))
                       }
@@ -536,6 +563,7 @@ export default function SpendTraceApp() {
                           setErrorBanner(String(e));
                         }
                       }}
+                      onSetPref={(k, v) => runMutation(() => api.setPref(k, v))}
                       onSetTaxRate={(pct) =>
                         runMutation(() => api.setPref("tax_rate_pct", String(pct)))
                       }
@@ -552,6 +580,11 @@ export default function SpendTraceApp() {
                       onDeleteAccount={(id) =>
                         runMutation(() => api.deleteAccount(id))
                       }
+                      onTransferAccounts={(fromId, toId, amount, note) =>
+                        runMutation(() =>
+                          api.transferBetweenAccounts(fromId, toId, amount, note)
+                        )
+                      }
                       onLogQuickExpense={(exp) =>
                         runMutation(() => api.upsertExpense(exp))
                       }
@@ -561,11 +594,22 @@ export default function SpendTraceApp() {
 
                   {tab === "ai" && (
                     <AiView
+                      state={state}
+                      activeMonth={activeMonth}
                       messages={aiMessages}
                       insights={aiInsights}
                       busy={aiBusy}
                       onSend={handleAiSend}
+                      onMagicLog={handleAiLogFromChat}
                       onGenerateInsights={handleAiInsights}
+                      onClearChat={() =>
+                        setAiMessages([
+                          {
+                            is_user: false,
+                            text: "Conversation cleared. Ask me anything about your live finances or switch to **AI Log** to record entries!",
+                          },
+                        ])
+                      }
                     />
                   )}
 
@@ -634,10 +678,26 @@ export default function SpendTraceApp() {
                           return null;
                         }
                       }}
-                      onCheckForUpdates={async (repo) => {
+                      onOpenBackupFolder={async () => {
+                        try {
+                          await api.openBackupFolder();
+                        } catch (e) {
+                          setErrorBanner(String(e));
+                        }
+                      }}
+                      onLaunchOneDrive={async () => {
+                        try {
+                          await api.launchOneDrive();
+                          return "Launching Microsoft OneDrive — sign in to sync SpendTrace Backups to the cloud.";
+                        } catch (e) {
+                          setErrorBanner(String(e));
+                          return null;
+                        }
+                      }}
+                      onCheckForUpdates={async () => {
                         try {
                           setErrorBanner(null);
-                          return await api.checkForUpdates(repo);
+                          return await api.checkForUpdates();
                         } catch (e) {
                           setErrorBanner(String(e));
                           return null;
@@ -667,29 +727,32 @@ export default function SpendTraceApp() {
             </main>
           </div>
 
-          {/* Liquid Glass High-Contrast Bottom-Right Floating Action Button */}
+          {/* Scoped Liquid Glass Floating Action Pill — ONLY on Dashboard & Transactions! */}
           <AnimatePresence>
-            {tab !== "ai" && (
+            {(tab === "dashboard" || tab === "transactions") && (
               <motion.button
-                initial={{ opacity: 0, scale: 0.85, y: 12 }}
+                initial={{ opacity: 0, scale: 0.85, y: 16 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.85, y: 12 }}
-                whileHover={{ scale: 1.05, y: -2 }}
+                exit={{ opacity: 0, scale: 0.85, y: 16 }}
+                whileHover={{ scale: 1.04, y: -3 }}
                 whileTap={{ scale: 0.96 }}
+                transition={{ type: "spring", stiffness: 420, damping: 28 }}
                 type="button"
                 onClick={() => {
                   setEditingTx(null);
                   setTxModalOpen(true);
                 }}
-                title="Log a new transaction"
+                title="Record a new Debit or Credit transaction"
                 style={{
                   background: "var(--glass-btn-bg)",
                   boxShadow: "var(--fab-shadow)",
                 }}
-                className="fixed bottom-6 right-6 z-40 h-[52px] px-6 rounded-full text-[var(--accent-btn-fg)] font-semibold text-[14px] inline-flex items-center gap-2 border border-[var(--border-strong)] backdrop-blur-xl cursor-pointer"
+                className="fixed bottom-6 right-6 z-40 h-[52px] pl-3 pr-5 rounded-full text-[var(--accent-btn-fg)] font-semibold text-[13.5px] inline-flex items-center gap-2.5 border border-[var(--border-strong)] backdrop-blur-xl cursor-pointer"
               >
-                <Plus size={19} strokeWidth={2.5} />
-                <span>Add</span>
+                <span className="w-7 h-7 rounded-full bg-current/15 flex items-center justify-center">
+                  <Plus size={16} strokeWidth={2.6} />
+                </span>
+                <span>Record Entry</span>
               </motion.button>
             )}
           </AnimatePresence>

@@ -16,7 +16,7 @@ import {
   Pie,
   Cell,
 } from "recharts";
-import { Target, Repeat, Plus, Trash2, Check, Pencil } from "lucide-react";
+import { Target, Repeat, Plus, Trash2, Check, Pencil, Zap, CheckCircle2 } from "lucide-react";
 import {
   AppStatePayload,
   Cents,
@@ -30,11 +30,16 @@ import {
   monthAsYm,
   monthEndDate,
   monthStartDate,
+  parseMoneyInput,
 } from "@/lib/types";
+import { FormattedMarkdown, SpendTraceAiLogo, SpendTracePulseSvg } from "./BrandLogos";
 
 interface AnalyticsViewProps {
   state: AppStatePayload;
   activeMonth: MonthKey;
+  aiConclusion: string | null;
+  aiBusy: boolean;
+  onGenerateConclusion: () => Promise<void>;
   onAddGoalModal: () => void;
   onEditGoal: (g: SavingsGoal) => void;
   onAddGoalContrib: (g: SavingsGoal, delta: Cents) => Promise<void>;
@@ -42,8 +47,11 @@ interface AnalyticsViewProps {
   onAddSubModal: () => void;
   onEditSub: (s: Subscription) => void;
   onPaySub: (s: Subscription) => Promise<void>;
+  onToggleSubAutoPay: (s: Subscription) => Promise<void>;
   onDeleteSub: (id: string) => Promise<void>;
 }
+
+const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
 const TOOLTIP_CONTENT_STYLE: React.CSSProperties = {
   background: "var(--bg-card-solid)",
@@ -68,23 +76,23 @@ const TOOLTIP_LABEL_STYLE: React.CSSProperties = {
 
 function CircularRing({ fraction, color }: { fraction: number; color: string }) {
   const clamped = Math.max(0, Math.min(1, fraction));
-  const r = 20;
+  const r = 21;
   const circ = 2 * Math.PI * r;
   const dash = circ * clamped;
   return (
-    <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
-      <svg width="48" height="48" className="-rotate-90">
+    <div className="relative w-[52px] h-[52px] shrink-0 flex items-center justify-center">
+      <svg width="52" height="52" className="-rotate-90">
         <circle
-          cx="24"
-          cy="24"
+          cx="26"
+          cy="26"
           r={r}
           fill="none"
           stroke="var(--bg-input)"
           strokeWidth="4.5"
         />
         <circle
-          cx="24"
-          cy="24"
+          cx="26"
+          cy="26"
           r={r}
           fill="none"
           stroke={color}
@@ -95,15 +103,18 @@ function CircularRing({ fraction, color }: { fraction: number; color: string }) 
         />
       </svg>
       <span className="absolute text-[10.5px] font-bold text-[var(--text-primary)]">
-        {Math.round(clamped * 100)}%
+        {Math.round(fraction * 100)}%
       </span>
     </div>
   );
 }
 
-export function AnalyticsView({
+export const AnalyticsView = React.memo(function AnalyticsView({
   state,
   activeMonth,
+  aiConclusion,
+  aiBusy,
+  onGenerateConclusion,
   onAddGoalModal,
   onEditGoal,
   onAddGoalContrib,
@@ -111,54 +122,74 @@ export function AnalyticsView({
   onAddSubModal,
   onEditSub,
   onPaySub,
+  onToggleSubAutoPay,
   onDeleteSub,
 }: AnalyticsViewProps) {
   const [catFilter, setCatFilter] = useState<"all" | "active">("all");
+  const [hoveredDay, setHoveredDay] = useState<number | null>(null);
+  const [goalInputs, setGoalInputs] = useState<Record<string, string>>({});
 
   const ym = monthAsYm(activeMonth);
   const start = monthStartDate(activeMonth);
   const end = monthEndDate(activeMonth);
   const days = daysInMonth(activeMonth);
+  const firstWeekday = new Date(activeMonth.year, activeMonth.month - 1, 1).getDay();
   const budget = state.monthly_budgets[ym] ?? state.default_monthly_budget;
 
-  const { grouped6m, dailySpend, dailyCum, catSpend, totalSpent, donutSlices } = useMemo(() => {
+  const catMap = useMemo(
+    () => new Map(state.categories.map((c) => [c.id, c])),
+    [state.categories]
+  );
+
+  const {
+    grouped6m,
+    dailySpend,
+    dailyCum,
+    catSpend,
+    totalSpent,
+    totalIncome,
+    donutSlices,
+  } = useMemo(() => {
     const daily = new Array<number>(days).fill(0);
     const byCat = new Map<string, Cents>();
     const bySlice = new Map<string, { name: string; color: string; value: number }>();
     let spent = 0;
+    let incTotal = 0;
 
-    const catLookup = new Map(state.categories.map((c) => [c.id, c]));
     const colLookup = new Map(state.collections.map((c) => [c.id, c]));
     const itemLookup = new Map(state.collection_items.map((i) => [i.id, i]));
 
     for (const e of state.expenses) {
-      if (e.date >= start && e.date <= end && e.amount < 0) {
-        const absAmt = -e.amount;
-        spent += absAmt;
-        byCat.set(e.category_id, (byCat.get(e.category_id) ?? 0) + absAmt);
-        const idx = Math.max(0, Math.min(days - 1, (e.date % 100) - 1));
-        daily[idx] += absAmt / 100;
+      if (e.date >= start && e.date <= end) {
+        if (e.amount < 0) {
+          const absAmt = -e.amount;
+          spent += absAmt;
+          byCat.set(e.category_id, (byCat.get(e.category_id) ?? 0) + absAmt);
+          const idx = Math.max(0, Math.min(days - 1, (e.date % 100) - 1));
+          daily[idx] += absAmt / 100;
 
-        // Show Collection name in Pie Chart when linked to a Collection item!
-        const linkedItem = e.linked_item_id ? itemLookup.get(e.linked_item_id) : null;
-        const linkedCol = linkedItem ? colLookup.get(linkedItem.collection_id) : null;
-        if (linkedCol) {
-          const key = `col:${linkedCol.id}`;
-          const prev = bySlice.get(key);
-          bySlice.set(key, {
-            name: linkedCol.name,
-            color: linkedCol.color || "#CBD5E1",
-            value: (prev?.value ?? 0) + absAmt / 100,
-          });
+          const linkedItem = e.linked_item_id ? itemLookup.get(e.linked_item_id) : null;
+          const linkedCol = linkedItem ? colLookup.get(linkedItem.collection_id) : null;
+          if (linkedCol) {
+            const key = `col:${linkedCol.id}`;
+            const prev = bySlice.get(key);
+            bySlice.set(key, {
+              name: linkedCol.name,
+              color: linkedCol.color || "#CBD5E1",
+              value: (prev?.value ?? 0) + absAmt / 100,
+            });
+          } else {
+            const cat = catMap.get(e.category_id);
+            const key = `cat:${e.category_id}`;
+            const prev = bySlice.get(key);
+            bySlice.set(key, {
+              name: cat?.name ?? "Other",
+              color: cat?.color ?? "#94A3B8",
+              value: (prev?.value ?? 0) + absAmt / 100,
+            });
+          }
         } else {
-          const cat = catLookup.get(e.category_id);
-          const key = `cat:${e.category_id}`;
-          const prev = bySlice.get(key);
-          bySlice.set(key, {
-            name: cat?.name ?? "Other",
-            color: cat?.color ?? "#94A3B8",
-            value: (prev?.value ?? 0) + absAmt / 100,
-          });
+          incTotal += e.amount;
         }
       }
     }
@@ -203,13 +234,14 @@ export function AnalyticsView({
       dailyCum: cum,
       catSpend: byCat,
       totalSpent: spent,
+      totalIncome: incTotal,
       donutSlices: slices,
     };
   }, [
     state.expenses,
-    state.categories,
     state.collections,
     state.collection_items,
+    catMap,
     activeMonth,
     start,
     end,
@@ -217,7 +249,6 @@ export function AnalyticsView({
     budget,
   ]);
 
-  // At-a-glance Category Limits vs. Actual (no clutter edit button!)
   const { categoryRows, totalCapped, totalCappedSpent, overCount } = useMemo(() => {
     let cappedSum = 0;
     let cappedSpentSum = 0;
@@ -263,15 +294,89 @@ export function AnalyticsView({
       ? categoryRows.filter((r) => r.spent > 0 || r.over)
       : categoryRows;
 
+  // Detect whether each recurring bill is already paid in activeMonth
+  const isSubPaidInMonth = (s: Subscription) => {
+    if (s.paid_months && s.paid_months.includes(ym)) return true;
+    return state.expenses.some(
+      (e) =>
+        e.date >= start &&
+        e.date <= end &&
+        e.amount < 0 &&
+        e.title.toLowerCase() === s.name.toLowerCase() &&
+        Math.abs(-e.amount - s.amount) <= 100
+    );
+  };
+
   const maxDay = Math.max(1, ...dailySpend);
   const noSpendDays = dailySpend.filter((d) => d === 0).length;
   const subTotal = state.subscriptions
     .filter((s) => s.active)
     .reduce((a, s) => a + s.amount, 0);
+  const paidSubCount = state.subscriptions.filter((s) => isSubPaidInMonth(s)).length;
+
+  const budgetPct = budget > 0 ? Math.round((totalSpent / budget) * 100) : 0;
+  const topDriver = donutSlices[0];
+  const todayDate = new Date();
+  const isCurrentMonth =
+    todayDate.getFullYear() === activeMonth.year &&
+    todayDate.getMonth() + 1 === activeMonth.month;
+  const todayDayNum = todayDate.getDate();
 
   return (
-    <div className="space-y-3.5 pb-24">
-      {/* Row 1: 6-Month Bars + Daily Burn Curve — STRICTLY EQUAL 300px height */}
+    <div className="space-y-3.5 pb-16">
+      {/* 0. SpendTrace AI Conclusion Banner (Live Snapshot + Deep AI Verdict) */}
+      <div className="m-card p-5 space-y-3">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-center gap-3">
+            <SpendTraceAiLogo size={36} active={aiBusy} />
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-[15px] font-bold text-[var(--text-primary)]">
+                  SpendTrace AI Conclusion
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                  {MONTHS_SHORT[activeMonth.month - 1]} {activeMonth.year}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                {totalSpent === 0 && totalIncome === 0
+                  ? `No spending recorded yet in ${MONTHS_SHORT[activeMonth.month - 1]} — budget stands at ${formatMoney(budget, state.currency, state.privacy_mode)}.`
+                  : `Used ${budgetPct}% of your ${formatMoney(budget, state.currency, state.privacy_mode)} budget${
+                      topDriver ? ` • Top driver: ${topDriver.name}` : ""
+                    }${
+                      subTotal > 0
+                        ? ` • Recurring bills: ${formatMoney(subTotal, state.currency, state.privacy_mode)}/mo (${paidSubCount}/${state.subscriptions.length} paid)`
+                        : ""
+                    }.`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={aiBusy}
+            onClick={onGenerateConclusion}
+            className="m-btn-primary shrink-0"
+          >
+            <SpendTracePulseSvg size={14} />
+            <span>
+              {aiBusy
+                ? "Analyzing..."
+                : aiConclusion
+                ? "Refresh AI Conclusion"
+                : "Generate AI Conclusion"}
+            </span>
+          </button>
+        </div>
+
+        {aiConclusion && (
+          <div className="m-elevated p-4">
+            <FormattedMarkdown text={aiConclusion} />
+          </div>
+        )}
+      </div>
+
+      {/* Row 1: 6-Month Bars + Daily Burn Curve — EQUAL 300px height */}
       <div className="grid grid-cols-2 gap-3.5 items-stretch">
         <div className="m-card p-5 h-[300px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
@@ -410,9 +515,9 @@ export function AnalyticsView({
         </div>
       </div>
 
-      {/* Row 2: At-a-Glance Category Limits vs Actual + Daily Heatmap & Donut — EQUAL 344px height */}
+      {/* Row 2: At-a-Glance Category Limits vs Actual + Weekday-Aligned Daily Heatmap & Donut */}
       <div className="grid grid-cols-2 gap-3.5 items-stretch">
-        <div className="m-card p-5 h-[344px] flex flex-col">
+        <div className="m-card p-5 h-[356px] flex flex-col">
           <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
             <div className="flex items-center gap-2">
               <span className="text-[15px] font-semibold">Category Limits vs. Actual</span>
@@ -450,7 +555,6 @@ export function AnalyticsView({
             </div>
           </div>
 
-          {/* Compact At-a-Glance Summary Strip */}
           <div className="grid grid-cols-3 gap-2 mb-3 shrink-0">
             <div className="m-elevated px-3 py-2">
               <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider">
@@ -492,7 +596,6 @@ export function AnalyticsView({
             </div>
           </div>
 
-          {/* Clean Scannable Category Bars (No clutter edit icon!) */}
           <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
             {displayedCatRows.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)] py-6 text-center">
@@ -582,48 +685,71 @@ export function AnalyticsView({
           </div>
         </div>
 
-        <div className="m-card p-5 h-[344px] flex flex-col">
+        <div className="m-card p-5 h-[356px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
             <span className="text-[15px] font-semibold">
-              {MONTHS_SHORT[activeMonth.month - 1]} Daily Intensity Heatmap
+              {MONTHS_SHORT[activeMonth.month - 1]} Daily Intensity Calendar
             </span>
             <span className="text-[11px] text-[var(--text-muted)]">
-              {noSpendDays} no-spend days
+              {hoveredDay !== null
+                ? `${MONTHS_SHORT[activeMonth.month - 1]} ${hoveredDay + 1}: ${formatMoney(
+                    Math.round((dailySpend[hoveredDay] || 0) * 100),
+                    state.currency,
+                    state.privacy_mode
+                  )}`
+                : `${noSpendDays} no-spend days`}
             </span>
           </div>
 
           <div className="flex-1 min-h-0 flex items-center justify-between gap-4">
-            <div className="grid grid-cols-7 gap-1.5">
-              {dailySpend.map((val, i) => {
-                const intensity = val > 0 ? 0.25 + (val / maxDay) * 0.75 : 0;
-                return (
-                  <div
-                    key={i}
-                    title={`Day ${i + 1}: ${formatMoney(
-                      Math.round(val * 100),
-                      state.currency,
-                      state.privacy_mode
-                    )}`}
-                    className="w-7 h-7 rounded-md flex items-center justify-center text-[10.5px] font-semibold border border-[var(--border-subtle)] transition-transform hover:scale-110"
-                    style={{
-                      backgroundColor:
-                        val > 0
-                          ? state.theme === "dark"
-                            ? `rgba(248, 250, 252, ${intensity.toFixed(2)})`
-                            : `rgba(15, 23, 42, ${intensity.toFixed(2)})`
-                          : "var(--bg-elevated)",
-                      color:
-                        val > 0
-                          ? state.theme === "dark"
-                            ? "#090a0d"
-                            : "#ffffff"
-                          : "var(--text-muted)",
-                    }}
-                  >
-                    {i + 1}
-                  </div>
-                );
-              })}
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-7 gap-1.5 text-center">
+                {WEEKDAYS.map((w, idx) => (
+                  <span key={idx} className="w-7 text-[10px] font-bold text-[var(--text-muted)]">
+                    {w}
+                  </span>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {Array.from({ length: firstWeekday }).map((_, idx) => (
+                  <div key={`pad-${idx}`} className="w-7 h-7" />
+                ))}
+                {dailySpend.map((val, i) => {
+                  const intensity = val > 0 ? 0.25 + (val / maxDay) * 0.75 : 0;
+                  const isToday = isCurrentMonth && i + 1 === todayDayNum;
+                  return (
+                    <div
+                      key={i}
+                      onMouseEnter={() => setHoveredDay(i)}
+                      onMouseLeave={() => setHoveredDay(null)}
+                      title={`${MONTHS_SHORT[activeMonth.month - 1]} ${i + 1}: ${formatMoney(
+                        Math.round(val * 100),
+                        state.currency,
+                        state.privacy_mode
+                      )}`}
+                      className={`w-7 h-7 rounded-md flex items-center justify-center text-[10.5px] font-semibold border transition-transform hover:scale-110 cursor-default ${
+                        isToday ? "ring-1 ring-[var(--accent)]" : "border-[var(--border-subtle)]"
+                      }`}
+                      style={{
+                        backgroundColor:
+                          val > 0
+                            ? state.theme === "dark"
+                              ? `rgba(248, 250, 252, ${intensity.toFixed(2)})`
+                              : `rgba(15, 23, 42, ${intensity.toFixed(2)})`
+                            : "var(--bg-elevated)",
+                        color:
+                          val > 0
+                            ? state.theme === "dark"
+                              ? "#090a0d"
+                              : "#ffffff"
+                            : "var(--text-muted)",
+                      }}
+                    >
+                      {i + 1}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="relative w-[172px] h-[172px] shrink-0">
@@ -673,9 +799,9 @@ export function AnalyticsView({
         </div>
       </div>
 
-      {/* Row 3: Savings Goals + Recurring Bills — STRICTLY EQUAL 320px height */}
+      {/* Row 3: Upgraded Savings Goals (Custom Deposits!) + Smart Recurring Bills (Auto-Pay & Paid Lock!) */}
       <div className="grid grid-cols-2 gap-3.5 items-stretch">
-        <div className="m-card p-5 h-[320px] flex flex-col">
+        <div className="m-card p-5 h-[360px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
             <div className="flex items-center gap-2">
               <Target size={16} className="text-[var(--green)]" />
@@ -685,63 +811,124 @@ export function AnalyticsView({
               type="button"
               onClick={onAddGoalModal}
               title="Add savings goal"
-              className="m-icon-btn !w-8 !h-8 !text-[var(--green)]"
+              className="m-btn-secondary !h-[30px] !px-2.5 !text-xs"
             >
-              <Plus size={16} />
+              <Plus size={14} />
+              <span>New Goal</span>
             </button>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
             {state.goals.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">No savings goals yet.</p>
+              <p className="text-xs text-[var(--text-muted)] py-8 text-center">
+                No savings goals yet — create one to track targets &amp; custom contributions.
+              </p>
             ) : (
               state.goals.map((g) => {
                 const frac = g.target_amount > 0 ? g.saved_amount / g.target_amount : 0;
+                const remainingGoal = Math.max(0, g.target_amount - g.saved_amount);
+                const reached = g.target_amount > 0 && g.saved_amount >= g.target_amount;
+                const customVal = goalInputs[g.id] ?? "";
+
                 return (
-                  <div
-                    key={g.id}
-                    className="m-elevated p-3 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <CircularRing fraction={frac} color={g.color} />
-                      <div className="min-w-0">
-                        <div className="text-[13.5px] font-semibold truncate">{g.name}</div>
-                        <div className="text-xs text-[var(--text-secondary)]">
-                          {formatMoney(g.saved_amount, state.currency, state.privacy_mode)} of{" "}
-                          {formatMoney(g.target_amount, state.currency, state.privacy_mode)}
-                        </div>
-                        {g.note && (
-                          <div className="text-[10.5px] text-[var(--text-muted)] truncate mt-0.5">
-                            {g.note}
+                  <div key={g.id} className="m-elevated p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <CircularRing fraction={frac} color={g.color} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[14px] font-bold truncate">{g.name}</span>
+                            {reached && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shrink-0">
+                                Goal Reached!
+                              </span>
+                            )}
                           </div>
-                        )}
+                          <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                            <strong className="text-[var(--text-primary)]">
+                              {formatMoney(g.saved_amount, state.currency, state.privacy_mode)}
+                            </strong>{" "}
+                            of {formatMoney(g.target_amount, state.currency, state.privacy_mode)}
+                            {!reached && (
+                              <span className="text-[var(--text-muted)]">
+                                {" "}
+                                • {formatMoney(remainingGoal, state.currency, state.privacy_mode)} left
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onEditGoal(g)}
+                          title="Edit savings goal"
+                          className="m-icon-btn !w-7 !h-7"
+                        >
+                          <Pencil size={13.5} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteGoal(g.id)}
+                          title="Delete goal"
+                          className="m-icon-btn !w-7 !h-7 hover:!text-[var(--red)]"
+                        >
+                          <Trash2 size={13.5} />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onAddGoalContrib(g, 10000)}
-                        className="h-8 px-2.5 rounded-lg text-xs font-semibold bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent)] cursor-pointer transition-colors"
+                    {/* Linear bar + Custom Amount Deposit + Quick Chips */}
+                    <div className="w-full h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${Math.min(100, Math.round(frac * 100))}%`,
+                          backgroundColor: g.color,
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {[10000, 50000, 100000].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => onAddGoalContrib(g, amt)}
+                          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer transition-colors"
+                        >
+                          +{state.currency.trim()}
+                          {amt / 100}
+                        </button>
+                      ))}
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const parsed = parseMoneyInput(customVal);
+                          if (parsed && parsed > 0) {
+                            await onAddGoalContrib(g, parsed);
+                            setGoalInputs((prev) => ({ ...prev, [g.id]: "" }));
+                          }
+                        }}
+                        className="flex items-center gap-1 ml-auto"
                       >
-                        +{state.currency}100
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onEditGoal(g)}
-                        title="Edit savings goal"
-                        className="m-icon-btn !w-8 !h-8"
-                      >
-                        <Pencil size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteGoal(g.id)}
-                        title="Delete goal"
-                        className="m-icon-btn !w-8 !h-8 hover:!text-[var(--red)]"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                        <input
+                          type="text"
+                          value={customVal}
+                          onChange={(e) =>
+                            setGoalInputs((prev) => ({ ...prev, [g.id]: e.target.value }))
+                          }
+                          placeholder="Custom..."
+                          className="m-input !h-7 !w-[86px] !px-2 !text-[11px] !rounded-lg"
+                        />
+                        <button
+                          type="submit"
+                          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] cursor-pointer"
+                        >
+                          + Add
+                        </button>
+                      </form>
                     </div>
                   </div>
                 );
@@ -750,11 +937,16 @@ export function AnalyticsView({
           </div>
         </div>
 
-        <div className="m-card p-5 h-[320px] flex flex-col">
+        <div className="m-card p-5 h-[360px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
             <div className="flex items-center gap-2">
               <Repeat size={16} className="text-[var(--accent)]" />
               <span className="text-[15px] font-semibold">Recurring Bills</span>
+              {state.subscriptions.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                  {paidSubCount}/{state.subscriptions.length} paid
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-[var(--accent-soft)] text-[var(--accent)]">
@@ -764,63 +956,127 @@ export function AnalyticsView({
                 type="button"
                 onClick={onAddSubModal}
                 title="Add recurring bill"
-                className="m-icon-btn !w-8 !h-8 !text-[var(--accent)]"
+                className="m-btn-secondary !h-[30px] !px-2.5 !text-xs"
               >
-                <Plus size={16} />
+                <Plus size={14} />
+                <span>Add Bill</span>
               </button>
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
             {state.subscriptions.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">No recurring bills added.</p>
+              <p className="text-xs text-[var(--text-muted)] py-8 text-center">
+                No recurring bills added — track rent, SaaS, utilities &amp; auto-pay dates here.
+              </p>
             ) : (
-              state.subscriptions.map((s) => (
-                <div
-                  key={s.id}
-                  className="m-elevated px-3.5 py-2.5 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[13.5px] font-semibold truncate">{s.name}</div>
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      Day {s.billing_day} every month
+              state.subscriptions.map((s) => {
+                const paid = isSubPaidInMonth(s);
+                const cat = catMap.get(s.category_id);
+                const daysUntil = s.billing_day - todayDayNum;
+                const dueLabel = paid
+                  ? `Paid for ${MONTHS_SHORT[activeMonth.month - 1]}`
+                  : isCurrentMonth
+                  ? daysUntil === 0
+                    ? "Due today"
+                    : daysUntil > 0
+                    ? `Due in ${daysUntil}d (Day ${s.billing_day})`
+                    : `Overdue ${Math.abs(daysUntil)}d (Day ${s.billing_day})`
+                  : `Day ${s.billing_day} every month`;
+
+                return (
+                  <div
+                    key={s.id}
+                    className={`m-elevated px-3.5 py-3 flex items-center justify-between gap-3 transition-opacity ${
+                      paid ? "opacity-85" : ""
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[13.5px] font-semibold truncate">{s.name}</span>
+                        {cat && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                            {cat.name}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span
+                          className={
+                            paid
+                              ? "text-[var(--text-primary)] font-semibold"
+                              : isCurrentMonth && daysUntil < 0
+                              ? "text-[var(--red)] font-semibold"
+                              : "text-[var(--text-muted)]"
+                          }
+                        >
+                          {dueLabel}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onToggleSubAutoPay(s)}
+                          title="Toggle automatic payment on billing day"
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 border cursor-pointer transition-colors ${
+                            s.auto_pay
+                              ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
+                              : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <Zap size={9.5} />
+                          <span>{s.auto_pay ? "Auto-Pay On" : "Auto-Pay Off"}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[14px] font-bold mr-1">
+                        {formatMoney(s.amount, state.currency, state.privacy_mode)}
+                      </span>
+                      {paid ? (
+                        <button
+                          type="button"
+                          disabled
+                          title="Already paid for this month"
+                          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)] inline-flex items-center gap-1 opacity-70 cursor-not-allowed"
+                        >
+                          <CheckCircle2 size={12.5} />
+                          <span>Paid</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onPaySub(s)}
+                          title={`Mark paid for ${MONTHS_SHORT[activeMonth.month - 1]}`}
+                          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
+                        >
+                          <Check size={12.5} />
+                          <span>Pay</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onEditSub(s)}
+                        title="Edit recurring bill"
+                        className="m-icon-btn !w-7 !h-7"
+                      >
+                        <Pencil size={13.5} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSub(s.id)}
+                        title="Remove"
+                        className="m-icon-btn !w-7 !h-7 hover:!text-[var(--red)]"
+                      >
+                        <Trash2 size={13.5} />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[14px] font-bold mr-1">
-                      {formatMoney(s.amount, state.currency, state.privacy_mode)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onPaySub(s)}
-                      title="Log as paid in current month"
-                      className="m-icon-btn !w-8 !h-8 !text-[var(--green)]"
-                    >
-                      <Check size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditSub(s)}
-                      title="Edit recurring bill"
-                      className="m-icon-btn !w-8 !h-8"
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteSub(s.id)}
-                      title="Remove"
-                      className="m-icon-btn !w-8 !h-8 hover:!text-[var(--red)]"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
       </div>
     </div>
   );
-}
+});

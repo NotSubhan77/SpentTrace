@@ -242,9 +242,24 @@ async function aiGenerateCollectionStatuses(apiKey, name, sector, description) {
   return unique.slice(0, 7);
 }
 
+async function aiAnalyticsConclusion(state, year, month) {
+  const ctx = buildFinancialContext(state, year, month);
+  const sys =
+    "You are SpendTrace AI Analytics Engine. Based strictly on the user's live financial snapshot, write a crisp executive Analytics Conclusion in markdown:\n" +
+    "- Start with a 1-sentence **Overall Verdict** (use exact numbers & currency).\n" +
+    "- Follow with 3 ultra-concise actionable bullet points covering spending pace, savings goals/recurring bills, and top optimization.\n" +
+    "Keep the entire response under 110 words and never invent transactions.";
+  return callGemini(
+    state.gemini_api_key,
+    sys,
+    `${ctx}\n\nGenerate my ${MONTHS_FULL[month - 1]} ${year} Analytics Conclusion.`
+  );
+}
+
 module.exports = {
   aiChat,
   aiInsights,
   aiMagicParse,
   aiGenerateCollectionStatuses,
+  aiAnalyticsConclusion,
 };

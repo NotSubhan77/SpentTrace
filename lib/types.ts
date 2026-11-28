@@ -91,6 +91,8 @@ export interface Subscription {
   category_id: string;
   billing_day: number;
   active: boolean;
+  auto_pay?: boolean;
+  paid_months?: string[];
 }
 
 export interface Account {
@@ -101,16 +103,36 @@ export interface Account {
   notes: string;
 }
 
+export interface InvoiceLineItem {
+  description: string;
+  qty: number;
+  unit_price: Cents;
+}
+
+export interface BusinessProfile {
+  name: string;
+  email: string;
+  tax_id: string;
+  address: string;
+}
+
 export interface Invoice {
   id: string;
   invoice_number: string;
   client_name: string;
+  client_email?: string;
+  client_address?: string;
   project: string;
   amount: Cents;
+  issue_date?: IntDate;
   due_date: IntDate;
   status: InvoiceStatus;
   notes: string;
   linked_expense_id: string | null;
+  items?: InvoiceLineItem[];
+  tax_pct?: number;
+  discount_pct?: number;
+  payment_terms?: string;
 }
 
 export interface UpdateCheckResult {
@@ -147,6 +169,8 @@ export interface AppStatePayload {
   auto_backup_dir: string;
   detected_gdrive_dir: string;
   detected_cloud_drives: CloudDriveOption[];
+  onedrive_running: boolean;
+  business_profile: BusinessProfile;
   last_backup_at: string;
   gdrive_token_configured: boolean;
   gdrive_connected: boolean;

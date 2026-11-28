@@ -1,16 +1,42 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
-import { Send, ChevronLeft, ChevronRight } from "lucide-react";
-import { ChatMessage } from "@/lib/types";
+import React, { useState, useRef, useEffect, useMemo } from "react";
+import {
+  Send,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Check,
+  RotateCcw,
+  Sparkles,
+  PlusCircle,
+  TrendingUp,
+  ShieldCheck,
+  Scale,
+  Layers,
+} from "lucide-react";
+import {
+  AppStatePayload,
+  ChatMessage,
+  MonthKey,
+  MONTHS_SHORT,
+  formatMoney,
+  monthAsYm,
+  monthEndDate,
+  monthStartDate,
+} from "@/lib/types";
 import { FormattedMarkdown, SpendTraceAiLogo, SpendTracePulseSvg } from "./BrandLogos";
 
 interface AiViewProps {
+  state: AppStatePayload;
+  activeMonth: MonthKey;
   messages: ChatMessage[];
   insights: string | null;
   busy: boolean;
   onSend: (q: string) => Promise<void>;
+  onMagicLog: (sentence: string) => Promise<void>;
   onGenerateInsights: () => Promise<void>;
+  onClearChat: () => void;
 }
 
 const SUGGESTION_PROMPTS = [
@@ -26,20 +52,65 @@ const SUGGESTION_PROMPTS = [
   "Estimate my cash runway and ideal emergency reserve",
 ];
 
-export function AiView({
+const QUICK_AI_ACTIONS = [
+  {
+    title: "Monthly Pace Audit",
+    desc: "Compare burn rate vs budget & pinpoint leaks",
+    icon: TrendingUp,
+    prompt: "Run a complete audit of my monthly spending pace, top spending drivers, and where I am trending vs my budget.",
+  },
+  {
+    title: "Affordability Check",
+    desc: "See what planned items fit this month",
+    icon: Layers,
+    prompt: "Check my remaining budget and collections wishlist — which planned items can I safely afford this month without going over budget?",
+  },
+  {
+    title: "Tax & Deduction Finder",
+    desc: "Review deductibles & estimated tax reserve",
+    icon: ShieldCheck,
+    prompt: "Summarize all my tax-deductible expenses, unpaid invoices, and estimated tax reserve so far this year.",
+  },
+  {
+    title: "Savings & Bills Plan",
+    desc: "Optimize recurring bills & goal timelines",
+    icon: Scale,
+    prompt: "Audit my recurring bills and savings goals — suggest a concrete monthly savings target to hit my goals faster.",
+  },
+];
+
+export const AiView = React.memo(function AiView({
+  state,
+  activeMonth,
   messages,
   insights,
   busy,
   onSend,
+  onMagicLog,
   onGenerateInsights,
+  onClearChat,
 }: AiViewProps) {
+  const [composerMode, setComposerMode] = useState<"ask" | "log">("ask");
   const [input, setInput] = useState("");
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const sliderRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busy]);
+
+  const monthStats = useMemo(() => {
+    const start = monthStartDate(activeMonth);
+    const end = monthEndDate(activeMonth);
+    const ym = monthAsYm(activeMonth);
+    const budget = state.monthly_budgets[ym] ?? state.default_monthly_budget;
+    let spent = 0;
+    for (const e of state.expenses) {
+      if (e.date >= start && e.date <= end && e.amount < 0) spent += -e.amount;
+    }
+    return { budget, spent };
+  }, [state.expenses, state.monthly_budgets, state.default_monthly_budget, activeMonth]);
 
   const scrollSlider = (delta: number) => {
     sliderRef.current?.scrollBy({ left: delta, behavior: "smooth" });
@@ -50,58 +121,116 @@ export function AiView({
     const q = input.trim();
     if (!q || busy) return;
     setInput("");
-    await onSend(q);
+    if (composerMode === "log") {
+      await onMagicLog(q);
+    } else {
+      await onSend(q);
+    }
+  };
+
+  const handleCopy = async (idx: number, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx(null), 1500);
+    } catch {
+      // ignore clipboard denial
+    }
   };
 
   return (
     <div className="h-full flex flex-col gap-3 min-h-0">
-      {/* 1. Glowing Official SpendTrace Company Logo AI Header + Smart Insights */}
-      <div className="m-card p-4 shrink-0">
-        <div className="flex items-center justify-between gap-4">
+      {/* 1. Glowing Official SpendTrace AI Command Header + Live Context Strip */}
+      <div className="m-card p-4 shrink-0 space-y-3">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3.5">
             <SpendTraceAiLogo size={42} active={busy} />
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[17px] font-bold text-[var(--text-primary)]">
                   SpendTrace AI
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--text-primary)]">
-                  Live Data
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--text-primary)]">
+                  {MONTHS_SHORT[activeMonth.month - 1]} {activeMonth.year}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                  Spent {formatMoney(monthStats.spent, state.currency, state.privacy_mode)} /{" "}
+                  {formatMoney(monthStats.budget, state.currency, state.privacy_mode)}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                  {state.collections.length} Collections • {state.goals.length} Goals
                 </span>
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Reads live budgets, debits/credits, YTD P&amp;L, invoices, collections &amp; goals
+                Ask questions, run audits, or switch to AI Quick Log to record transactions in plain English
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onGenerateInsights}
-            className="m-btn-primary shrink-0"
-          >
-            <SpendTracePulseSvg size={15} />
-            <span>{busy ? "Analyzing..." : "Smart Insights"}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {messages.length > 1 && (
+              <button
+                type="button"
+                onClick={onClearChat}
+                title="Clear conversation"
+                className="m-btn-secondary !h-[36px] !px-3 !text-xs"
+              >
+                <RotateCcw size={13.5} />
+                <span>Clear</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onGenerateInsights}
+              className="m-btn-primary !h-[36px]"
+            >
+              <SpendTracePulseSvg size={15} />
+              <span>{busy ? "Analyzing..." : "Smart Insights"}</span>
+            </button>
+          </div>
         </div>
 
         {insights && (
-          <div className="mt-3 p-3.5 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] max-h-[135px] overflow-y-auto">
+          <div className="p-3.5 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] max-h-[135px] overflow-y-auto">
             <FormattedMarkdown text={insights} />
           </div>
         )}
       </div>
 
-      {/* 2. Scrollable Chat History (flex-1 min-h-0 guarantees slider + composer stay 100% in viewport!) */}
+      {/* 2. Scrollable Chat History + 4 Quick Power Action Cards when starting */}
       <div className="m-card flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+        {messages.length <= 1 && (
+          <div className="grid grid-cols-2 gap-2.5 pb-1">
+            {QUICK_AI_ACTIONS.map(({ title, desc, icon: Icon, prompt }) => (
+              <button
+                key={title}
+                type="button"
+                disabled={busy}
+                onClick={() => onSend(prompt)}
+                className="m-elevated p-3.5 text-left flex items-start gap-3 hover:border-[var(--border-strong)] cursor-pointer transition-all hover:translate-y-[-1px]"
+              >
+                <div className="w-8 h-8 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 text-[var(--text-primary)]">
+                  <Icon size={15} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-bold text-[var(--text-primary)]">{title}</div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                    {desc}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
         {messages.map((m, idx) => (
           <div
             key={idx}
             className={`flex ${m.is_user ? "justify-end" : "justify-start"}`}
           >
             <div
-              className={`max-w-[78%] rounded-[14px] px-4 py-2.5 border ${
+              className={`group relative max-w-[80%] rounded-[16px] px-4 py-3 border ${
                 m.is_user
                   ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                   : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]"
@@ -110,7 +239,19 @@ export function AiView({
               {m.is_user ? (
                 <p className="text-[13.5px] leading-relaxed font-medium">{m.text}</p>
               ) : (
-                <FormattedMarkdown text={m.text} />
+                <div className="space-y-2">
+                  <FormattedMarkdown text={m.text} />
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(idx, m.text)}
+                      className="text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      {copiedIdx === idx ? <Check size={11} /> : <Copy size={11} />}
+                      <span>{copiedIdx === idx ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           </div>
@@ -119,13 +260,13 @@ export function AiView({
         {busy && (
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] animate-pulse pl-1">
             <SpendTracePulseSvg size={14} />
-            <span>SpendTrace AI is thinking...</span>
+            <span>SpendTrace AI is analyzing your live data...</span>
           </div>
         )}
         <div ref={endRef} />
       </div>
 
-      {/* 3. Horizontal Suggestion Slider — Directly Above the Input Box! */}
+      {/* 3. Horizontal Suggestion Slider — Directly Above the Input Box */}
       <div className="shrink-0 flex items-center gap-1.5">
         <button
           type="button"
@@ -169,9 +310,36 @@ export function AiView({
         </button>
       </div>
 
-      {/* 4. Docked Bottom Composer Bar */}
+      {/* 4. Docked Bottom Dual-Mode Composer Bar (Ask AI | Quick Log) */}
       <form onSubmit={handleSubmit} className="m-card px-3.5 py-2.5 shrink-0">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <div className="h-[38px] p-1 rounded-[11px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setComposerMode("ask")}
+              className={`h-full px-2.5 rounded-[7px] text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                composerMode === "ask"
+                  ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Sparkles size={12} />
+              <span>Ask AI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setComposerMode("log")}
+              className={`h-full px-2.5 rounded-[7px] text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                composerMode === "log"
+                  ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <PlusCircle size={12} />
+              <span>AI Log</span>
+            </button>
+          </div>
+
           <div className="relative flex-1">
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] pointer-events-none">
               <SpendTracePulseSvg size={15} />
@@ -180,16 +348,21 @@ export function AiView({
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask SpendTrace AI anything..."
+              placeholder={
+                composerMode === "log"
+                  ? 'Describe transactions to log: "Lunch ₹350 and Client Payment ₹25000"'
+                  : "Ask SpendTrace AI anything about your finances..."
+              }
               className="m-input w-full !pl-9"
             />
           </div>
+
           <button type="submit" disabled={busy} className="m-btn-primary shrink-0">
             <Send size={15} />
-            <span>Send</span>
+            <span>{composerMode === "log" ? "Log" : "Send"}</span>
           </button>
         </div>
       </form>
     </div>
   );
-}
+});

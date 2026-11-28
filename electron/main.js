@@ -6,6 +6,7 @@ const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require("electr
 const {
   SpendTraceDb,
   APP_DISPLAY_VERSION,
+  DEFAULT_UPDATE_REPO,
   DEFAULT_GEMINI_KEY,
   defaultDbPath,
   defaultBackupDir,
@@ -21,6 +22,7 @@ const {
   aiInsights,
   aiMagicParse,
   aiGenerateCollectionStatuses,
+  aiAnalyticsConclusion,
 } = require("./ai");
 const { exportExpensesCsv, importExpensesCsv } = require("./csv");
 const {
@@ -246,6 +248,52 @@ function registerIpc() {
     return db.buildStatePayload();
   });
 
+  ipcMain.handle("pay_subscription_month", (_e, { id, year, month }) => {
+    db.paySubscriptionForMonth(id, year, month);
+    return db.buildStatePayload();
+  });
+
+  ipcMain.handle("transfer_between_accounts", (_e, { fromId, toId, amount, note }) => {
+    if (!fromId || !toId || fromId === toId) throw new Error("Choose two different wallets.");
+    const amt = Math.abs(Math.trunc(Number(amount || 0)));
+    if (amt <= 0) throw new Error("Enter a positive transfer amount.");
+    const accs = db.getAccounts();
+    const fromAcc = accs.find((a) => a.id === fromId);
+    const toAcc = accs.find((a) => a.id === toId);
+    if (!fromAcc || !toAcc) throw new Error("Wallet not found.");
+    const cats = db.getCategories();
+    const generalCat =
+      cats.find((c) => c.name.toLowerCase() !== "income")?.id || cats[0]?.id || "cat_general";
+    const date = todayIntDate();
+    db.upsertExpense({
+      id: crypto.randomUUID(),
+      title: `Transfer to ${toAcc.name}`,
+      category_id: generalCat,
+      amount: -amt,
+      date,
+      notes: note ? `Wallet transfer • ${note}` : `Wallet transfer to ${toAcc.name}`,
+      linked_item_id: null,
+      tax_deductible: false,
+      account_id: fromId,
+      project: "Internal Transfer",
+      reimbursable: false,
+    });
+    db.upsertExpense({
+      id: crypto.randomUUID(),
+      title: `Transfer from ${fromAcc.name}`,
+      category_id: generalCat,
+      amount: amt,
+      date,
+      notes: note ? `Wallet transfer • ${note}` : `Wallet transfer from ${fromAcc.name}`,
+      linked_item_id: null,
+      tax_deductible: false,
+      account_id: toId,
+      project: "Internal Transfer",
+      reimbursable: false,
+    });
+    return db.buildStatePayload();
+  });
+
   ipcMain.handle("upsert_account", (_e, { account }) => {
     db.upsertAccount(account);
     return db.buildStatePayload();
@@ -280,44 +328,135 @@ function registerIpc() {
     const inv = db.getInvoices().find((i) => i.id === invoiceId);
     if (!inv) throw new Error("Invoice not found");
     const currency = db.getPref("currency") || "$";
+    const locale = currency === "₹" ? "en-IN" : "en-US";
+    const fmt = (cents) =>
+      `${currency}${(Math.abs(cents) / 100).toLocaleString(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
+    const esc = (s) =>
+      String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+
     const res = await dialog.showSaveDialog(mainWindow, {
       defaultPath: `Invoice-${inv.invoice_number}.html`,
-      filters: [{ name: "Printable Invoice (HTML)", extensions: ["html"] }],
+      filters: [{ name: "Printable Invoice (HTML / Print to PDF)", extensions: ["html"] }],
     });
     if (res.canceled || !res.filePath) return false;
-    const amt = `${currency}${(Math.abs(inv.amount) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+
+    const bizName = db.getPref("business_name") || "SpendTrace";
+    const bizEmail = db.getPref("business_email") || "";
+    const bizTax = db.getPref("business_tax_id") || "";
+    const bizAddr = db.getPref("business_address") || "";
+
+    const lineItems =
+      Array.isArray(inv.items) && inv.items.length > 0
+        ? inv.items
+        : [
+            {
+              description: inv.project || "Professional Services",
+              qty: 1,
+              unit_price: inv.amount,
+            },
+          ];
+    const subtotal = lineItems.reduce(
+      (acc, it) => acc + Math.round(Number(it.qty || 1) * Number(it.unit_price || 0)),
+      0
+    );
+    const discountCents = Math.round(subtotal * (Number(inv.discount_pct || 0) / 100));
+    const afterDisc = Math.max(0, subtotal - discountCents);
+    const taxCents = Math.round(afterDisc * (Number(inv.tax_pct || 0) / 100));
+    const grandTotal = inv.amount || afterDisc + taxCents;
+
+    const rowsHtml = lineItems
+      .map((it) => {
+        const qty = Number(it.qty || 1);
+        const unit = Number(it.unit_price || 0);
+        const total = Math.round(qty * unit);
+        return `<tr>
+          <td><strong>${esc(it.description)}</strong></td>
+          <td style="text-align:center">${qty}</td>
+          <td style="text-align:right">${fmt(unit)}</td>
+          <td style="text-align:right;font-weight:700">${fmt(total)}</td>
+        </tr>`;
+      })
+      .join("");
+
     const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Invoice ${inv.invoice_number}</title>
+<html lang="en"><head><meta charset="utf-8"><title>Invoice ${esc(inv.invoice_number)}</title>
 <style>
-  body{font-family:-apple-system,Segoe UI,Inter,sans-serif;max-width:740px;margin:48px auto;padding:40px;color:#0f172a;background:#fff;border:1px solid #e2e8f0;border-radius:14px}
-  .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:24px}
-  .brand{font-size:24px;font-weight:800;letter-spacing:-0.03em}
-  .badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1}
-  .grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:28px 0}
-  .label{font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#64748b;margin-bottom:4px}
-  .val{font-size:15px;font-weight:600}
-  table{width:100%;border-collapse:collapse;margin-top:24px}
-  th,td{padding:14px 12px;text-align:left;border-bottom:1px solid #e2e8f0}
-  th{font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#64748b;background:#f8fafc}
-  .total{text-align:right;margin-top:24px;font-size:24px;font-weight:800}
-  .foot{margin-top:40px;font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:16px}
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,Segoe UI,Inter,sans-serif;max-width:820px;margin:36px auto;padding:44px;color:#0f172a;background:#fff;border:1px solid #e2e8f0;border-radius:16px}
+  .print-bar{display:flex;justify-content:flex-end;margin-bottom:20px}
+  .print-btn{background:#0f172a;color:#fff;border:none;padding:9px 16px;border-radius:9px;font-weight:600;font-size:13px;cursor:pointer}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:22px;gap:20px}
+  .brand{font-size:26px;font-weight:800;letter-spacing:-0.03em}
+  .muted{color:#64748b;font-size:12.5px;line-height:1.5;margin-top:4px}
+  .badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:11.5px;font-weight:700;background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1;text-transform:uppercase;letter-spacing:0.05em}
+  .grid{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:26px 0}
+  .label{font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:#64748b;font-weight:700;margin-bottom:5px}
+  .val{font-size:15px;font-weight:700}
+  table{width:100%;border-collapse:collapse;margin-top:20px}
+  th,td{padding:13px 12px;text-align:left;border-bottom:1px solid #e2e8f0;font-size:13.5px}
+  th{font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:#64748b;background:#f8fafc}
+  .summary{margin-top:24px;margin-left:auto;max-width:300px;font-size:13.5px}
+  .srow{display:flex;justify-content:space-between;padding:6px 0;color:#475569}
+  .stotal{display:flex;justify-content:space-between;padding:12px 0 0;margin-top:8px;border-top:2px solid #0f172a;font-size:20px;font-weight:800;color:#0f172a}
+  .notes{margin-top:30px;padding:16px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;color:#334155;line-height:1.6}
+  .foot{margin-top:34px;font-size:11.5px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:14px;display:flex;justify-content:space-between}
+  @media print{.print-bar{display:none}body{border:none;margin:0;padding:24px}}
 </style></head><body>
+  <div class="print-bar"><button class="print-btn" onclick="window.print()">Print / Save as PDF</button></div>
   <div class="top">
-    <div><div class="brand">SpendTrace</div><div style="color:#64748b;font-size:13px;margin-top:4px">Official Statement / Invoice</div></div>
-    <div style="text-align:right"><div style="font-size:20px;font-weight:700">${inv.invoice_number}</div><div class="badge" style="margin-top:6px">${inv.status}</div></div>
+    <div>
+      <div class="brand">${esc(bizName)}</div>
+      <div class="muted">
+        ${bizAddr ? `${esc(bizAddr)}<br/>` : ""}
+        ${bizEmail ? `${esc(bizEmail)}` : ""}${bizEmail && bizTax ? " • " : ""}${bizTax ? `Tax/GST ID: ${esc(bizTax)}` : ""}
+      </div>
+    </div>
+    <div style="text-align:right">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.09em;color:#64748b;font-weight:700">Invoice</div>
+      <div style="font-size:22px;font-weight:800;margin-top:2px">${esc(inv.invoice_number)}</div>
+      <div class="badge" style="margin-top:8px">${esc(inv.status)}</div>
+    </div>
   </div>
   <div class="grid">
-    <div><div class="label">Billed To</div><div class="val">${inv.client_name}</div></div>
-    <div style="text-align:right"><div class="label">Due Date</div><div class="val">${fmtIso(inv.due_date)}</div></div>
+    <div>
+      <div class="label">Billed To</div>
+      <div class="val">${esc(inv.client_name)}</div>
+      <div class="muted">
+        ${inv.client_email ? `${esc(inv.client_email)}<br/>` : ""}
+        ${inv.client_address ? `${esc(inv.client_address)}` : ""}
+      </div>
+    </div>
+    <div style="text-align:right">
+      <div class="label">Dates &amp; Reference</div>
+      <div class="muted" style="color:#0f172a;font-size:13px">
+        <strong>Issued:</strong> ${fmtIso(inv.issue_date || inv.due_date)}<br/>
+        <strong>Due:</strong> ${fmtIso(inv.due_date)}<br/>
+        ${inv.project ? `<strong>Project:</strong> ${esc(inv.project)}` : ""}
+      </div>
+    </div>
   </div>
   <table>
-    <thead><tr><th>Description / Project</th><th style="text-align:right">Amount</th></tr></thead>
-    <tbody><tr><td><strong>${inv.project || "Professional Services"}</strong><div style="color:#64748b;font-size:13px;margin-top:4px">${inv.notes || ""}</div></td><td style="text-align:right;font-weight:700">${amt}</td></tr></tbody>
+    <thead><tr><th>Item / Description</th><th style="text-align:center;width:72px">Qty</th><th style="text-align:right;width:130px">Rate</th><th style="text-align:right;width:140px">Amount</th></tr></thead>
+    <tbody>${rowsHtml}</tbody>
   </table>
-  <div class="total">Total Due: ${amt}</div>
-  <div class="foot">Generated by SpendTrace v${APP_DISPLAY_VERSION} • Open in any browser and press Ctrl+P to save as PDF.</div>
+  <div class="summary">
+    <div class="srow"><span>Subtotal</span><span>${fmt(subtotal)}</span></div>
+    ${discountCents > 0 ? `<div class="srow"><span>Discount (${inv.discount_pct}%)</span><span>-${fmt(discountCents)}</span></div>` : ""}
+    ${taxCents > 0 ? `<div class="srow"><span>Tax / GST (${inv.tax_pct}%)</span><span>+${fmt(taxCents)}</span></div>` : ""}
+    <div class="stotal"><span>Total Due</span><span>${fmt(grandTotal)}</span></div>
+  </div>
+  ${(inv.payment_terms || inv.notes) ? `<div class="notes">${inv.payment_terms ? `<strong>Payment Details / Terms:</strong> ${esc(inv.payment_terms)}<br/>` : ""}${inv.notes ? `<strong>Notes:</strong> ${esc(inv.notes)}` : ""}</div>` : ""}
+  <div class="foot"><span>Generated by SpendTrace v${APP_DISPLAY_VERSION}</span><span>Thank you for your business</span></div>
 </body></html>`;
     fs.writeFileSync(res.filePath, html, "utf8");
+    await shell.openPath(res.filePath);
     return true;
   });
 
@@ -476,9 +615,33 @@ function registerIpc() {
     }
   });
 
-  // In-App GitHub Release Updater (v0.00.1 -> latest)
-  ipcMain.handle("check_for_updates", async (_e, { repo }) => {
-    const targetRepo = (repo || db.getPref("update_repo") || "").trim();
+  ipcMain.handle("open_backup_folder", async () => {
+    const dir =
+      db.getPref("auto_backup_dir") ||
+      detectCloudDrives()[0]?.backup_path ||
+      defaultBackupDir();
+    fs.mkdirSync(dir, { recursive: true });
+    await shell.openPath(dir);
+  });
+
+  ipcMain.handle("launch_onedrive", async () => {
+    const candidates = [
+      path.join(process.env.LOCALAPPDATA || "", "Microsoft", "OneDrive", "OneDrive.exe"),
+      "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe",
+      "C:\\Program Files (x86)\\Microsoft OneDrive\\OneDrive.exe",
+    ];
+    for (const exe of candidates) {
+      if (exe && fs.existsSync(exe)) {
+        await shell.openPath(exe);
+        return true;
+      }
+    }
+    throw new Error("Microsoft OneDrive desktop app was not found on this PC.");
+  });
+
+  // In-App GitHub Release Updater (strictly manual, always checks official SpendTrace releases)
+  ipcMain.handle("check_for_updates", async () => {
+    const targetRepo = DEFAULT_UPDATE_REPO;
     if (!targetRepo || !targetRepo.includes("/")) {
       return {
         currentVersion: APP_DISPLAY_VERSION,
@@ -604,6 +767,11 @@ function registerIpc() {
     const key = db.getPref("gemini_api_key") || DEFAULT_GEMINI_KEY;
     return aiGenerateCollectionStatuses(key, name, sector, description);
   });
+
+  ipcMain.handle("ai_analytics_conclusion", async (_e, { year, month }) => {
+    const payload = db.buildStatePayload();
+    return aiAnalyticsConclusion(payload, year, month);
+  });
 }
 
 function createWindow() {
@@ -639,6 +807,7 @@ app.whenReady().then(() => {
     db.seedCleanDefaults();
   }
   db.syncAllPurchasedCollectionItems();
+  db.processAutoPaySubscriptions();
   if (!db.getPref("gemini_api_key")) {
     db.setPref("gemini_api_key", DEFAULT_GEMINI_KEY);
   }

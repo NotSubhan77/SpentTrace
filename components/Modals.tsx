@@ -919,6 +919,7 @@ export function SubModal({
   const [amount, setAmount] = useState("19.99");
   const [day, setDay] = useState("1");
   const [catId, setCatId] = useState("");
+  const [autoPay, setAutoPay] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -927,11 +928,13 @@ export function SubModal({
       setAmount((editing.amount / 100).toFixed(2));
       setDay(String(editing.billing_day));
       setCatId(editing.category_id || categories[0]?.id || "");
+      setAutoPay(Boolean(editing.auto_pay));
     } else {
       setName("");
       setAmount("19.99");
       setDay("1");
       setCatId(categories[0]?.id ?? "");
+      setAutoPay(false);
     }
   }, [open, editing, categories]);
 
@@ -954,6 +957,8 @@ export function SubModal({
             category_id: catId,
             billing_day: d,
             active: editing?.active ?? true,
+            auto_pay: autoPay,
+            paid_months: editing?.paid_months ?? [],
           });
           onClose();
         }}
@@ -1009,6 +1014,15 @@ export function SubModal({
             ))}
           </select>
         </div>
+        <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none pt-1">
+          <input
+            type="checkbox"
+            checked={autoPay}
+            onChange={(e) => setAutoPay(e.target.checked)}
+            className="w-4 h-4 accent-[var(--accent)]"
+          />
+          <span>Auto-Pay automatically on billing day every month</span>
+        </label>
         <div className="flex items-center justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="m-btn-secondary">
             Cancel

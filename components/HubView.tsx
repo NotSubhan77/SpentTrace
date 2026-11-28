@@ -13,6 +13,10 @@ import {
   Scale,
   Undo2,
   Pencil,
+  Building2,
+  ArrowLeftRight,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import {
   Account,
@@ -20,6 +24,7 @@ import {
   AppStatePayload,
   Expense,
   Invoice,
+  InvoiceLineItem,
   InvoiceStatus,
   MonthKey,
   MONTHS_SHORT,
@@ -43,15 +48,33 @@ interface HubViewProps {
   onMarkInvoicePaid: (id: string) => Promise<void>;
   onUnmarkInvoicePaid: (id: string) => Promise<void>;
   onExportInvoiceHtml: (id: string) => Promise<void>;
+  onSetPref: (key: string, value: string) => Promise<void>;
   onSetTaxRate: (pct: number) => Promise<void>;
   onExportTaxCsv: (year: number) => Promise<void>;
   onUpsertAccount: (acc: Account) => Promise<void>;
   onDeleteAccount: (id: string) => Promise<void>;
+  onTransferAccounts: (
+    fromId: string,
+    toId: string,
+    amount: number,
+    note: string
+  ) => Promise<void>;
   onLogQuickExpense: (exp: Expense) => Promise<void>;
   onError: (msg: string) => void;
 }
 
-export function HubView({
+interface DraftLine {
+  id: string;
+  description: string;
+  qty: string;
+  unitPrice: string;
+}
+
+function emptyLine(): DraftLine {
+  return { id: crypto.randomUUID(), description: "", qty: "1", unitPrice: "" };
+}
+
+export const HubView = React.memo(function HubView({
   state,
   activeMonth,
   onUpsertInvoice,
@@ -59,54 +82,132 @@ export function HubView({
   onMarkInvoicePaid,
   onUnmarkInvoicePaid,
   onExportInvoiceHtml,
+  onSetPref,
   onSetTaxRate,
   onExportTaxCsv,
   onUpsertAccount,
   onDeleteAccount,
+  onTransferAccounts,
   onLogQuickExpense,
   onError,
 }: HubViewProps) {
   const [subTab, setSubTab] = useState<HubTab>("invoices");
 
-  // Invoice form (create + edit)
+  // Business / Sender profile for Pro Invoices (saved to DB preferences)
+  const [showBizProfile, setShowBizProfile] = useState(false);
+  const [bizName, setBizName] = useState(state.business_profile?.name || "");
+  const [bizEmail, setBizEmail] = useState(state.business_profile?.email || "");
+  const [bizTaxId, setBizTaxId] = useState(state.business_profile?.tax_id || "");
+  const [bizAddr, setBizAddr] = useState(state.business_profile?.address || "");
+  const [bizSaved, setBizSaved] = useState(false);
+
+  useEffect(() => {
+    setBizName(state.business_profile?.name || "");
+    setBizEmail(state.business_profile?.email || "");
+    setBizTaxId(state.business_profile?.tax_id || "");
+    setBizAddr(state.business_profile?.address || "");
+  }, [state.business_profile]);
+
+  // Pro Multi-Line Invoice Builder state
   const [editingInvId, setEditingInvId] = useState<string | null>(null);
+  const [invNumInput, setInvNumInput] = useState("");
   const [invClient, setInvClient] = useState("");
+  const [invClientEmail, setInvClientEmail] = useState("");
+  const [invClientAddr, setInvClientAddr] = useState("");
   const [invProject, setInvProject] = useState("");
-  const [invAmt, setInvAmt] = useState("");
+  const [invIssue, setInvIssue] = useState(() => formatIntDateIso(todayIntDate()));
   const [invDue, setInvDue] = useState(() => formatIntDateIso(todayIntDate()));
   const [invStatus, setInvStatus] = useState<InvoiceStatus>("Sent");
+  const [invLines, setInvLines] = useState<DraftLine[]>([emptyLine()]);
+  const [invTaxPct, setInvTaxPct] = useState("18");
+  const [invDiscPct, setInvDiscPct] = useState("0");
+  const [invTerms, setInvTerms] = useState("Payment due within 14 days via Bank Transfer / UPI.");
+  const [invNotes, setInvNotes] = useState("");
+  const [invFilter, setInvFilter] = useState<"All" | InvoiceStatus>("All");
 
-  // P&L period toggle + smooth local tax rate slider (zero lag while dragging!)
-  const [pnlScope, setPnlScope] = useState<"year" | "month">("year");
+  // P&L period toggle (Month | Quarter | Year) + smooth local tax slider
+  const [pnlScope, setPnlScope] = useState<"year" | "quarter" | "month">("year");
   const [localTaxRate, setLocalTaxRate] = useState<number>(state.tax_rate_pct);
   useEffect(() => {
     setLocalTaxRate(state.tax_rate_pct);
   }, [state.tax_rate_pct]);
 
-  // Account form (create + edit)
+  // Accounts & Wallet Transfer state
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
   const [accName, setAccName] = useState("");
   const [accType, setAccType] = useState<AccountType>("Bank");
   const [accBal, setAccBal] = useState("0.00");
 
-  // Universal Calculators (safe numeric parsing)
+  const [txFrom, setTxFrom] = useState(state.accounts[0]?.id || "acc_main");
+  const [txTo, setTxTo] = useState(state.accounts[1]?.id || state.accounts[0]?.id || "acc_main");
+  const [txAmt, setTxAmt] = useState("");
+  const [txNote, setTxNote] = useState("");
+
+  // 4 Pro Cross-Industry Calculators
   const [splitDesc, setSplitDesc] = useState("Team Lunch");
-  const [splitTotal, setSplitTotal] = useState("120.00");
+  const [splitTotal, setSplitTotal] = useState("1200.00");
   const [splitPeople, setSplitPeople] = useState("3");
   const [splitTip, setSplitTip] = useState("10");
   const [splitLogged, setSplitLogged] = useState(false);
 
-  const [marginCost, setMarginCost] = useState("45.00");
-  const [marginPrice, setMarginPrice] = useState("89.00");
+  const [marginCost, setMarginCost] = useState("450.00");
+  const [marginPrice, setMarginPrice] = useState("890.00");
 
-  const [runwayCash, setRunwayCash] = useState("25000");
-  const [runwayBurn, setRunwayBurn] = useState("3200");
+  const [runwayCash, setRunwayCash] = useState("250000");
+  const [runwayBurn, setRunwayBurn] = useState("32000");
+
+  const [loanPrincipal, setLoanPrincipal] = useState("500000");
+  const [loanRate, setLoanRate] = useState("9.5");
+  const [loanMonths, setLoanMonths] = useState("36");
 
   const year = activeMonth.year;
-  const pStart = pnlScope === "year" ? year * 10000 + 101 : monthStartDate(activeMonth);
-  const pEnd = pnlScope === "year" ? year * 10000 + 1231 : monthEndDate(activeMonth);
+  const quarterIdx = Math.floor((activeMonth.month - 1) / 3);
+  const qStartMonth = quarterIdx * 3 + 1;
+  const qEndMonth = qStartMonth + 2;
+
+  const pStart =
+    pnlScope === "year"
+      ? year * 10000 + 101
+      : pnlScope === "quarter"
+      ? year * 10000 + qStartMonth * 100 + 1
+      : monthStartDate(activeMonth);
+  const pEnd =
+    pnlScope === "year"
+      ? year * 10000 + 1231
+      : pnlScope === "quarter"
+      ? monthEndDate({ year, month: qEndMonth })
+      : monthEndDate(activeMonth);
   const scopeLabel =
-    pnlScope === "year" ? `${year}` : `${MONTHS_SHORT[activeMonth.month - 1]} ${year}`;
+    pnlScope === "year"
+      ? `${year}`
+      : pnlScope === "quarter"
+      ? `Q${quarterIdx + 1} ${year}`
+      : `${MONTHS_SHORT[activeMonth.month - 1]} ${year}`;
+
+  // Live invoice builder totals
+  const draftTotals = useMemo(() => {
+    const parsedItems: InvoiceLineItem[] = [];
+    let subtotal = 0;
+    for (const line of invLines) {
+      const qty = Math.max(0, Number(line.qty) || 0);
+      const unit = Math.max(0, parseMoneyInput(line.unitPrice) ?? 0);
+      if (line.description.trim() || unit > 0) {
+        parsedItems.push({
+          description: line.description.trim() || "Line Item",
+          qty: qty || 1,
+          unit_price: unit,
+        });
+        subtotal += Math.round((qty || 1) * unit);
+      }
+    }
+    const discPct = Math.max(0, Math.min(100, Number(invDiscPct) || 0));
+    const taxPct = Math.max(0, Math.min(100, Number(invTaxPct) || 0));
+    const discCents = Math.round(subtotal * (discPct / 100));
+    const afterDisc = Math.max(0, subtotal - discCents);
+    const taxCents = Math.round(afterDisc * (taxPct / 100));
+    const grandTotal = afterDisc + taxCents;
+    return { parsedItems, subtotal, discPct, discCents, taxPct, taxCents, grandTotal };
+  }, [invLines, invDiscPct, invTaxPct]);
 
   // P&L & Tax Calculations
   const pnl = useMemo(() => {
@@ -150,14 +251,11 @@ export function HubView({
     };
   }, [state.expenses, pStart, pEnd, localTaxRate]);
 
-  // Live Account Balances — fixes blank account_id attribution to acc_main!
+  // Live Account Balances
   const accountBalances = useMemo(() => {
     return state.accounts.map((acc) => {
       const delta = state.expenses
-        .filter((e) => {
-          const aid = e.account_id || "acc_main";
-          return aid === acc.id;
-        })
+        .filter((e) => (e.account_id || "acc_main") === acc.id)
         .reduce((a, e) => a + e.amount, 0);
       return { ...acc, liveBalance: acc.opening_balance + delta };
     });
@@ -167,28 +265,71 @@ export function HubView({
 
   const resetInvoiceForm = () => {
     setEditingInvId(null);
+    setInvNumInput("");
     setInvClient("");
+    setInvClientEmail("");
+    setInvClientAddr("");
     setInvProject("");
-    setInvAmt("");
+    setInvIssue(formatIntDateIso(todayIntDate()));
     setInvDue(formatIntDateIso(todayIntDate()));
     setInvStatus("Sent");
+    setInvLines([emptyLine()]);
+    setInvTaxPct("18");
+    setInvDiscPct("0");
+    setInvTerms("Payment due within 14 days via Bank Transfer / UPI.");
+    setInvNotes("");
+  };
+
+  const loadInvoiceForEdit = (inv: Invoice) => {
+    setEditingInvId(inv.id);
+    setInvNumInput(inv.invoice_number);
+    setInvClient(inv.client_name);
+    setInvClientEmail(inv.client_email || "");
+    setInvClientAddr(inv.client_address || "");
+    setInvProject(inv.project || "");
+    setInvIssue(formatIntDateIso(inv.issue_date || inv.due_date));
+    setInvDue(formatIntDateIso(inv.due_date));
+    setInvStatus(inv.status);
+    setInvTaxPct(String(inv.tax_pct ?? 0));
+    setInvDiscPct(String(inv.discount_pct ?? 0));
+    setInvTerms(inv.payment_terms || "");
+    setInvNotes(inv.notes || "");
+    if (inv.items && inv.items.length > 0) {
+      setInvLines(
+        inv.items.map((it) => ({
+          id: crypto.randomUUID(),
+          description: it.description,
+          qty: String(it.qty),
+          unitPrice: (it.unit_price / 100).toFixed(2),
+        }))
+      );
+    } else {
+      setInvLines([
+        {
+          id: crypto.randomUUID(),
+          description: inv.project || "Professional Services",
+          qty: "1",
+          unitPrice: (inv.amount / 100).toFixed(2),
+        },
+      ]);
+    }
   };
 
   const handleSaveInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     const client = invClient.trim();
-    const amt = parseMoneyInput(invAmt);
+    const issue = parseIsoDate(invIssue);
     const due = parseIsoDate(invDue);
     if (!client) {
-      onError("Enter a client or customer name for the invoice.");
+      onError("Enter a client, customer, or patient name for the invoice.");
       return;
     }
-    if (amt === null || amt <= 0) {
-      onError("Enter a valid positive invoice amount (e.g. 1500.00).");
+    if (draftTotals.grandTotal <= 0) {
+      onError("Add at least one line item with a positive unit rate.");
       return;
     }
-    if (!due) {
-      onError("Use YYYY-MM-DD format for the due date.");
+    if (!issue || !due) {
+      onError("Use YYYY-MM-DD format for Issue and Due dates.");
       return;
     }
 
@@ -196,21 +337,39 @@ export function HubView({
       ? state.invoices.find((i) => i.id === editingInvId)
       : null;
     const invNum =
-      existing?.invoice_number ??
+      invNumInput.trim() ||
+      existing?.invoice_number ||
       `INV-${year}-${String(state.invoices.length + 1).padStart(3, "0")}`;
 
     await onUpsertInvoice({
       id: existing?.id ?? crypto.randomUUID(),
       invoice_number: invNum,
       client_name: client,
+      client_email: invClientEmail.trim(),
+      client_address: invClientAddr.trim(),
       project: invProject.trim(),
-      amount: amt,
+      amount: draftTotals.grandTotal,
+      issue_date: issue,
       due_date: due,
       status: existing?.status === "Paid" ? "Paid" : invStatus,
-      notes: existing?.notes ?? "",
+      notes: invNotes.trim(),
       linked_expense_id: existing?.linked_expense_id ?? null,
+      items: draftTotals.parsedItems,
+      tax_pct: draftTotals.taxPct,
+      discount_pct: draftTotals.discPct,
+      payment_terms: invTerms.trim(),
     });
     resetInvoiceForm();
+  };
+
+  const handleSaveBizProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onSetPref("business_name", bizName.trim());
+    await onSetPref("business_email", bizEmail.trim());
+    await onSetPref("business_tax_id", bizTaxId.trim());
+    await onSetPref("business_address", bizAddr.trim());
+    setBizSaved(true);
+    setTimeout(() => setBizSaved(false), 1800);
   };
 
   const resetAccForm = () => {
@@ -242,7 +401,7 @@ export function HubView({
     resetAccForm();
   };
 
-  // Safe calculator math (zero NaN / Infinity)
+  // Safe calculator math
   const splitNum = Math.max(1, Math.floor(Number(splitPeople) || 1));
   const splitBaseCents = Math.max(0, parseMoneyInput(splitTotal) ?? 0);
   const splitTipPct = Math.max(0, Number(splitTip) || 0);
@@ -259,21 +418,38 @@ export function HubView({
   const burnCents = Math.max(0, parseMoneyInput(runwayBurn) ?? 0);
   const runwayMonths = burnCents > 0 ? cashCents / burnCents : 0;
 
+  const loanP = Math.max(0, (parseMoneyInput(loanPrincipal) ?? 0) / 100);
+  const loanN = Math.max(1, Math.floor(Number(loanMonths) || 1));
+  const loanR = Math.max(0, Number(loanRate) || 0) / 12 / 100;
+  const emiVal =
+    loanP > 0
+      ? loanR === 0
+        ? loanP / loanN
+        : (loanP * loanR * Math.pow(1 + loanR, loanN)) / (Math.pow(1 + loanR, loanN) - 1)
+      : 0;
+  const totalPayableVal = emiVal * loanN;
+  const totalInterestVal = Math.max(0, totalPayableVal - loanP);
+
   const totalInvoiced = state.invoices.reduce((a, i) => a + i.amount, 0);
   const totalCollected = state.invoices
     .filter((i) => i.status === "Paid")
     .reduce((a, i) => a + i.amount, 0);
   const totalOutstanding = totalInvoiced - totalCollected;
 
+  const filteredInvoices =
+    invFilter === "All"
+      ? state.invoices
+      : state.invoices.filter((i) => i.status === invFilter);
+
   return (
-    <div className="space-y-4 pb-24">
+    <div className="space-y-4 pb-16">
       {/* Sub-tab Segmented Bar */}
-      <div className="h-[42px] p-1 rounded-[12px] bg-[var(--bg-card)] border border-[var(--border-subtle)] inline-flex items-center gap-1">
+      <div className="h-[42px] p-1 rounded-[14px] glass-pill inline-flex items-center gap-1">
         {(
           [
-            ["invoices", "Invoices & Receivables", FileText],
+            ["invoices", "Pro Invoice Generator", FileText],
             ["tax_pnl", "P&L & Tax Report", Scale],
-            ["accounts_calc", "Accounts & Calculators", Calculator],
+            ["accounts_calc", "Wallets & Calculators", Calculator],
           ] as [HubTab, string, React.ComponentType<{ size?: number }>][]
         ).map(([id, label, Icon]) => {
           const active = subTab === id;
@@ -282,7 +458,7 @@ export function HubView({
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
-              className={`h-full px-4 rounded-[9px] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+              className={`h-full px-4 rounded-[10px] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
                 active
                   ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -295,12 +471,15 @@ export function HubView({
         })}
       </div>
 
-      {/* TAB 1: INVOICES & RECEIVABLES */}
+      {/* TAB 1: PRO MULTI-SECTOR INVOICE GENERATOR */}
       {subTab === "invoices" && (
         <div className="space-y-3.5">
+          {/* KPI Summary */}
           <div className="grid grid-cols-3 gap-3.5 items-stretch">
-            <div className="m-card p-5 min-h-[110px] flex flex-col justify-between">
-              <span className="text-xs text-[var(--text-secondary)]">Total Invoiced</span>
+            <div className="m-card p-5 h-[112px] flex flex-col justify-between">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Total Invoiced
+              </span>
               <span className="text-2xl font-bold">
                 {formatMoney(totalInvoiced, state.currency, state.privacy_mode)}
               </span>
@@ -308,15 +487,21 @@ export function HubView({
                 {state.invoices.length} invoice(s)
               </span>
             </div>
-            <div className="m-card p-5 min-h-[110px] flex flex-col justify-between">
-              <span className="text-xs text-[var(--text-secondary)]">Collected (Paid)</span>
+            <div className="m-card p-5 h-[112px] flex flex-col justify-between">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Collected (Paid)
+              </span>
               <span className="text-2xl font-bold">
                 {formatMoney(totalCollected, state.currency, state.privacy_mode)}
               </span>
-              <span className="text-[11px] text-[var(--text-muted)]">Synced to Credits</span>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Auto-synced to Credits
+              </span>
             </div>
-            <div className="m-card p-5 min-h-[110px] flex flex-col justify-between">
-              <span className="text-xs text-[var(--text-secondary)]">Outstanding Receivables</span>
+            <div className="m-card p-5 h-[112px] flex flex-col justify-between">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Outstanding Receivables
+              </span>
               <span className="text-2xl font-bold">
                 {formatMoney(totalOutstanding, state.currency, state.privacy_mode)}
               </span>
@@ -324,205 +509,513 @@ export function HubView({
             </div>
           </div>
 
-          <form onSubmit={handleSaveInvoice} className="m-card px-4 py-3">
-            <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Collapsible Business / Sender Profile */}
+          <div className="m-card p-4">
+            <button
+              type="button"
+              onClick={() => setShowBizProfile((v) => !v)}
+              className="w-full flex items-center justify-between text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <Building2 size={16} className="text-[var(--text-primary)]" />
+                <div>
+                  <div className="text-[13.5px] font-bold">
+                    Your Business / Sender Profile{" "}
+                    {bizName ? (
+                      <span className="text-xs font-medium text-[var(--text-muted)]">
+                        • {bizName}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-medium text-[var(--text-muted)]">
+                        • Click to configure header for printed PDFs
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <span className="text-[var(--text-muted)]">
+                {showBizProfile ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </span>
+            </button>
+
+            {showBizProfile && (
+              <form
+                onSubmit={handleSaveBizProfile}
+                className="grid grid-cols-4 gap-2.5 pt-3.5 mt-3 border-t border-[var(--border-subtle)]"
+              >
+                <input
+                  type="text"
+                  value={bizName}
+                  onChange={(e) => setBizName(e.target.value)}
+                  placeholder="Company / Your Name..."
+                  className="m-input"
+                />
+                <input
+                  type="text"
+                  value={bizEmail}
+                  onChange={(e) => setBizEmail(e.target.value)}
+                  placeholder="Email or Phone..."
+                  className="m-input"
+                />
+                <input
+                  type="text"
+                  value={bizTaxId}
+                  onChange={(e) => setBizTaxId(e.target.value)}
+                  placeholder="GST / VAT / Tax ID (opt)"
+                  className="m-input"
+                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={bizAddr}
+                    onChange={(e) => setBizAddr(e.target.value)}
+                    placeholder="City / Address..."
+                    className="m-input flex-1 min-w-0"
+                  />
+                  <button type="submit" className="m-btn-primary shrink-0">
+                    <Check size={14} />
+                    <span>{bizSaved ? "Saved" : "Save"}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Full Pro Multi-Line Invoice Builder */}
+          <form onSubmit={handleSaveInvoice} className="m-card p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="text-[15.5px] font-bold">
+                  {editingInvId ? "Edit Invoice" : "Create Professional Invoice"}
+                </h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Itemized multi-line billing with GST/Tax, Discount, Payment Terms &amp; Printable PDF export
+                </p>
+              </div>
+              {editingInvId && (
+                <button type="button" onClick={resetInvoiceForm} className="m-btn-secondary !h-[32px] !text-xs">
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+
+            {/* Client & Meta Grid */}
+            <div className="grid grid-cols-4 gap-2.5">
               <input
                 type="text"
                 value={invClient}
                 onChange={(e) => setInvClient(e.target.value)}
-                placeholder="Client / Customer / Organization..."
-                className="m-input flex-1 min-w-[170px]"
+                placeholder="Client / Customer / Patient *"
+                className="m-input"
+              />
+              <input
+                type="text"
+                value={invClientEmail}
+                onChange={(e) => setInvClientEmail(e.target.value)}
+                placeholder="Client Email / Phone (opt)"
+                className="m-input"
               />
               <input
                 type="text"
                 value={invProject}
                 onChange={(e) => setInvProject(e.target.value)}
-                placeholder="Project / Service"
-                className="m-input w-[160px]"
+                placeholder="Project / Order Ref (opt)"
+                className="m-input"
               />
               <input
                 type="text"
-                value={invAmt}
-                onChange={(e) => setInvAmt(e.target.value)}
-                placeholder="Amount"
-                className="m-input w-[105px]"
+                value={invNumInput}
+                onChange={(e) => setInvNumInput(e.target.value)}
+                placeholder={`Invoice # (auto INV-${year}-...)`}
+                className="m-input"
               />
+            </div>
+
+            <div className="grid grid-cols-4 gap-2.5">
               <input
                 type="text"
-                value={invDue}
-                onChange={(e) => setInvDue(e.target.value)}
-                placeholder="YYYY-MM-DD"
-                className="m-input w-[118px]"
+                value={invClientAddr}
+                onChange={(e) => setInvClientAddr(e.target.value)}
+                placeholder="Billing Address (opt)"
+                className="m-input"
               />
+              <div>
+                <input
+                  type="text"
+                  value={invIssue}
+                  onChange={(e) => setInvIssue(e.target.value)}
+                  placeholder="Issue YYYY-MM-DD"
+                  title="Issue Date (YYYY-MM-DD)"
+                  className="m-input w-full"
+                />
+              </div>
+              <div>
+                <input
+                  type="text"
+                  value={invDue}
+                  onChange={(e) => setInvDue(e.target.value)}
+                  placeholder="Due YYYY-MM-DD"
+                  title="Due Date (YYYY-MM-DD)"
+                  className="m-input w-full"
+                />
+              </div>
               <select
                 value={invStatus}
                 onChange={(e) => setInvStatus(e.target.value as InvoiceStatus)}
-                className="m-input w-[105px] cursor-pointer"
+                className="m-input cursor-pointer"
               >
-                {(["Draft", "Sent", "Overdue"] as InvoiceStatus[]).map((st) => (
-                  <option key={st} value={st} className="bg-[#111216] text-white">
-                    {st}
-                  </option>
-                ))}
+                <option value="Draft" className="bg-[#111216] text-white">
+                  Draft
+                </option>
+                <option value="Sent" className="bg-[#111216] text-white">
+                  Sent
+                </option>
+                <option value="Overdue" className="bg-[#111216] text-white">
+                  Overdue
+                </option>
               </select>
-              {editingInvId && (
-                <button type="button" onClick={resetInvoiceForm} className="m-btn-secondary">
-                  Cancel
+            </div>
+
+            {/* Dynamic Line Items Table */}
+            <div className="m-elevated p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Line Items
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInvLines((prev) => [...prev, emptyLine()])}
+                  className="m-btn-secondary !h-[30px] !px-2.5 !text-xs"
+                >
+                  <Plus size={13} />
+                  <span>Add Item</span>
                 </button>
-              )}
-              <button type="submit" className="m-btn-primary shrink-0">
-                {editingInvId ? <Check size={15} /> : <Plus size={15} />}
-                <span>{editingInvId ? "Update" : "Create Invoice"}</span>
-              </button>
+              </div>
+
+              <div className="space-y-2">
+                {invLines.map((line, idx) => {
+                  const qty = Math.max(0, Number(line.qty) || 0);
+                  const unit = Math.max(0, parseMoneyInput(line.unitPrice) ?? 0);
+                  const rowTotal = Math.round((qty || 1) * unit);
+                  return (
+                    <div
+                      key={line.id}
+                      className="grid grid-cols-[1fr_80px_130px_120px_34px] gap-2 items-center"
+                    >
+                      <input
+                        type="text"
+                        value={line.description}
+                        onChange={(e) =>
+                          setInvLines((prev) =>
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, description: e.target.value } : x
+                            )
+                          )
+                        }
+                        placeholder="Service, product, consultation, hours..."
+                        className="m-input !h-[35px]"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        step="any"
+                        value={line.qty}
+                        onChange={(e) =>
+                          setInvLines((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, qty: e.target.value } : x))
+                          )
+                        }
+                        placeholder="Qty"
+                        className="m-input !h-[35px] text-center"
+                      />
+                      <input
+                        type="text"
+                        value={line.unitPrice}
+                        onChange={(e) =>
+                          setInvLines((prev) =>
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, unitPrice: e.target.value } : x
+                            )
+                          )
+                        }
+                        placeholder="Unit Rate"
+                        className="m-input !h-[35px]"
+                      />
+                      <div className="text-right text-xs font-bold text-[var(--text-primary)] pr-1">
+                        {formatMoney(rowTotal, state.currency, state.privacy_mode)}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={invLines.length === 1}
+                        onClick={() =>
+                          setInvLines((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="m-icon-btn !w-[34px] !h-[34px] hover:!text-[var(--red)] disabled:opacity-30"
+                        title="Remove row"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Bottom Summary: Tax/GST, Discount, Terms, & Live Grand Total */}
+            <div className="grid grid-cols-[1.35fr_1fr] gap-4 items-start">
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                      Tax / GST %
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={invTaxPct}
+                      onChange={(e) => setInvTaxPct(e.target.value)}
+                      className="m-input w-full !h-[35px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                      Discount %
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={invDiscPct}
+                      onChange={(e) => setInvDiscPct(e.target.value)}
+                      className="m-input w-full !h-[35px]"
+                    />
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={invTerms}
+                  onChange={(e) => setInvTerms(e.target.value)}
+                  placeholder="Payment terms, UPI ID, or Bank IBAN/IFSC..."
+                  className="m-input w-full !h-[35px]"
+                />
+                <input
+                  type="text"
+                  value={invNotes}
+                  onChange={(e) => setInvNotes(e.target.value)}
+                  placeholder="Optional invoice notes..."
+                  className="m-input w-full !h-[35px]"
+                />
+              </div>
+
+              <div className="m-elevated p-4 space-y-2 text-xs">
+                <div className="flex justify-between text-[var(--text-secondary)]">
+                  <span>Subtotal</span>
+                  <span>{formatMoney(draftTotals.subtotal, state.currency, state.privacy_mode)}</span>
+                </div>
+                {draftTotals.discCents > 0 && (
+                  <div className="flex justify-between text-[var(--text-secondary)]">
+                    <span>Discount ({draftTotals.discPct}%)</span>
+                    <span>
+                      -{formatMoney(draftTotals.discCents, state.currency, state.privacy_mode)}
+                    </span>
+                  </div>
+                )}
+                {draftTotals.taxCents > 0 && (
+                  <div className="flex justify-between text-[var(--text-secondary)]">
+                    <span>Tax / GST ({draftTotals.taxPct}%)</span>
+                    <span>
+                      +{formatMoney(draftTotals.taxCents, state.currency, state.privacy_mode)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between items-center pt-2 border-t border-[var(--border-subtle)] text-[16px] font-bold text-[var(--text-primary)]">
+                  <span>Grand Total</span>
+                  <span>
+                    {formatMoney(draftTotals.grandTotal, state.currency, state.privacy_mode)}
+                  </span>
+                </div>
+                <button type="submit" className="m-btn-primary w-full mt-2">
+                  {editingInvId ? <Check size={15} /> : <Plus size={15} />}
+                  <span>{editingInvId ? "Update Invoice" : "Save Invoice"}</span>
+                </button>
+              </div>
             </div>
           </form>
 
-          <div className="space-y-2">
-            {state.invoices.length === 0 ? (
-              <div className="m-card p-10 text-center text-sm text-[var(--text-muted)]">
-                No invoices yet. Create client invoices, export printable HTML/PDF statements, and 1-click mark paid to auto-log a Credit transaction.
+          {/* Saved Invoices Filter & List */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(["All", "Draft", "Sent", "Paid", "Overdue"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setInvFilter(st)}
+                  className={`h-[30px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                    invFilter === st
+                      ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
+                      : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            {filteredInvoices.length === 0 ? (
+              <div className="m-card p-8 text-center text-sm text-[var(--text-muted)]">
+                No invoices match this filter. Create one above and export a print-ready PDF invoice in 1 click.
               </div>
             ) : (
-              state.invoices.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="m-card px-4 py-3 flex items-center justify-between gap-4"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${
-                        inv.status === "Paid"
-                          ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
-                          : inv.status === "Overdue"
-                          ? "bg-[var(--red-soft)] text-[var(--red)]"
-                          : "bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                      }`}
-                    >
-                      {inv.status}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-[14px] font-semibold truncate">
-                        {inv.invoice_number} — {inv.client_name}
-                      </div>
-                      <div className="text-[11.5px] text-[var(--text-muted)] truncate">
-                        {inv.project ? `${inv.project}  •  ` : ""}Due{" "}
-                        {formatIntDatePretty(inv.due_date)}
+              filteredInvoices.map((inv) => {
+                const paid = inv.status === "Paid";
+                return (
+                  <div
+                    key={inv.id}
+                    className="m-card px-4 py-3.5 flex items-center justify-between gap-4 hover:border-[var(--border-strong)] transition-colors"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border shrink-0 ${
+                          paid
+                            ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
+                            : inv.status === "Overdue"
+                            ? "bg-[var(--red-soft)] border-[var(--red)]/40 text-[var(--red)]"
+                            : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {inv.status}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-semibold truncate">
+                          {inv.invoice_number} — {inv.client_name}
+                        </div>
+                        <div className="text-[11.5px] text-[var(--text-muted)] truncate">
+                          {[
+                            inv.project,
+                            inv.items && inv.items.length > 0
+                              ? `${inv.items.length} item(s)`
+                              : "",
+                            inv.tax_pct ? `Tax ${inv.tax_pct}%` : "",
+                            `Due ${formatIntDatePretty(inv.due_date)}`,
+                          ]
+                            .filter(Boolean)
+                            .join("  •  ")}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[15px] font-bold mr-2">
-                      {formatMoney(inv.amount, state.currency, state.privacy_mode)}
-                    </span>
-                    {inv.status !== "Paid" ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[15px] font-bold mr-2">
+                        {formatMoney(inv.amount, state.currency, state.privacy_mode)}
+                      </span>
+                      {!paid ? (
+                        <button
+                          type="button"
+                          onClick={() => onMarkInvoicePaid(inv.id)}
+                          className="m-btn-primary !h-[34px] !px-3 !text-xs"
+                          title="Mark paid & auto-log Credit transaction"
+                        >
+                          <Check size={14} />
+                          <span>Mark Paid</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onUnmarkInvoicePaid(inv.id)}
+                          title="Revert to Sent & remove linked Credit"
+                          className="m-icon-btn"
+                        >
+                          <Undo2 size={15} />
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => onMarkInvoicePaid(inv.id)}
-                        className="m-btn-primary !h-[34px] !px-3 !text-xs"
-                        title="Mark Paid & log Credit automatically"
-                      >
-                        <Check size={14} />
-                        <span>Mark Paid</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onUnmarkInvoicePaid(inv.id)}
+                        onClick={() => loadInvoiceForEdit(inv)}
+                        title="Edit invoice"
                         className="m-icon-btn"
-                        title="Undo Paid status & remove linked Credit"
                       >
-                        <Undo2 size={15} />
+                        <Pencil size={15} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingInvId(inv.id);
-                        setInvClient(inv.client_name);
-                        setInvProject(inv.project);
-                        setInvAmt((inv.amount / 100).toFixed(2));
-                        setInvDue(formatIntDateIso(inv.due_date));
-                        setInvStatus(inv.status === "Paid" ? "Sent" : inv.status);
-                      }}
-                      className="m-icon-btn"
-                      title="Edit invoice"
-                    >
-                      <Pencil size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onExportInvoiceHtml(inv.id)}
-                      className="m-icon-btn"
-                      title="Export Printable HTML / PDF Invoice"
-                    >
-                      <Printer size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteInvoice(inv.id)}
-                      className="m-icon-btn hover:!text-[var(--red)]"
-                      title="Delete invoice"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => onExportInvoiceHtml(inv.id)}
+                        title="Export & Open Printable PDF Invoice"
+                        className="m-btn-secondary !h-[34px] !px-3 !text-xs"
+                      >
+                        <Printer size={14} />
+                        <span>PDF / Print</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteInvoice(inv.id)}
+                        title="Delete invoice"
+                        className="m-icon-btn hover:!text-[var(--red)]"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
       )}
 
-      {/* TAB 2: P&L & TAX ESTIMATOR */}
+      {/* TAB 2: ENHANCED P&L & TAX REPORT (Month | Quarter | Year) */}
       {subTab === "tax_pnl" && (
-        <div className="space-y-3.5">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="h-[36px] p-1 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-subtle)] inline-flex items-center">
-              <button
-                type="button"
-                onClick={() => setPnlScope("month")}
-                className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
-                  pnlScope === "month"
-                    ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
-                    : "text-[var(--text-secondary)]"
-                }`}
-              >
-                {MONTHS_SHORT[activeMonth.month - 1]} {year}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPnlScope("year")}
-                className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
-                  pnlScope === "year"
-                    ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
-                    : "text-[var(--text-secondary)]"
-                }`}
-              >
-                Full Year {year}
-              </button>
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="h-[36px] p-1 rounded-[11px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center">
+              {(
+                [
+                  ["month", `${MONTHS_SHORT[activeMonth.month - 1]} ${year}`],
+                  ["quarter", `Q${quarterIdx + 1} ${year}`],
+                  ["year", `Full Year ${year}`],
+                ] as const
+              ).map(([sc, lbl]) => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setPnlScope(sc)}
+                  className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
+                    pnlScope === sc
+                      ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
             </div>
 
             <button
               type="button"
               onClick={() => onExportTaxCsv(year)}
-              className="m-btn-primary !h-[36px] !text-xs"
+              className="m-btn-secondary"
             >
               <Download size={14} />
-              <span>Export {year} Accountant CSV</span>
+              <span>Export {year} Tax CSV</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-4 gap-3.5 items-stretch">
-            <div className="m-card p-4 min-h-[108px] flex flex-col justify-between">
-              <span className="text-xs text-[var(--text-secondary)]">{scopeLabel} Credits</span>
+          <div className="grid grid-cols-4 gap-3 items-stretch">
+            <div className="m-card p-4 h-[112px] flex flex-col justify-between">
+              <span className="text-xs text-[var(--text-secondary)]">
+                Gross Revenue ({scopeLabel})
+              </span>
               <span className="text-xl font-bold">
                 {formatMoney(pnl.revenue, state.currency, state.privacy_mode)}
               </span>
-              <span className="text-[11px] text-[var(--text-muted)]">Gross inflows</span>
+              <span className="text-[11px] text-[var(--text-muted)]">Total Credits</span>
             </div>
-            <div className="m-card p-4 min-h-[108px] flex flex-col justify-between">
-              <span className="text-xs text-[var(--text-secondary)]">{scopeLabel} Debits</span>
+            <div className="m-card p-4 h-[112px] flex flex-col justify-between">
+              <span className="text-xs text-[var(--text-secondary)]">
+                Total Expenses ({scopeLabel})
+              </span>
               <span className="text-xl font-bold">
                 {formatMoney(pnl.expenses, state.currency, state.privacy_mode)}
               </span>
@@ -530,8 +1023,8 @@ export function HubView({
                 Deductible: {formatMoney(pnl.deductible, state.currency, state.privacy_mode)}
               </span>
             </div>
-            <div className="m-card p-4 min-h-[108px] flex flex-col justify-between">
-              <span className="text-xs text-[var(--text-secondary)]">Net Profit &amp; Margin</span>
+            <div className="m-card p-4 h-[112px] flex flex-col justify-between">
+              <span className="text-xs text-[var(--text-secondary)]">Net Profit</span>
               <span
                 className={`text-xl font-bold ${
                   pnl.netProfit < 0 ? "text-[var(--red)]" : "text-[var(--text-primary)]"
@@ -540,10 +1033,10 @@ export function HubView({
                 {formatMoney(pnl.netProfit, state.currency, state.privacy_mode)}
               </span>
               <span className="text-[11px] text-[var(--text-muted)]">
-                {pnl.marginPct.toFixed(1)}% margin
+                Margin: {pnl.marginPct.toFixed(1)}%
               </span>
             </div>
-            <div className="m-card p-4 min-h-[108px] flex flex-col justify-between">
+            <div className="m-card p-4 h-[112px] flex flex-col justify-between">
               <span className="text-xs text-[var(--text-secondary)]">
                 Est. Tax ({localTaxRate}%)
               </span>
@@ -557,17 +1050,23 @@ export function HubView({
           </div>
 
           <div className="grid grid-cols-2 gap-3.5 items-stretch">
-            <div className="m-card p-5 space-y-4 min-h-[240px]">
-              <h3 className="text-[15px] font-bold">Estimated Tax Rate</h3>
+            <div className="m-card p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[15px] font-bold">Tax Reserve Estimator</h3>
+                <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                  {localTaxRate}%
+                </span>
+              </div>
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-[var(--text-secondary)]">Effective Tax Rate</span>
-                  <span className="font-bold text-[var(--text-primary)]">{localTaxRate}%</span>
+                <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                  <span>Effective Tax / GST Rate</span>
+                  <span>0% – 50%</span>
                 </div>
                 <input
                   type="range"
                   min={0}
                   max={50}
+                  step={1}
                   value={localTaxRate}
                   onChange={(e) => setLocalTaxRate(Number(e.target.value))}
                   onMouseUp={() => onSetTaxRate(localTaxRate)}
@@ -576,27 +1075,35 @@ export function HubView({
                   className="w-full accent-[var(--accent)] cursor-pointer"
                 />
               </div>
-              <div className="m-elevated p-3.5 space-y-2 text-xs">
+              <div className="space-y-2 text-xs pt-2 border-t border-[var(--border-subtle)]">
                 <div className="flex justify-between">
-                  <span className="text-[var(--text-secondary)]">
-                    Taxable Base (Credits − Deductibles)
-                  </span>
+                  <span className="text-[var(--text-secondary)]">Taxable Income</span>
                   <span className="font-semibold">
                     {formatMoney(pnl.taxableIncome, state.currency, state.privacy_mode)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[var(--text-secondary)]">
-                    Reimbursable / Client-Billable Spend
+                  <span className="text-[var(--text-secondary)]">Write-Offs (Deductible)</span>
+                  <span className="font-semibold">
+                    {formatMoney(pnl.deductible, state.currency, state.privacy_mode)}
                   </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[var(--text-secondary)]">Reimbursable / Billable</span>
                   <span className="font-semibold">
                     {formatMoney(pnl.reimbursable, state.currency, state.privacy_mode)}
+                  </span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-[var(--border-subtle)] text-[13.5px]">
+                  <span className="font-bold">Recommended Tax Set-Aside</span>
+                  <span className="font-bold">
+                    {formatMoney(pnl.estTax, state.currency, state.privacy_mode)}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="m-card p-5 flex flex-col min-h-[240px] max-h-[280px]">
+            <div className="m-card p-5 flex flex-col max-h-[300px]">
               <h3 className="text-[15px] font-bold mb-3 shrink-0">
                 By Project / Client / Cost Center ({scopeLabel})
               </h3>
@@ -629,7 +1136,7 @@ export function HubView({
         </div>
       )}
 
-      {/* TAB 3: ACCOUNTS & UNIVERSAL CALCULATORS */}
+      {/* TAB 3: ACCOUNTS, WALLET TRANSFERS & 4 PRO CALCULATORS */}
       {subTab === "accounts_calc" && (
         <div className="space-y-4">
           <div className="m-card p-5 space-y-4">
@@ -728,11 +1235,78 @@ export function HubView({
                 <span>{editingAccId ? "Save Wallet" : "Add Wallet"}</span>
               </button>
             </form>
+
+            {/* Wallet-to-Wallet Transfer Bar (when 2+ accounts exist) */}
+            {state.accounts.length >= 2 && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const amt = parseMoneyInput(txAmt);
+                  if (!amt || amt <= 0) {
+                    onError("Enter a positive transfer amount.");
+                    return;
+                  }
+                  if (txFrom === txTo) {
+                    onError("Select two different wallets for transfer.");
+                    return;
+                  }
+                  await onTransferAccounts(txFrom, txTo, amt, txNote.trim());
+                  setTxAmt("");
+                  setTxNote("");
+                }}
+                className="m-elevated p-3 flex items-center gap-2 flex-wrap"
+              >
+                <span className="text-xs font-bold text-[var(--text-secondary)] inline-flex items-center gap-1.5 pr-1">
+                  <ArrowLeftRight size={14} />
+                  <span>Transfer</span>
+                </span>
+                <select
+                  value={txFrom}
+                  onChange={(e) => setTxFrom(e.target.value)}
+                  className="m-input !h-[34px] w-[140px]"
+                >
+                  {state.accounts.map((a) => (
+                    <option key={a.id} value={a.id} className="bg-[#111216] text-white">
+                      From: {a.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={txTo}
+                  onChange={(e) => setTxTo(e.target.value)}
+                  className="m-input !h-[34px] w-[140px]"
+                >
+                  {state.accounts.map((a) => (
+                    <option key={a.id} value={a.id} className="bg-[#111216] text-white">
+                      To: {a.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={txAmt}
+                  onChange={(e) => setTxAmt(e.target.value)}
+                  placeholder="Amount"
+                  className="m-input !h-[34px] w-[110px]"
+                />
+                <input
+                  type="text"
+                  value={txNote}
+                  onChange={(e) => setTxNote(e.target.value)}
+                  placeholder="Note (opt)"
+                  className="m-input !h-[34px] flex-1 min-w-[120px]"
+                />
+                <button type="submit" className="m-btn-secondary !h-[34px] !text-xs">
+                  <Check size={13} />
+                  <span>Transfer</span>
+                </button>
+              </form>
+            )}
           </div>
 
-          {/* 3 Equal-Height Symmetrical Cross-Industry Calculators */}
-          <div className="grid grid-cols-3 gap-3.5 items-stretch">
-            <div className="m-card p-5 flex flex-col justify-between min-h-[290px]">
+          {/* 4 Symmetric Cross-Industry Calculators (2x2 Grid) */}
+          <div className="grid grid-cols-2 gap-3.5 items-stretch">
+            <div className="m-card p-5 flex flex-col justify-between min-h-[268px]">
               <div className="space-y-2.5">
                 <h3 className="text-[14.5px] font-bold">Expense &amp; Bill Splitter</h3>
                 <input
@@ -773,11 +1347,11 @@ export function HubView({
                     />
                   </div>
                 </div>
-                <div className="m-elevated p-3">
-                  <div className="text-[11px] text-[var(--text-muted)]">Each Share</div>
-                  <div className="text-xl font-bold">
+                <div className="m-elevated p-3 flex items-center justify-between">
+                  <span className="text-xs text-[var(--text-muted)]">Each Share</span>
+                  <span className="text-lg font-bold">
                     {formatMoney(perPersonCents, state.currency, state.privacy_mode)}
-                  </div>
+                  </span>
                 </div>
               </div>
               <button
@@ -814,7 +1388,7 @@ export function HubView({
               </button>
             </div>
 
-            <div className="m-card p-5 flex flex-col justify-between min-h-[290px]">
+            <div className="m-card p-5 flex flex-col justify-between min-h-[268px]">
               <div className="space-y-3">
                 <h3 className="text-[14.5px] font-bold">Margin &amp; Markup Calculator</h3>
                 <div className="grid grid-cols-2 gap-2">
@@ -859,11 +1433,11 @@ export function HubView({
                 </div>
               </div>
               <div className="text-[11px] text-[var(--text-muted)] mt-3">
-                Ideal for retail, e-commerce, restaurants &amp; agency pricing.
+                For retail, e-commerce, restaurants &amp; agency pricing.
               </div>
             </div>
 
-            <div className="m-card p-5 flex flex-col justify-between min-h-[290px]">
+            <div className="m-card p-5 flex flex-col justify-between min-h-[250px]">
               <div className="space-y-3">
                 <h3 className="text-[14.5px] font-bold">Cash Runway Estimator</h3>
                 <div className="grid grid-cols-2 gap-2">
@@ -890,15 +1464,80 @@ export function HubView({
                     />
                   </div>
                 </div>
-                <div className="m-elevated p-3">
-                  <div className="text-[11px] text-[var(--text-muted)]">Estimated Runway</div>
-                  <div className="text-xl font-bold">
+                <div className="m-elevated p-3 flex items-center justify-between">
+                  <span className="text-xs text-[var(--text-muted)]">Estimated Runway</span>
+                  <span className="text-lg font-bold">
                     {runwayMonths > 0 ? `${runwayMonths.toFixed(1)} months` : "—"}
+                  </span>
+                </div>
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] mt-3">
+                For startups, freelancers &amp; personal emergency funds.
+              </div>
+            </div>
+
+            <div className="m-card p-5 flex flex-col justify-between min-h-[250px]">
+              <div className="space-y-3">
+                <h3 className="text-[14.5px] font-bold">Loan / EMI Calculator</h3>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                      Principal
+                    </label>
+                    <input
+                      type="text"
+                      value={loanPrincipal}
+                      onChange={(e) => setLoanPrincipal(e.target.value)}
+                      className="m-input w-full !h-[34px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                      Rate % / yr
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.1"
+                      value={loanRate}
+                      onChange={(e) => setLoanRate(e.target.value)}
+                      className="m-input w-full !h-[34px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                      Months
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={loanMonths}
+                      onChange={(e) => setLoanMonths(e.target.value)}
+                      className="m-input w-full !h-[34px]"
+                    />
+                  </div>
+                </div>
+                <div className="m-elevated p-3 space-y-1 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-muted)]">Monthly EMI</span>
+                    <span className="font-bold text-[14px]">
+                      {formatMoney(Math.round(emiVal * 100), state.currency, state.privacy_mode)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-muted)]">Total Interest</span>
+                    <span className="font-semibold">
+                      {formatMoney(
+                        Math.round(totalInterestVal * 100),
+                        state.currency,
+                        state.privacy_mode
+                      )}
+                    </span>
                   </div>
                 </div>
               </div>
               <div className="text-[11px] text-[var(--text-muted)] mt-3">
-                For startups, freelancers, seasonal businesses &amp; emergency funds.
+                Plan equipment financing, business loans &amp; personal EMIs.
               </div>
             </div>
           </div>
@@ -906,4 +1545,4 @@ export function HubView({
       )}
     </div>
   );
-}
+});

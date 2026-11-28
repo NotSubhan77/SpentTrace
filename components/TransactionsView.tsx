@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import {
   Search,
   Briefcase,
@@ -102,39 +103,49 @@ export function TransactionsView({
 
   return (
     <div className="space-y-3.5 pb-24">
-      {/* 1. Prominent Two-Part Switcher: Debits (Default) | Credits */}
+      {/* 1. Liquid Glass Two-Part Switcher: Debits (Default) | Credits */}
       <div className="grid grid-cols-2 gap-3 items-stretch">
         <button
           type="button"
           onClick={() => setLedgerSide("debits")}
-          className={`p-4 rounded-[14px] border text-left flex items-center justify-between cursor-pointer transition-all ${
+          className={`relative overflow-hidden p-4 rounded-[18px] m-card text-left flex items-center justify-between cursor-pointer transition-all duration-200 ${
             ledgerSide === "debits"
-              ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)] shadow-md"
-              : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+              ? "!border-[var(--border-strong)] ring-1 ring-[var(--border-strong)] scale-[1.005]"
+              : "opacity-75 hover:opacity-100 hover:!border-[var(--border-strong)]"
           }`}
         >
-          <div className="flex items-center gap-3">
+          {ledgerSide === "debits" && (
+            <motion.div
+              layoutId="ledgerGlassGlow"
+              transition={{ type: "spring", stiffness: 420, damping: 32 }}
+              className="pointer-events-none absolute inset-0 rounded-[18px] bg-[var(--accent-soft)]"
+            />
+          )}
+          <div className="relative z-10 flex items-center gap-3">
             <div
-              className={`w-9 h-9 rounded-[10px] flex items-center justify-center ${
+              className={`w-10 h-10 rounded-[12px] flex items-center justify-center border transition-colors ${
                 ledgerSide === "debits"
-                  ? "bg-current/15"
-                  : "bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                  ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] border-[var(--border-strong)] shadow-sm"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-outer)]"
               }`}
             >
               <ArrowUpRight size={18} />
             </div>
             <div>
-              <div className="text-[14px] font-bold">Debits</div>
-              <div
-                className={`text-[11.5px] ${
-                  ledgerSide === "debits" ? "opacity-75" : "text-[var(--text-muted)]"
-                }`}
-              >
+              <div className="flex items-center gap-2">
+                <span className="text-[14.5px] font-bold text-[var(--text-primary)]">Debits</span>
+                {ledgerSide === "debits" && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--text-primary)]">
+                    Active
+                  </span>
+                )}
+              </div>
+              <div className="text-[11.5px] text-[var(--text-muted)]">
                 {debitRows.length} outflow{debitRows.length === 1 ? "" : "s"}
               </div>
             </div>
           </div>
-          <div className="text-[19px] font-bold">
+          <div className="relative z-10 text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
             {formatMoney(totalDebits, state.currency, state.privacy_mode)}
           </div>
         </button>
@@ -142,34 +153,44 @@ export function TransactionsView({
         <button
           type="button"
           onClick={() => setLedgerSide("credits")}
-          className={`p-4 rounded-[14px] border text-left flex items-center justify-between cursor-pointer transition-all ${
+          className={`relative overflow-hidden p-4 rounded-[18px] m-card text-left flex items-center justify-between cursor-pointer transition-all duration-200 ${
             ledgerSide === "credits"
-              ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)] shadow-md"
-              : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+              ? "!border-[var(--border-strong)] ring-1 ring-[var(--border-strong)] scale-[1.005]"
+              : "opacity-75 hover:opacity-100 hover:!border-[var(--border-strong)]"
           }`}
         >
-          <div className="flex items-center gap-3">
+          {ledgerSide === "credits" && (
+            <motion.div
+              layoutId="ledgerGlassGlow"
+              transition={{ type: "spring", stiffness: 420, damping: 32 }}
+              className="pointer-events-none absolute inset-0 rounded-[18px] bg-[var(--accent-soft)]"
+            />
+          )}
+          <div className="relative z-10 flex items-center gap-3">
             <div
-              className={`w-9 h-9 rounded-[10px] flex items-center justify-center ${
+              className={`w-10 h-10 rounded-[12px] flex items-center justify-center border transition-colors ${
                 ledgerSide === "credits"
-                  ? "bg-current/15"
-                  : "bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                  ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] border-[var(--border-strong)] shadow-sm"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-outer)]"
               }`}
             >
               <ArrowDownLeft size={18} />
             </div>
             <div>
-              <div className="text-[14px] font-bold">Credits</div>
-              <div
-                className={`text-[11.5px] ${
-                  ledgerSide === "credits" ? "opacity-75" : "text-[var(--text-muted)]"
-                }`}
-              >
+              <div className="flex items-center gap-2">
+                <span className="text-[14.5px] font-bold text-[var(--text-primary)]">Credits</span>
+                {ledgerSide === "credits" && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--text-primary)]">
+                    Active
+                  </span>
+                )}
+              </div>
+              <div className="text-[11.5px] text-[var(--text-muted)]">
                 {creditRows.length} inflow{creditRows.length === 1 ? "" : "s"}
               </div>
             </div>
           </div>
-          <div className="text-[19px] font-bold">
+          <div className="relative z-10 text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
             +{formatMoney(totalCredits, state.currency, state.privacy_mode)}
           </div>
         </button>
@@ -339,7 +360,7 @@ export function TransactionsView({
         {visibleRows.length === 0 ? (
           <div className="m-card p-10 text-center text-sm text-[var(--text-muted)]">
             No {ledgerSide} logged yet — click the bottom-right{" "}
-            <strong className="text-[var(--text-primary)]">+ Add</strong> button to record a{" "}
+            <strong className="text-[var(--text-primary)]">Record Entry</strong> button to log a{" "}
             {ledgerSide === "debits" ? "debit" : "credit"}.
           </div>
         ) : (

@@ -141,7 +141,7 @@ export function MonthPicker({
             exit={{ opacity: 0, y: -6, scale: 0.97 }}
             transition={{ type: "spring", stiffness: 420, damping: 32 }}
             style={{ background: "var(--bg-card-solid)" }}
-            className="absolute right-0 top-[46px] z-50 w-[364px] m-card p-4 shadow-2xl"
+            className="absolute right-0 top-[46px] z-[90] w-[364px] m-card p-4 shadow-2xl"
           >
             {/* Year Header */}
             <div className="flex items-center justify-between mb-3.5">

@@ -43,8 +43,15 @@ interface SpendTraceBridge {
   deleteGoal: (id: string) => Promise<AppStatePayload>;
   upsertSubscription: (subscription: Subscription) => Promise<AppStatePayload>;
   deleteSubscription: (id: string) => Promise<AppStatePayload>;
+  paySubscriptionMonth: (id: string, year: number, month: number) => Promise<AppStatePayload>;
   upsertAccount: (account: Account) => Promise<AppStatePayload>;
   deleteAccount: (id: string) => Promise<AppStatePayload>;
+  transferBetweenAccounts: (
+    fromId: string,
+    toId: string,
+    amount: Cents,
+    note: string
+  ) => Promise<AppStatePayload>;
   upsertInvoice: (invoice: Invoice) => Promise<AppStatePayload>;
   deleteInvoice: (id: string) => Promise<AppStatePayload>;
   markInvoicePaid: (id: string) => Promise<AppStatePayload>;
@@ -64,6 +71,8 @@ interface SpendTraceBridge {
     timestamp: string;
     state: AppStatePayload;
   }>;
+  openBackupFolder: () => Promise<void>;
+  launchOneDrive: () => Promise<boolean>;
   gdriveImportOAuthJson: () => Promise<AppStatePayload | null>;
   gdriveSaveOAuthClient: (
     clientId: string,
@@ -97,6 +106,7 @@ interface SpendTraceBridge {
     sector: string,
     description: string
   ) => Promise<string[]>;
+  aiAnalyticsConclusion: (year: number, month: number) => Promise<string>;
 }
 
 declare global {
@@ -134,8 +144,12 @@ export const api = {
   deleteGoal: (id: string) => bridge().deleteGoal(id),
   upsertSubscription: (subscription: Subscription) => bridge().upsertSubscription(subscription),
   deleteSubscription: (id: string) => bridge().deleteSubscription(id),
+  paySubscriptionMonth: (id: string, year: number, month: number) =>
+    bridge().paySubscriptionMonth(id, year, month),
   upsertAccount: (account: Account) => bridge().upsertAccount(account),
   deleteAccount: (id: string) => bridge().deleteAccount(id),
+  transferBetweenAccounts: (fromId: string, toId: string, amount: Cents, note: string) =>
+    bridge().transferBetweenAccounts(fromId, toId, amount, note),
   upsertInvoice: (invoice: Invoice) => bridge().upsertInvoice(invoice),
   deleteInvoice: (id: string) => bridge().deleteInvoice(id),
   markInvoicePaid: (id: string) => bridge().markInvoicePaid(id),
@@ -150,6 +164,8 @@ export const api = {
   restoreDbDialog: () => bridge().restoreDbDialog(),
   pickBackupFolder: () => bridge().pickBackupFolder(),
   runAutoBackupNow: () => bridge().runAutoBackupNow(),
+  openBackupFolder: () => bridge().openBackupFolder(),
+  launchOneDrive: () => bridge().launchOneDrive(),
   gdriveImportOAuthJson: () => bridge().gdriveImportOAuthJson(),
   gdriveSaveOAuthClient: (clientId: string, clientSecret: string) =>
     bridge().gdriveSaveOAuthClient(clientId, clientSecret),
@@ -167,4 +183,6 @@ export const api = {
     bridge().aiMagicLog(month.year, month.month, sentence),
   aiGenerateStatuses: (name: string, sector: string, description: string) =>
     bridge().aiGenerateStatuses(name, sector, description),
+  aiAnalyticsConclusion: (month: MonthKey) =>
+    bridge().aiAnalyticsConclusion(month.year, month.month),
 };

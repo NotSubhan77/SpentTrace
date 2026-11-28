@@ -416,8 +416,8 @@ export function DashboardView({
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 flex items-center gap-4">
-            <div className="relative w-[184px] h-[184px] shrink-0">
+          <div className="flex-1 min-h-0 flex items-center justify-center gap-6 px-2">
+            <div className="relative w-[178px] h-[178px] shrink-0">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
@@ -475,28 +475,44 @@ export function DashboardView({
               </div>
             </div>
 
-            <div className="flex-1 min-w-0 space-y-2 overflow-y-auto max-h-[210px] pr-1">
+            <div className="flex-1 min-w-0 max-w-[260px] space-y-2 overflow-y-auto max-h-[210px] pr-1">
               {catBreakdown.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)]">No expenses logged this month.</p>
               ) : (
                 catBreakdown.slice(0, 6).map((c) => {
                   const share = spent > 0 ? Math.round((c.amount / spent) * 100) : 0;
                   return (
-                    <div key={c.id} className="flex items-center justify-between gap-2 text-[12.5px]">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: c.color }}
-                        />
-                        <span className="truncate text-[var(--text-primary)]">{c.name}</span>
+                    <div
+                      key={c.id}
+                      className="m-elevated px-3 py-2 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0 border border-[var(--border-strong)]"
+                            style={{ backgroundColor: c.color }}
+                          />
+                          <span className="font-semibold truncate text-[var(--text-primary)]">
+                            {c.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-bold text-[var(--text-primary)]">
+                            {formatMoney(c.amount, state.currency, state.privacy_mode)}
+                          </span>
+                          <span className="text-[10.5px] font-semibold text-[var(--text-muted)]">
+                            {share}%
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-semibold text-[var(--text-primary)]">
-                          {formatMoney(c.amount, state.currency, state.privacy_mode)}
-                        </span>
-                        <span className="text-[11px] text-[var(--text-muted)] w-8 text-right">
-                          {share}%
-                        </span>
+                      <div className="w-full h-1 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{
+                            width: `${share}%`,
+                            backgroundColor: c.color,
+                          }}
+                        />
                       </div>
                     </div>
                   );

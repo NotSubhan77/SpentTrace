@@ -196,17 +196,20 @@
 
 .liquid-orb-1 {
   background: var(--orb-1);
-  animation: liquidDriftA 18s ease-in-out infinite;
+  will-change: transform;
+  animation: liquidDriftA 20s ease-in-out infinite;
 }
 
 .liquid-orb-2 {
   background: var(--orb-2);
-  animation: liquidDriftB 22s ease-in-out infinite;
+  will-change: transform;
+  animation: liquidDriftB 24s ease-in-out infinite;
 }
 
 .liquid-orb-3 {
   background: var(--orb-3);
-  animation: liquidDriftA 26s ease-in-out infinite reverse;
+  will-change: transform;
+  animation: liquidDriftA 28s ease-in-out infinite reverse;
 }
 
 /* Liquid Glass Floating Sidebar Rail */

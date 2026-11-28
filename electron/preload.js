@@ -23,8 +23,12 @@ contextBridge.exposeInMainWorld("spendtrace", {
   upsertSubscription: (subscription) =>
     ipcRenderer.invoke("upsert_subscription", { subscription }),
   deleteSubscription: (id) => ipcRenderer.invoke("delete_subscription", { id }),
+  paySubscriptionMonth: (id, year, month) =>
+    ipcRenderer.invoke("pay_subscription_month", { id, year, month }),
   upsertAccount: (account) => ipcRenderer.invoke("upsert_account", { account }),
   deleteAccount: (id) => ipcRenderer.invoke("delete_account", { id }),
+  transferBetweenAccounts: (fromId, toId, amount, note) =>
+    ipcRenderer.invoke("transfer_between_accounts", { fromId, toId, amount, note }),
   upsertInvoice: (invoice) => ipcRenderer.invoke("upsert_invoice", { invoice }),
   deleteInvoice: (id) => ipcRenderer.invoke("delete_invoice", { id }),
   markInvoicePaid: (id) => ipcRenderer.invoke("mark_invoice_paid", { id }),
@@ -39,6 +43,8 @@ contextBridge.exposeInMainWorld("spendtrace", {
   restoreDbDialog: () => ipcRenderer.invoke("restore_db_dialog"),
   pickBackupFolder: () => ipcRenderer.invoke("pick_backup_folder"),
   runAutoBackupNow: () => ipcRenderer.invoke("run_auto_backup_now"),
+  openBackupFolder: () => ipcRenderer.invoke("open_backup_folder"),
+  launchOneDrive: () => ipcRenderer.invoke("launch_onedrive"),
   gdriveImportOAuthJson: () => ipcRenderer.invoke("gdrive_import_oauth_json"),
   gdriveSaveOAuthClient: (clientId, clientSecret) =>
     ipcRenderer.invoke("gdrive_save_oauth_client", { clientId, clientSecret }),
@@ -55,4 +61,6 @@ contextBridge.exposeInMainWorld("spendtrace", {
     ipcRenderer.invoke("ai_magic_log", { year, month, sentence }),
   aiGenerateStatuses: (name, sector, description) =>
     ipcRenderer.invoke("ai_generate_statuses", { name, sector, description }),
+  aiAnalyticsConclusion: (year, month) =>
+    ipcRenderer.invoke("ai_analytics_conclusion", { year, month }),
 });

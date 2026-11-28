@@ -2,12 +2,33 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const crypto = require("node:crypto");
+const { execSync } = require("node:child_process");
 const { DatabaseSync } = require("node:sqlite");
 
 const DEFAULT_GEMINI_KEY = process.env.GEMINI_API_KEY || "";
 
-const APP_DISPLAY_VERSION = "0.00.2";
+const APP_DISPLAY_VERSION = "0.00.3";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
+
+let cachedOneDriveCheck = { ts: 0, running: false };
+function isOneDriveRunning() {
+  if (Date.now() - cachedOneDriveCheck.ts < 8000) return cachedOneDriveCheck.running;
+  let running = false;
+  try {
+    if (process.platform === "win32") {
+      const out = execSync('tasklist /FI "IMAGENAME eq OneDrive.exe" /NH', {
+        encoding: "utf8",
+        timeout: 1500,
+        windowsHide: true,
+      });
+      running = out.toLowerCase().includes("onedrive.exe");
+    }
+  } catch {
+    running = false;
+  }
+  cachedOneDriveCheck = { ts: Date.now(), running };
+  return running;
+}
 
 function defaultDbPath() {
   const localAppData =
@@ -309,6 +330,15 @@ class SpendTraceDb {
     addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN account_id TEXT NOT NULL DEFAULT ''");
     addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN project TEXT NOT NULL DEFAULT ''");
     addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN reimbursable INTEGER NOT NULL DEFAULT 0");
+    addColIfMissing("ALTER TABLE v2_subscriptions ADD COLUMN auto_pay INTEGER NOT NULL DEFAULT 0");
+    addColIfMissing("ALTER TABLE v2_subscriptions ADD COLUMN paid_months TEXT NOT NULL DEFAULT '[]'");
+    addColIfMissing("ALTER TABLE v2_invoices ADD COLUMN issue_date INTEGER NOT NULL DEFAULT 0");
+    addColIfMissing("ALTER TABLE v2_invoices ADD COLUMN client_email TEXT NOT NULL DEFAULT ''");
+    addColIfMissing("ALTER TABLE v2_invoices ADD COLUMN client_address TEXT NOT NULL DEFAULT ''");
+    addColIfMissing("ALTER TABLE v2_invoices ADD COLUMN items_json TEXT NOT NULL DEFAULT '[]'");
+    addColIfMissing("ALTER TABLE v2_invoices ADD COLUMN tax_pct REAL NOT NULL DEFAULT 0");
+    addColIfMissing("ALTER TABLE v2_invoices ADD COLUMN discount_pct REAL NOT NULL DEFAULT 0");
+    addColIfMissing("ALTER TABLE v2_invoices ADD COLUMN payment_terms TEXT NOT NULL DEFAULT ''");
     addColIfMissing("ALTER TABLE v2_categories ADD COLUMN monthly_limit INTEGER");
     addColIfMissing("ALTER TABLE v2_collections ADD COLUMN sector TEXT NOT NULL DEFAULT 'General'");
     addColIfMissing("ALTER TABLE v2_collections ADD COLUMN wishlist_label TEXT NOT NULL DEFAULT 'Wishlist'");
@@ -787,26 +817,40 @@ class SpendTraceDb {
   getSubscriptions() {
     return this.conn
       .prepare(
-        "SELECT id, name, amount, category_id, billing_day, active FROM v2_subscriptions ORDER BY billing_day ASC"
+        "SELECT id, name, amount, category_id, billing_day, active, auto_pay, paid_months FROM v2_subscriptions ORDER BY billing_day ASC"
       )
       .all()
-      .map((r) => ({
-        id: r.id,
-        name: r.name,
-        amount: Number(r.amount),
-        category_id: r.category_id,
-        billing_day: Number(r.billing_day),
-        active: Number(r.active) !== 0,
-      }));
+      .map((r) => {
+        let paidMonths = [];
+        try {
+          const parsed = JSON.parse(r.paid_months || "[]");
+          if (Array.isArray(parsed)) paidMonths = parsed.map(String);
+        } catch {
+          paidMonths = [];
+        }
+        return {
+          id: r.id,
+          name: r.name,
+          amount: Number(r.amount),
+          category_id: r.category_id,
+          billing_day: Number(r.billing_day),
+          active: Number(r.active) !== 0,
+          auto_pay: Number(r.auto_pay || 0) !== 0,
+          paid_months: paidMonths,
+        };
+      });
   }
 
   upsertSubscription(s) {
+    const paidMonths = Array.isArray(s.paid_months) ? s.paid_months : [];
     this.conn
       .prepare(
-        `INSERT INTO v2_subscriptions(id, name, amount, category_id, billing_day, active) VALUES(?, ?, ?, ?, ?, ?)
+        `INSERT INTO v2_subscriptions(id, name, amount, category_id, billing_day, active, auto_pay, paid_months)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, amount=excluded.amount, category_id=excluded.category_id,
-           billing_day=excluded.billing_day, active=excluded.active`
+           billing_day=excluded.billing_day, active=excluded.active,
+           auto_pay=excluded.auto_pay, paid_months=excluded.paid_months`
       )
       .run(
         s.id,
@@ -814,8 +858,55 @@ class SpendTraceDb {
         Math.trunc(s.amount),
         s.category_id,
         Math.trunc(s.billing_day || 1),
-        s.active ? 1 : 0
+        s.active ? 1 : 0,
+        s.auto_pay ? 1 : 0,
+        JSON.stringify(paidMonths)
       );
+  }
+
+  paySubscriptionForMonth(subId, year, month) {
+    const sub = this.getSubscriptions().find((x) => x.id === subId);
+    if (!sub) throw new Error("Recurring bill not found");
+    const mk = { year, month };
+    const ym = monthAsYm(mk);
+    if (sub.paid_months.includes(ym)) {
+      return false; // Already paid for this month — prevent double payment!
+    }
+    const day = Math.min(sub.billing_day, daysInMonth(mk));
+    const date = year * 10000 + month * 100 + day;
+    const accId = this.getAccounts()[0]?.id || "acc_main";
+
+    this.upsertExpense({
+      id: crypto.randomUUID(),
+      title: sub.name,
+      category_id: sub.category_id,
+      amount: -Math.abs(sub.amount),
+      date,
+      notes: sub.auto_pay ? `Auto-paid recurring bill (${ym})` : `Recurring bill paid (${ym})`,
+      linked_item_id: null,
+      tax_deductible: false,
+      account_id: accId,
+      project: "",
+      reimbursable: false,
+    });
+
+    const nextPaid = Array.from(new Set([...sub.paid_months, ym]));
+    this.upsertSubscription({ ...sub, paid_months: nextPaid });
+    return true;
+  }
+
+  /** Automatically pays due recurring bills that have Auto-Pay enabled for the current month. */
+  processAutoPaySubscriptions() {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const todayDay = now.getDate();
+    const ym = monthAsYm({ year, month });
+    for (const sub of this.getSubscriptions()) {
+      if (sub.active && sub.auto_pay && todayDay >= sub.billing_day && !sub.paid_months.includes(ym)) {
+        this.paySubscriptionForMonth(sub.id, year, month);
+      }
+    }
   }
 
   deleteSubscription(id) {
@@ -855,42 +946,77 @@ class SpendTraceDb {
   getInvoices() {
     return this.conn
       .prepare(
-        "SELECT id, invoice_number, client_name, project, amount, due_date, status, notes, linked_expense_id FROM v2_invoices ORDER BY due_date DESC, rowid DESC"
+        `SELECT id, invoice_number, client_name, client_email, client_address, project,
+                amount, issue_date, due_date, status, notes, linked_expense_id,
+                items_json, tax_pct, discount_pct, payment_terms
+         FROM v2_invoices ORDER BY due_date DESC, rowid DESC`
       )
       .all()
-      .map((r) => ({
-        id: r.id,
-        invoice_number: r.invoice_number,
-        client_name: r.client_name,
-        project: r.project || "",
-        amount: Number(r.amount),
-        due_date: Number(r.due_date),
-        status: r.status || "Draft",
-        notes: r.notes || "",
-        linked_expense_id: r.linked_expense_id ?? null,
-      }));
+      .map((r) => {
+        let items = [];
+        try {
+          const parsed = JSON.parse(r.items_json || "[]");
+          if (Array.isArray(parsed)) items = parsed;
+        } catch {
+          items = [];
+        }
+        return {
+          id: r.id,
+          invoice_number: r.invoice_number,
+          client_name: r.client_name,
+          client_email: r.client_email || "",
+          client_address: r.client_address || "",
+          project: r.project || "",
+          amount: Number(r.amount),
+          issue_date: Number(r.issue_date || r.due_date || todayIntDate()),
+          due_date: Number(r.due_date),
+          status: r.status || "Draft",
+          notes: r.notes || "",
+          linked_expense_id: r.linked_expense_id ?? null,
+          items,
+          tax_pct: Number(r.tax_pct || 0),
+          discount_pct: Number(r.discount_pct || 0),
+          payment_terms: r.payment_terms || "",
+        };
+      });
   }
 
   upsertInvoice(inv) {
+    const itemsJson = JSON.stringify(Array.isArray(inv.items) ? inv.items : []);
     this.conn
       .prepare(
-        `INSERT INTO v2_invoices(id, invoice_number, client_name, project, amount, due_date, status, notes, linked_expense_id)
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO v2_invoices(
+           id, invoice_number, client_name, client_email, client_address, project,
+           amount, issue_date, due_date, status, notes, linked_expense_id,
+           items_json, tax_pct, discount_pct, payment_terms
+         )
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            invoice_number=excluded.invoice_number, client_name=excluded.client_name,
-           project=excluded.project, amount=excluded.amount, due_date=excluded.due_date,
-           status=excluded.status, notes=excluded.notes, linked_expense_id=excluded.linked_expense_id`
+           client_email=excluded.client_email, client_address=excluded.client_address,
+           project=excluded.project, amount=excluded.amount,
+           issue_date=excluded.issue_date, due_date=excluded.due_date,
+           status=excluded.status, notes=excluded.notes, linked_expense_id=excluded.linked_expense_id,
+           items_json=excluded.items_json, tax_pct=excluded.tax_pct,
+           discount_pct=excluded.discount_pct, payment_terms=excluded.payment_terms`
       )
       .run(
         inv.id,
         inv.invoice_number,
         inv.client_name,
+        inv.client_email || "",
+        inv.client_address || "",
         inv.project || "",
         Math.trunc(inv.amount),
+        Math.trunc(inv.issue_date || todayIntDate()),
         Math.trunc(inv.due_date),
         inv.status || "Draft",
         inv.notes || "",
-        inv.linked_expense_id ?? null
+        inv.linked_expense_id ?? null,
+        itemsJson,
+        Number(inv.tax_pct || 0),
+        Number(inv.discount_pct || 0),
+        inv.payment_terms || ""
       );
   }
 
@@ -1276,6 +1402,13 @@ class SpendTraceDb {
       auto_backup_dir: autoBackupDir,
       detected_gdrive_dir: detectGoogleDriveFolder(),
       detected_cloud_drives: detectedCloudDrives,
+      onedrive_running: isOneDriveRunning(),
+      business_profile: {
+        name: this.getPref("business_name") || "",
+        email: this.getPref("business_email") || "",
+        tax_id: this.getPref("business_tax_id") || "",
+        address: this.getPref("business_address") || "",
+      },
       last_backup_at: lastBackupAt,
       gdrive_token_configured: gdriveConnected,
       gdrive_connected: gdriveConnected,
@@ -1301,12 +1434,14 @@ class SpendTraceDb {
 module.exports = {
   SpendTraceDb,
   APP_DISPLAY_VERSION,
+  DEFAULT_UPDATE_REPO,
   DEFAULT_GEMINI_KEY,
   defaultDbPath,
   defaultBackupDir,
   detectGoogleDriveFolder,
   detectCloudDrives,
   getPublisherGoogleOAuth,
+  isOneDriveRunning,
   detectLocationCurrency,
   todayIntDate,
   currentMonthKey,
