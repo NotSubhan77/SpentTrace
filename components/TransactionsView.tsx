@@ -389,89 +389,118 @@ export const TransactionsView = React.memo(function TransactionsView({
             return (
               <div
                 key={e.id}
-                className="m-row-card px-3.5 md:px-4 py-3 flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap hover:border-[var(--border-strong)] transition-colors"
+                className="m-row-card p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 hover:border-[var(--border-strong)] transition-colors"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] shrink-0">
-                    <span
-                      className="w-2 h-2 rounded-full border border-[var(--border-strong)]"
-                      style={{ backgroundColor: cat?.color ?? "#94a3b8" }}
-                    />
-                    {cat?.name ?? "Other"}
-                  </span>
-
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                {/* Top / Left Content */}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  {/* Line 1: Title + Mobile Right-Aligned Amount */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/20 sm:hidden"
+                        style={{ backgroundColor: cat?.color ?? "#94a3b8" }}
+                      />
+                      <span className="text-[14.5px] sm:text-[14px] font-semibold text-[var(--text-primary)] truncate">
                         {e.title}
                       </span>
                       {e.linked_item_id && (
                         <span
                           title="Synced from Collection"
-                          className="text-[var(--text-secondary)]"
+                          className="text-[var(--accent)] shrink-0"
                         >
                           <Layers size={13} />
                         </span>
                       )}
-                      {e.project && (
-                        <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                          {e.project}
-                        </span>
-                      )}
-                      {e.tax_deductible && (
-                        <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[var(--accent-soft)] border border-[var(--border-strong)] text-[var(--text-primary)]">
-                          Deductible
-                        </span>
-                      )}
-                      {e.reimbursable && (
-                        <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                          Reimbursable
-                        </span>
-                      )}
                     </div>
-                    <div className="text-[11.5px] text-[var(--text-muted)] truncate">
+
+                    <span
+                      className={`text-[15px] font-bold shrink-0 sm:hidden ${
+                        e.amount > 0 ? "text-[var(--green)]" : "text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {e.amount > 0 ? "+" : ""}
+                      {formatMoney(e.amount, state.currency, state.privacy_mode)}
+                    </span>
+                  </div>
+
+                  {/* Line 2: Category Pill, Tags & Metadata */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] shrink-0">
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ backgroundColor: cat?.color ?? "#94a3b8" }}
+                      />
+                      {cat?.name ?? "Other"}
+                    </span>
+                    {e.project && (
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                        {e.project}
+                      </span>
+                    )}
+                    {e.tax_deductible && (
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--accent-soft)] border border-[var(--border-strong)] text-[var(--accent)]">
+                        Deductible
+                      </span>
+                    )}
+                    {e.reimbursable && (
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                        Reimbursable
+                      </span>
+                    )}
+                    <span className="text-[11px] text-[var(--text-muted)] truncate">
                       {formatIntDatePretty(e.date)}
-                      {acc ? `  •  ${acc.name}` : ""}
-                      {e.notes ? `  •  ${e.notes}` : ""}
-                    </div>
+                      {acc ? ` • ${acc.name}` : ""}
+                      {e.notes ? ` • ${e.notes}` : ""}
+                    </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-[15px] font-bold mr-2 text-[var(--text-primary)]">
+                {/* Bottom / Right Action Bar */}
+                <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t border-[var(--border-subtle)] sm:border-t-0 shrink-0">
+                  <span
+                    className={`hidden sm:inline text-[15px] font-bold mr-2 ${
+                      e.amount > 0 ? "text-[var(--green)]" : "text-[var(--text-primary)]"
+                    }`}
+                  >
                     {e.amount > 0 ? "+" : ""}
                     {formatMoney(e.amount, state.currency, state.privacy_mode)}
                   </span>
-                  {ledgerSide === "debits" && (
+
+                  <div className="flex items-center gap-1.5 w-full sm:w-auto justify-end">
+                    {ledgerSide === "debits" && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleTax(e)}
+                        title="Toggle Business / Tax-Deductible"
+                        className={`h-[32px] sm:w-[32px] px-2.5 sm:px-0 rounded-[9px] inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold border cursor-pointer transition-colors mr-auto sm:mr-0 ${
+                          e.tax_deductible
+                            ? "bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]"
+                            : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <Briefcase size={13.5} />
+                        <span className="sm:hidden">
+                          {e.tax_deductible ? "Deductible" : "Tax"}
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onToggleTax(e)}
-                      title="Toggle Business / Tax-Deductible"
-                      className={`m-icon-btn ${
-                        e.tax_deductible
-                          ? "!text-[var(--text-primary)] !bg-[var(--bg-elevated)]"
-                          : ""
-                      }`}
+                      onClick={() => onEditExpense(e)}
+                      title="Edit"
+                      className="m-icon-btn !w-[32px] !h-[32px]"
                     >
-                      <Briefcase size={15} />
+                      <Pencil size={14} />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onEditExpense(e)}
-                    title="Edit"
-                    className="m-icon-btn"
-                  >
-                    <Pencil size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteExpense(e.id)}
-                    title="Delete"
-                    className="m-icon-btn hover:!text-[var(--red)]"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteExpense(e.id)}
+                      title="Delete"
+                      className="m-icon-btn !w-[32px] !h-[32px] hover:!text-[var(--red)]"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               </div>
             );

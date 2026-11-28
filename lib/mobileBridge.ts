@@ -30,7 +30,7 @@ const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
 const LAST_ACCOUNT_EMAIL_KEY = "spendtrace_last_account_email_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.20";
+const APP_VERSION = "0.00.21";
 
 let liveSyncInFlight = false;
 let liveSyncQueued = false;
@@ -302,6 +302,7 @@ interface CapacitorNativePlugin {
     mimeType: string;
     share?: boolean;
   }) => Promise<{ ok: boolean; path: string }>;
+  getDefaultAiKey?: () => Promise<{ key: string }>;
 }
 
 function getNativeOtaPlugin(): CapacitorOtaPlugin | null {
@@ -425,10 +426,11 @@ function mergeById<T extends { id: string }>(localArr: T[], remoteArr: T[] | und
 }
 
 const GEMINI_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-2.0-flash-lite",
-  "gemini-1.5-flash",
+  "gemini-flash-lite-latest",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-flash-latest",
 ];
 
 function detectLocaleCurrency(): string {
@@ -725,37 +727,62 @@ async function callGeminiDirect(
   systemPrompt: string,
   parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>
 ): Promise<string> {
-  const key = (apiKey || "").trim();
+  let key = (apiKey || "").trim();
+  if (!key) {
+    const native = getNativeHelperPlugin();
+    if (native?.getDefaultAiKey) {
+      try {
+        const res = await native.getDefaultAiKey();
+        if (res?.key) key = String(res.key).trim();
+      } catch {
+        // ignore
+      }
+    }
+  }
   if (!key) {
     throw new Error(
-      "Add your free Gemini API key in Settings → General (or sync from Windows SpendTrace) to use AI features on mobile."
+      "SpendTrace AI key is not ready yet. Link your Windows PC once to sync your AI key automatically."
     );
   }
   let lastErr = "SpendTrace AI request failed.";
   for (const model of GEMINI_MODELS) {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": key,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts }],
-          generationConfig: { temperature: 0.25, maxOutputTokens: 1000 },
-        }),
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = ctrl ? setTimeout(() => ctrl.abort(), 22_000) : null;
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: "user", parts }],
+            generationConfig: { temperature: 0.25, maxOutputTokens: 1000 },
+          }),
+          signal: ctrl ? ctrl.signal : undefined,
+        }
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) return String(text).trim();
+      } else {
+        lastErr = `AI HTTP ${resp.status} (${model})`;
+        if ([404, 429, 500, 503].includes(resp.status)) continue;
+        throw new Error(lastErr);
       }
-    );
-    if (resp.ok) {
-      const json = await resp.json();
-      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (text) return String(text).trim();
-    } else {
-      lastErr = `AI HTTP ${resp.status} (${model})`;
-      if ([404, 429, 500, 503].includes(resp.status)) continue;
-      throw new Error(lastErr);
+    } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") {
+        lastErr = `AI timed out (${model})`;
+        continue;
+      }
+      if (e instanceof Error && e.message.startsWith("AI HTTP")) throw e;
+      lastErr = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
   }
   throw new Error(lastErr);

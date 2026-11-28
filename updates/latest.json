@@ -1,7 +1,7 @@
 {
-  "version": "0.00.20",
-  "notes": "v0.00.20: Mobile Sign Out now immediately returns to Google Sign-In screen (hiding all data & locking PC), plus complete zero-duplicate LAN sync & global sync mutex.",
-  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v0.00.20/updates/bundle.json.gz",
-  "sizeBytes": 917338,
-  "publishedAt": "2026-11-28T18:08:02.886Z"
+  "version": "0.00.21",
+  "notes": "v0.00.21: Fixed SpendTrace AI 404 error by upgrading to live Gemini Flash Lite / 3.5 Flash models (0.6s response!) + redesigned Ledger, Savings Goals & Recurring Bills mobile UI.",
+  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v0.00.21/updates/bundle.json.gz",
+  "sizeBytes": 918055,
+  "publishedAt": "2026-11-28T18:15:51.887Z"
 }

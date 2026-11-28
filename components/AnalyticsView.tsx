@@ -846,24 +846,24 @@ export const AnalyticsView = React.memo(function AnalyticsView({
 
       {/* Row 3: Upgraded Savings Goals (Custom Deposits!) + Smart Recurring Bills (Auto-Pay & Paid Lock!) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
-        <div className="m-card p-5 h-[360px] flex flex-col">
-          <div className="flex items-center justify-between mb-3 shrink-0">
-            <div className="flex items-center gap-2">
-              <Target size={16} className="text-[var(--green)]" />
-              <span className="text-[15px] font-semibold">Savings Goals</span>
+        <div className="m-card p-4 sm:p-5 lg:h-[360px] flex flex-col">
+          <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Target size={16} className="text-[var(--green)] shrink-0" />
+              <span className="text-[15px] font-semibold truncate">Savings Goals</span>
             </div>
             <button
               type="button"
               onClick={onAddGoalModal}
               title="Add savings goal"
-              className="m-btn-secondary !h-[30px] !px-2.5 !text-xs"
+              className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
             >
               <Plus size={14} />
               <span>New Goal</span>
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
+          <div className="flex-1 min-h-0 lg:overflow-y-auto space-y-2.5 lg:pr-1">
             {state.goals.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)] py-8 text-center">
                 No savings goals yet — create one to track targets &amp; custom contributions.
@@ -876,7 +876,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                 const customVal = goalInputs[g.id] ?? "";
 
                 return (
-                  <div key={g.id} className="m-elevated p-3.5 space-y-2.5">
+                  <div key={g.id} className="m-elevated p-3.5 space-y-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <CircularRing fraction={frac} color={g.color} />
@@ -884,8 +884,8 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                           <div className="flex items-center gap-2">
                             <span className="text-[14px] font-bold truncate">{g.name}</span>
                             {reached && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shrink-0">
-                                Goal Reached!
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--green-soft)] text-[var(--green)] shrink-0">
+                                Reached!
                               </span>
                             )}
                           </div>
@@ -904,7 +904,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-0.5 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => onEditGoal(g)}
@@ -924,7 +924,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                       </div>
                     </div>
 
-                    {/* Linear bar + Custom Amount Deposit + Quick Chips */}
+                    {/* Linear progress bar */}
                     <div className="w-full h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-500"
@@ -935,18 +935,21 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                       />
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {[10000, 50000, 100000].map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => onAddGoalContrib(g, amt)}
-                          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer transition-colors"
-                        >
-                          +{state.currency.trim()}
-                          {amt / 100}
-                        </button>
-                      ))}
+                    {/* Full-width Quick Chips + Full-width Custom Contribution Row */}
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[10000, 50000, 100000].map((amt) => (
+                          <button
+                            key={amt}
+                            type="button"
+                            onClick={() => onAddGoalContrib(g, amt)}
+                            className="h-8 px-2 rounded-lg text-[11.5px] font-semibold bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer transition-colors"
+                          >
+                            +{state.currency.trim()}
+                            {amt / 100}
+                          </button>
+                        ))}
+                      </div>
                       <form
                         onSubmit={async (e) => {
                           e.preventDefault();
@@ -956,7 +959,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                             setGoalInputs((prev) => ({ ...prev, [g.id]: "" }));
                           }
                         }}
-                        className="flex items-center gap-1 ml-auto"
+                        className="flex items-center gap-2 w-full"
                       >
                         <input
                           type="text"
@@ -964,12 +967,12 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                           onChange={(e) =>
                             setGoalInputs((prev) => ({ ...prev, [g.id]: e.target.value }))
                           }
-                          placeholder="Custom..."
-                          className="m-input !h-7 !w-[86px] !px-2 !text-[11px] !rounded-lg"
+                          placeholder="Custom deposit amount..."
+                          className="m-input !h-8 flex-1 min-w-0 !px-3 !text-xs !rounded-lg"
                         />
                         <button
                           type="submit"
-                          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] cursor-pointer"
+                          className="h-8 px-3.5 rounded-lg text-xs font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] cursor-pointer whitespace-nowrap shrink-0"
                         >
                           + Add
                         </button>
@@ -982,34 +985,37 @@ export const AnalyticsView = React.memo(function AnalyticsView({
           </div>
         </div>
 
-        <div className="m-card p-5 h-[360px] flex flex-col">
-          <div className="flex items-center justify-between mb-3 shrink-0">
-            <div className="flex items-center gap-2">
-              <Repeat size={16} className="text-[var(--accent)]" />
-              <span className="text-[15px] font-semibold">Recurring Bills</span>
+        <div className="m-card p-4 sm:p-5 lg:h-[360px] flex flex-col">
+          <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Repeat size={16} className="text-[var(--accent)] shrink-0" />
+                <span className="text-[15px] font-semibold truncate">Recurring Bills</span>
+              </div>
               {state.subscriptions.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                  {paidSubCount}/{state.subscriptions.length} paid
-                </span>
+                <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5 flex items-center gap-1.5">
+                  <span>
+                    {paidSubCount}/{state.subscriptions.length} paid
+                  </span>
+                  <span>•</span>
+                  <span className="font-semibold text-[var(--accent)]">
+                    {formatMoney(subTotal, state.currency, state.privacy_mode)}/mo
+                  </span>
+                </div>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-[var(--accent-soft)] text-[var(--accent)]">
-                {formatMoney(subTotal, state.currency, state.privacy_mode)}/mo
-              </span>
-              <button
-                type="button"
-                onClick={onAddSubModal}
-                title="Add recurring bill"
-                className="m-btn-secondary !h-[30px] !px-2.5 !text-xs"
-              >
-                <Plus size={14} />
-                <span>Add Bill</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onAddSubModal}
+              title="Add recurring bill"
+              className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
+            >
+              <Plus size={14} />
+              <span>Add Bill</span>
+            </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
+          <div className="flex-1 min-h-0 lg:overflow-y-auto space-y-2.5 lg:pr-1">
             {state.subscriptions.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)] py-8 text-center">
                 No recurring bills added — track rent, SaaS, utilities &amp; auto-pay dates here.
@@ -1032,88 +1038,96 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                 return (
                   <div
                     key={s.id}
-                    className={`m-elevated px-3.5 py-3 flex items-center justify-between gap-3 transition-opacity ${
-                      paid ? "opacity-85" : ""
+                    className={`m-elevated p-3.5 flex flex-col gap-2.5 transition-opacity ${
+                      paid ? "opacity-90" : ""
                     }`}
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[13.5px] font-semibold truncate">{s.name}</span>
-                        {cat && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
-                            {cat.name}
+                    {/* Top Row: Name + Category Badge + Right-Aligned Amount */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                            {s.name}
                           </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px]">
-                        <span
-                          className={
+                          {cat && (
+                            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
+                              {cat.name}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`text-[11.5px] mt-0.5 ${
                             paid
-                              ? "text-[var(--text-primary)] font-semibold"
+                              ? "text-[var(--green)] font-semibold"
                               : isCurrentMonth && daysUntil < 0
                               ? "text-[var(--red)] font-semibold"
                               : "text-[var(--text-muted)]"
-                          }
-                        >
-                          {dueLabel}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onToggleSubAutoPay(s)}
-                          title="Toggle automatic payment on billing day"
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 border cursor-pointer transition-colors ${
-                            s.auto_pay
-                              ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
-                              : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           }`}
                         >
-                          <Zap size={9.5} />
-                          <span>{s.auto_pay ? "Auto-Pay On" : "Auto-Pay Off"}</span>
-                        </button>
+                          {dueLabel}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[14px] font-bold mr-1">
+                      <span className="text-[15px] font-bold text-[var(--text-primary)] shrink-0">
                         {formatMoney(s.amount, state.currency, state.privacy_mode)}
                       </span>
-                      {paid ? (
-                        <button
-                          type="button"
-                          disabled
-                          title="Already paid for this month"
-                          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)] inline-flex items-center gap-1 opacity-70 cursor-not-allowed"
-                        >
-                          <CheckCircle2 size={12.5} />
-                          <span>Paid</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => onPaySub(s)}
-                          title={`Mark paid for ${MONTHS_SHORT[activeMonth.month - 1]}`}
-                          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
-                        >
-                          <Check size={12.5} />
-                          <span>Pay</span>
-                        </button>
-                      )}
+                    </div>
+
+                    {/* Bottom Row: Auto-Pay Toggle + Pay/Paid + Edit + Delete */}
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
                       <button
                         type="button"
-                        onClick={() => onEditSub(s)}
-                        title="Edit recurring bill"
-                        className="m-icon-btn !w-7 !h-7"
+                        onClick={() => onToggleSubAutoPay(s)}
+                        title="Toggle automatic payment on billing day"
+                        className={`h-[30px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          s.auto_pay
+                            ? "bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]"
+                            : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
                       >
-                        <Pencil size={13.5} />
+                        <Zap size={11} />
+                        <span>{s.auto_pay ? "Auto-Pay On" : "Auto-Pay Off"}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteSub(s.id)}
-                        title="Remove"
-                        className="m-icon-btn !w-7 !h-7 hover:!text-[var(--red)]"
-                      >
-                        <Trash2 size={13.5} />
-                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {paid ? (
+                          <button
+                            type="button"
+                            disabled
+                            title="Already paid for this month"
+                            className="h-[30px] px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--green-soft)] border border-[var(--green)]/35 text-[var(--green)] inline-flex items-center gap-1 whitespace-nowrap cursor-not-allowed"
+                          >
+                            <CheckCircle2 size={12.5} />
+                            <span>Paid</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onPaySub(s)}
+                            title={`Mark paid for ${MONTHS_SHORT[activeMonth.month - 1]}`}
+                            className="h-[30px] px-3 rounded-lg text-[11px] font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-90"
+                          >
+                            <Check size={12.5} />
+                            <span>Pay</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onEditSub(s)}
+                          title="Edit recurring bill"
+                          className="m-icon-btn !w-[30px] !h-[30px]"
+                        >
+                          <Pencil size={13.5} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSub(s.id)}
+                          title="Remove"
+                          className="m-icon-btn !w-[30px] !h-[30px] hover:!text-[var(--red)]"
+                        >
+                          <Trash2 size={13.5} />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
