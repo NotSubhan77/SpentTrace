@@ -70,7 +70,7 @@ const HEADER_META: Record<TabId, { title: string; subtitle: string }> = {
   },
   settings: {
     title: "Settings",
-    subtitle: "9 Industry presets, global currencies, backups, Google Drive & in-app updates",
+    subtitle: "9 Industry presets, global currencies, OneDrive & cloud auto-backups, and updates",
   },
 };
 
@@ -627,34 +627,7 @@ export default function SpendTraceApp() {
                           setErrorBanner(null);
                           const res = await api.runAutoBackupNow();
                           applyNewState(res.state);
-                          return `Saved backup to ${res.dest}${
-                            res.cloudUploaded ? " & synced to Google Drive" : ""
-                          }`;
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                          return null;
-                        }
-                      }}
-                      onGdriveConnect={async () => {
-                        try {
-                          setErrorBanner(null);
-                          const res = await api.gdriveConnect();
-                          applyNewState(res.state);
-                          return `Connected Google Drive${res.email ? ` (${res.email})` : ""}!`;
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                          return null;
-                        }
-                      }}
-                      onGdriveDisconnect={() =>
-                        runMutation(() => api.gdriveDisconnect())
-                      }
-                      onUploadBackupGdrive={async () => {
-                        try {
-                          setErrorBanner(null);
-                          const res = await api.uploadBackupGdrive();
-                          applyNewState(res.state);
-                          return `Uploaded ${res.fileName} to Google Drive (SpendTrace Backups folder)`;
+                          return `Saved SQLite backup to ${res.dest}`;
                         } catch (e) {
                           setErrorBanner(String(e));
                           return null;

@@ -13,12 +13,9 @@ import {
   MapPin,
   RefreshCw,
   FolderOpen,
-  CloudUpload,
   HardDrive,
   ExternalLink,
   ShieldAlert,
-  Link2,
-  Unlink,
   Cloud,
 } from "lucide-react";
 import {
@@ -64,9 +61,6 @@ interface SettingsViewProps {
   onSetPref: (key: string, value: string) => Promise<void>;
   onPickBackupFolder: () => Promise<void>;
   onRunAutoBackupNow: () => Promise<string | null>;
-  onGdriveConnect: () => Promise<string | null>;
-  onGdriveDisconnect: () => Promise<void>;
-  onUploadBackupGdrive: () => Promise<string | null>;
   onCheckForUpdates: (repo?: string) => Promise<UpdateCheckResult | null>;
   onDownloadUpdate: (downloadUrl: string) => Promise<string | null>;
   onOpenExternal: (url: string) => Promise<void>;
@@ -90,9 +84,6 @@ export function SettingsView({
   onSetPref,
   onPickBackupFolder,
   onRunAutoBackupNow,
-  onGdriveConnect,
-  onGdriveDisconnect,
-  onUploadBackupGdrive,
   onCheckForUpdates,
   onDownloadUpdate,
   onOpenExternal,
@@ -114,8 +105,7 @@ export function SettingsView({
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
 
-  // Backup & Google Drive state
-  const [gdriveConnecting, setGdriveConnecting] = useState(false);
+  // Backup state
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
 
@@ -192,29 +182,6 @@ export function SettingsView({
     setBackupMsg(null);
     try {
       const msg = await onRunAutoBackupNow();
-      if (msg) setBackupMsg(msg);
-    } finally {
-      setBackupBusy(false);
-    }
-  };
-
-  const handleGdriveConnect = async () => {
-    setGdriveConnecting(true);
-    setBackupMsg("Opening Google Sign-In in your browser...");
-    try {
-      const msg = await onGdriveConnect();
-      if (msg) setBackupMsg(msg);
-      else setBackupMsg(null);
-    } finally {
-      setGdriveConnecting(false);
-    }
-  };
-
-  const handleGdriveUpload = async () => {
-    setBackupBusy(true);
-    setBackupMsg(null);
-    try {
-      const msg = await onUploadBackupGdrive();
       if (msg) setBackupMsg(msg);
     } finally {
       setBackupBusy(false);
@@ -661,12 +628,12 @@ export function SettingsView({
         )}
       </div>
 
-      {/* 5. Local Data, Scheduled Auto-Backup & Google Drive Cloud Sync */}
+      {/* 5. Local Data, OneDrive & Cloud Auto-Backup */}
       <div className="m-card p-5 space-y-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-0">
             <h2 className="text-[16px] font-bold text-[var(--text-primary)]">
-              Local Data, Auto-Backup &amp; Google Drive
+              Local Data &amp; Cloud Auto-Backup
             </h2>
             <p className="text-xs text-[var(--text-muted)] mt-0.5 font-mono truncate">
               SQLite: {state.db_path}
@@ -802,67 +769,9 @@ export function SettingsView({
               <span>Choose Folder</span>
             </button>
           </div>
-        </div>
-
-        {/* Direct "Sign in with Google Drive" (Consumer-Ready, Zero Developer Fields) */}
-        <div className="m-elevated p-4 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CloudUpload size={16} className="text-[var(--text-primary)] shrink-0" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[13.5px] font-semibold">Sign in with Google Drive</span>
-                {state.gdrive_connected && (
-                  <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]">
-                    Connected{state.gdrive_email ? ` • ${state.gdrive_email}` : ""}
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                {state.gdrive_connected
-                  ? "Automatically syncs SQLite backups directly to your Google Drive 'SpendTrace Backups' folder."
-                  : "Link your Google Drive account directly in one click — no desktop sync app required."}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            {state.gdrive_connected ? (
-              <>
-                <button
-                  type="button"
-                  disabled={backupBusy}
-                  onClick={handleGdriveUpload}
-                  className="m-btn-primary"
-                >
-                  <CloudUpload size={14} />
-                  <span>{backupBusy ? "Uploading..." : "Upload Now"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await onGdriveDisconnect();
-                    setBackupMsg("Disconnected Google Drive.");
-                  }}
-                  className="m-btn-secondary"
-                >
-                  <Unlink size={14} />
-                  <span>Disconnect</span>
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                disabled={gdriveConnecting}
-                onClick={handleGdriveConnect}
-                className="m-btn-primary"
-              >
-                <Link2 size={14} />
-                <span>
-                  {gdriveConnecting ? "Signing in with Google..." : "Sign in with Google Drive"}
-                </span>
-              </button>
-            )}
-          </div>
+          <p className="text-[11px] text-[var(--text-muted)]">
+            Every scheduled SQLite snapshot saved in your OneDrive / Cloud Drive folder automatically syncs to your cloud account.
+          </p>
         </div>
 
         {backupMsg && (
