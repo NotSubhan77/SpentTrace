@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — SpendTrace</title>
+  <style>
+    body {
+      margin: 0; padding: 48px 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #0b2439 0%, #050b14 65%);
+      color: #e2e8f0; line-height: 1.7;
+    }
+    .wrap {
+      max-width: 760px; margin: 0 auto; padding: 40px 36px; border-radius: 22px;
+      background: rgba(11, 22, 37, 0.78);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      box-shadow: 0 24px 60px rgba(0,0,0,0.5);
+    }
+    h1 { margin: 0 0 6px; font-size: 28px; color: #f8fafc; }
+    .meta { font-size: 13px; color: #7b96b2; margin-bottom: 28px; }
+    h2 { font-size: 17px; color: #38bdf8; margin: 26px 0 8px; }
+    p, li { font-size: 14.5px; color: #cbd5e1; }
+    a { color: #34d399; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>SpendTrace Privacy Policy</h1>
+    <div class="meta">Last updated: November 28, 2026 &bull; <a href="./">Back to SpendTrace</a></div>
+
+    <h2>1. Local-First Financial Data</h2>
+    <p>SpendTrace is a local-first desktop personal and business finance application. Your transactions, budgets, collections, invoices, and savings goals are stored locally on your own computer in an SQLite database. SpendTrace does not operate a central server that collects, sells, or shares your financial ledger.</p>
+
+    <h2>2. Google Sign-In &amp; Google Drive Cloud Backup</h2>
+    <p>When you choose to sign in with Google, SpendTrace requests only limited permissions:</p>
+    <ul>
+      <li><strong>Basic Profile &amp; Email (<code>openid</code>, <code>userinfo.email</code>, <code>userinfo.profile</code>)</strong>: Used solely to display your name, email address, and profile avatar inside the SpendTrace app.</li>
+      <li><strong>Google Drive App-Created Files (<code>https://www.googleapis.com/auth/drive.file</code>)</strong>: Used exclusively to upload and restore your own SQLite vault backups inside a dedicated <code>SpendTrace Backups</code> folder in your personal Google Drive. SpendTrace cannot view, read, or modify any other files in your Google Drive.</li>
+    </ul>
+    <p>OAuth tokens are stored locally on your device and can be revoked at any time by clicking <strong>Sign Out</strong> or <strong>Disconnect</strong> in SpendTrace Settings, or from your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">Google Account Permissions</a> page.</p>
+
+    <h2>3. AI Assistant</h2>
+    <p>When you explicitly submit a prompt to SpendTrace AI (such as Quick Log, AI Chat, or AI Analytics Conclusion), only the summary required to answer your request is sent to the AI model provider. SpendTrace never uses your financial records for advertising.</p>
+
+    <h2>4. Data Deletion &amp; Contact</h2>
+    <p>You control 100% of your data. You can delete your local database at any time via <strong>Settings &rarr; Backups &amp; Data &rarr; Reset to Blank</strong>, and delete your cloud backup files directly inside your Google Drive <code>SpendTrace Backups</code> folder. For questions, open an issue on <a href="https://github.com/NotSubhan77/SpentTrace" target="_blank" rel="noreferrer">GitHub</a>.</p>
+  </div>
+</body>
+</html>
