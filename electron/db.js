@@ -40,6 +40,75 @@ function detectGoogleDriveFolder() {
   return "";
 }
 
+/** Auto-detect all installed cloud sync drives on the user's computer (zero login needed). */
+function detectCloudDrives() {
+  const found = [];
+  const addIfExists = (id, name, candidates) => {
+    for (const dir of candidates) {
+      if (!dir) continue;
+      try {
+        if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
+          found.push({
+            id,
+            name,
+            backup_path: path.join(dir, "SpendTrace Backups"),
+          });
+          return;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  addIfExists("gdrive", "Google Drive", [
+    "G:\\My Drive",
+    "H:\\My Drive",
+    path.join(os.homedir(), "Google Drive", "My Drive"),
+    path.join(os.homedir(), "Google Drive"),
+  ]);
+  addIfExists("onedrive", "Microsoft OneDrive", [
+    process.env.OneDrive,
+    process.env.OneDriveConsumer,
+    process.env.OneDriveCommercial,
+    path.join(os.homedir(), "OneDrive"),
+  ]);
+  addIfExists("dropbox", "Dropbox", [path.join(os.homedir(), "Dropbox")]);
+  addIfExists("icloud", "iCloud Drive", [path.join(os.homedir(), "iCloudDrive")]);
+
+  return found;
+}
+
+/** Loads publisher-bundled Google OAuth Desktop credentials (shipped in release builds, gitignored from public repo). */
+function getPublisherGoogleOAuth() {
+  let clientId = (
+    process.env.SPENDTRACE_GDRIVE_CLIENT_ID ||
+    process.env.GOOGLE_OAUTH_CLIENT_ID ||
+    ""
+  ).trim();
+  let clientSecret = (
+    process.env.SPENDTRACE_GDRIVE_CLIENT_SECRET ||
+    process.env.GOOGLE_OAUTH_CLIENT_SECRET ||
+    ""
+  ).trim();
+
+  if (!clientId) {
+    const localCfgPath = path.join(__dirname, "oauth.local.json");
+    try {
+      if (fs.existsSync(localCfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(localCfgPath, "utf8"));
+        const block = parsed.installed || parsed.web || parsed;
+        clientId = String(block.googleClientId || block.client_id || "").trim();
+        clientSecret = String(block.googleClientSecret || block.client_secret || "").trim();
+      }
+    } catch {
+      // ignore invalid config
+    }
+  }
+
+  return { clientId, clientSecret };
+}
+
 /** Detect default currency symbol from OS locale & timezone (e.g. India -> ₹). */
 function detectLocationCurrency() {
   try {
@@ -1086,14 +1155,17 @@ class SpendTraceDb {
     const defaultMonthlyBudget = Number(this.getPref("default_monthly_budget") || 250000);
     const taxRatePct = Number(this.getPref("tax_rate_pct") || 20);
     const autoBackupDays = Number(this.getPref("auto_backup_days") || 0);
+    const detectedCloudDrives = detectCloudDrives();
     const autoBackupDir =
-      this.getPref("auto_backup_dir") || detectGoogleDriveFolder() || defaultBackupDir();
+      this.getPref("auto_backup_dir") ||
+      detectedCloudDrives[0]?.backup_path ||
+      defaultBackupDir();
     const lastBackupAt = this.getPref("last_backup_at") || "";
     const gdriveToken = this.getPref("gdrive_access_token") || "";
     const gdriveRefresh = this.getPref("gdrive_refresh_token") || "";
     const gdriveEmail = this.getPref("gdrive_email") || "";
-    const gdriveClientId =
-      this.getPref("gdrive_client_id") || process.env.GOOGLE_OAUTH_CLIENT_ID || "";
+    const pubOAuth = getPublisherGoogleOAuth();
+    const gdriveClientId = pubOAuth.clientId || this.getPref("gdrive_client_id") || "";
     const gdriveConnected = Boolean(gdriveRefresh || gdriveToken);
     const updateRepo = this.getPref("update_repo") || DEFAULT_UPDATE_REPO;
 
@@ -1110,6 +1182,7 @@ class SpendTraceDb {
       auto_backup_days: autoBackupDays,
       auto_backup_dir: autoBackupDir,
       detected_gdrive_dir: detectGoogleDriveFolder(),
+      detected_cloud_drives: detectedCloudDrives,
       last_backup_at: lastBackupAt,
       gdrive_token_configured: gdriveConnected,
       gdrive_connected: gdriveConnected,
@@ -1139,6 +1212,8 @@ module.exports = {
   defaultDbPath,
   defaultBackupDir,
   detectGoogleDriveFolder,
+  detectCloudDrives,
+  getPublisherGoogleOAuth,
   detectLocationCurrency,
   todayIntDate,
   currentMonthKey,

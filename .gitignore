@@ -4,6 +4,7 @@ out/
 dist/
 .env
 .env.local
+electron/oauth.local.json
 .out.txt
 .err.txt
 *.sqlite

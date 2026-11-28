@@ -19,9 +19,7 @@ import {
   ShieldAlert,
   Link2,
   Unlink,
-  FileJson,
-  ChevronDown,
-  ChevronUp,
+  Cloud,
 } from "lucide-react";
 import {
   AppStatePayload,
@@ -66,8 +64,6 @@ interface SettingsViewProps {
   onSetPref: (key: string, value: string) => Promise<void>;
   onPickBackupFolder: () => Promise<void>;
   onRunAutoBackupNow: () => Promise<string | null>;
-  onGdriveImportJson: () => Promise<string | null>;
-  onGdriveSaveClient: (clientId: string, clientSecret: string) => Promise<string | null>;
   onGdriveConnect: () => Promise<string | null>;
   onGdriveDisconnect: () => Promise<void>;
   onUploadBackupGdrive: () => Promise<string | null>;
@@ -94,8 +90,6 @@ export function SettingsView({
   onSetPref,
   onPickBackupFolder,
   onRunAutoBackupNow,
-  onGdriveImportJson,
-  onGdriveSaveClient,
   onGdriveConnect,
   onGdriveDisconnect,
   onUploadBackupGdrive,
@@ -122,15 +116,8 @@ export function SettingsView({
 
   // Backup & Google Drive state
   const [gdriveConnecting, setGdriveConnecting] = useState(false);
-  const [showGdriveSetup, setShowGdriveSetup] = useState(false);
-  const [clientIdInput, setClientIdInput] = useState(state.gdrive_client_id || "");
-  const [clientSecretInput, setClientSecretInput] = useState("");
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    setClientIdInput(state.gdrive_client_id || "");
-  }, [state.gdrive_client_id]);
 
   useEffect(() => {
     setBudgetStr((state.default_monthly_budget / 100).toFixed(2));
@@ -212,15 +199,8 @@ export function SettingsView({
   };
 
   const handleGdriveConnect = async () => {
-    if (!state.gdrive_client_configured) {
-      setShowGdriveSetup(true);
-      setBackupMsg(
-        "Import your Google Cloud Desktop OAuth JSON once below, then click Connect Google Drive."
-      );
-      return;
-    }
     setGdriveConnecting(true);
-    setBackupMsg("Waiting for Google Sign-In in your browser...");
+    setBackupMsg("Opening Google Sign-In in your browser...");
     try {
       const msg = await onGdriveConnect();
       if (msg) setBackupMsg(msg);
@@ -708,12 +688,14 @@ export function SettingsView({
           </div>
         </div>
 
-        {/* Scheduled Auto-Backup Cadence (1 / 7 / 14 / 30 days) */}
-        <div className="m-elevated p-4 space-y-3">
+        {/* 1-Click Cloud Drive Sync (OneDrive / Google Drive / Dropbox / iCloud) + Auto-Backup */}
+        <div className="m-elevated p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
-              <HardDrive size={15} className="text-[var(--text-secondary)]" />
-              <span className="text-[13.5px] font-semibold">Scheduled Auto-Backup</span>
+              <Cloud size={15} className="text-[var(--text-primary)]" />
+              <span className="text-[13.5px] font-semibold">
+                Cloud Drive Sync &amp; Scheduled Auto-Backup
+              </span>
             </div>
             <button
               type="button"
@@ -726,28 +708,89 @@ export function SettingsView({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {BACKUP_CADENCES.map((c) => {
-              const active = state.auto_backup_days === c.days;
-              return (
-                <button
-                  key={c.days}
-                  type="button"
-                  onClick={() => onSetPref("auto_backup_days", String(c.days))}
-                  className={`h-[32px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                    active
-                      ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
-                      : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {c.label}
-                </button>
-              );
-            })}
+          {/* Detected Cloud Drives on this PC (Zero Sign-In Required!) */}
+          {state.detected_cloud_drives && state.detected_cloud_drives.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+                Instant Cloud Drives on this PC
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {state.detected_cloud_drives.map((drive) => {
+                  const isActive =
+                    state.auto_backup_dir.toLowerCase() ===
+                    drive.backup_path.toLowerCase();
+                  return (
+                    <button
+                      key={drive.id}
+                      type="button"
+                      onClick={async () => {
+                        await onSetPref("auto_backup_dir", drive.backup_path);
+                        if (state.auto_backup_days === 0) {
+                          await onSetPref("auto_backup_days", "7");
+                        }
+                        setBackupMsg(
+                          `Cloud sync switched to ${drive.name} (${drive.backup_path})`
+                        );
+                      }}
+                      className={`p-3 rounded-[10px] border text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        isActive
+                          ? "bg-[var(--bg-card)] border-[var(--border-strong)]"
+                          : "bg-[var(--bg-card)]/60 border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                          {drive.name}
+                        </div>
+                        <div className="text-[10.5px] text-[var(--text-muted)] truncate">
+                          SpendTrace Backups folder
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 ${
+                          isActive
+                            ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
+                            : "bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {isActive ? "Active" : "Use Drive"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Auto-Backup Frequency */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+              Backup Frequency
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {BACKUP_CADENCES.map((c) => {
+                const active = state.auto_backup_days === c.days;
+                return (
+                  <button
+                    key={c.days}
+                    type="button"
+                    onClick={() => onSetPref("auto_backup_days", String(c.days))}
+                    className={`h-[32px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                      active
+                        ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
+                        : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap pt-1">
+          <div className="flex items-center gap-2 flex-wrap pt-0.5">
             <span className="text-xs text-[var(--text-muted)] font-mono truncate flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+              <HardDrive size={12} className="inline mr-1.5 opacity-70" />
               {state.auto_backup_dir || "Default Backups folder"}
             </span>
             <button
@@ -758,183 +801,68 @@ export function SettingsView({
               <FolderOpen size={14} />
               <span>Choose Folder</span>
             </button>
-            {state.detected_gdrive_dir && (
-              <button
-                type="button"
-                onClick={() => onSetPref("auto_backup_dir", state.detected_gdrive_dir)}
-                className="m-btn-secondary !h-[36px] !text-xs"
-                title={state.detected_gdrive_dir}
-              >
-                <CloudUpload size={14} />
-                <span>Use Google Drive Folder</span>
-              </button>
-            )}
           </div>
-          <p className="text-[11px] text-[var(--text-muted)]">
-            Tip: Pointing the backup folder to your Google Drive Desktop sync folder automatically syncs every scheduled SQLite snapshot to Google Drive.
-          </p>
         </div>
 
-        {/* Native Direct Google Drive Connection (Browser OAuth 2.0 + Auto-Refresh) */}
-        <div className="m-elevated p-4 space-y-3">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <CloudUpload size={16} className="text-[var(--text-primary)] shrink-0" />
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[13.5px] font-semibold">Google Drive Cloud Sync</span>
-                  {state.gdrive_connected ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]">
-                      Connected{state.gdrive_email ? ` • ${state.gdrive_email}` : ""}
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
-                      Not connected
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  {state.gdrive_connected
-                    ? "Automatically uploads SQLite snapshots to your Google Drive 'SpendTrace Backups' folder."
-                    : "Sign in directly with Google in your browser — stays connected & auto-syncs on your schedule."}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              {state.gdrive_connected ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={backupBusy}
-                    onClick={handleGdriveUpload}
-                    className="m-btn-primary"
-                  >
-                    <CloudUpload size={14} />
-                    <span>{backupBusy ? "Uploading..." : "Upload SQLite Now"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await onGdriveDisconnect();
-                      setBackupMsg("Disconnected Google Drive.");
-                    }}
-                    className="m-btn-secondary"
-                  >
-                    <Unlink size={14} />
-                    <span>Disconnect</span>
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={gdriveConnecting}
-                    onClick={handleGdriveConnect}
-                    className="m-btn-primary"
-                  >
-                    <Link2 size={14} />
-                    <span>
-                      {gdriveConnecting ? "Signing in with Google..." : "Connect Google Drive"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowGdriveSetup((v) => !v)}
-                    className="m-btn-secondary !px-3"
-                    title="One-time Google Cloud Desktop OAuth setup"
-                  >
-                    <span>App Setup</span>
-                    {showGdriveSetup ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {!state.gdrive_connected && (showGdriveSetup || !state.gdrive_client_configured) && (
-            <div className="p-3.5 rounded-[11px] bg-[var(--bg-card)] border border-[var(--border-subtle)] space-y-2.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-semibold text-[var(--text-primary)]">
-                  One-Time Google App Setup (enables direct Google Sign-In forever)
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenExternal("https://console.cloud.google.com/apis/credentials")
-                  }
-                  className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer underline"
-                >
-                  <span>Open Google Cloud Credentials</span>
-                  <ExternalLink size={11} />
-                </button>
-              </div>
-
-              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                In Google Cloud Console: enable <strong>Google Drive API</strong> → create an{" "}
-                <strong>OAuth Client ID (Desktop app)</strong> → click <strong>Download JSON</strong>{" "}
-                and import it below. No manual token pasting ever needed.
-              </p>
-
+        {/* Direct "Sign in with Google Drive" (Consumer-Ready, Zero Developer Fields) */}
+        <div className="m-elevated p-4 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CloudUpload size={16} className="text-[var(--text-primary)] shrink-0" />
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const msg = await onGdriveImportJson();
-                    if (msg) {
-                      setBackupMsg(msg);
-                      setShowGdriveSetup(false);
-                    }
-                  }}
-                  className="m-btn-secondary !h-[34px] !text-xs"
-                >
-                  <FileJson size={14} />
-                  <span>Import Google OAuth JSON</span>
-                </button>
-                {state.gdrive_client_configured && (
-                  <span className="text-[11px] font-semibold text-[var(--green)]">
-                    ✓ OAuth Desktop App linked — click Connect Google Drive above!
+                <span className="text-[13.5px] font-semibold">Sign in with Google Drive</span>
+                {state.gdrive_connected && (
+                  <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]">
+                    Connected{state.gdrive_email ? ` • ${state.gdrive_email}` : ""}
                   </span>
                 )}
               </div>
+              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                {state.gdrive_connected
+                  ? "Automatically syncs SQLite backups directly to your Google Drive 'SpendTrace Backups' folder."
+                  : "Link your Google Drive account directly in one click — no desktop sync app required."}
+              </p>
+            </div>
+          </div>
 
-              <div className="grid grid-cols-[1fr_1fr_auto] gap-2 pt-1">
-                <input
-                  type="text"
-                  value={clientIdInput}
-                  onChange={(e) => setClientIdInput(e.target.value)}
-                  placeholder="Or paste Desktop Client ID..."
-                  className="m-input !h-[34px] !text-xs"
-                />
-                <input
-                  type="password"
-                  value={clientSecretInput}
-                  onChange={(e) => setClientSecretInput(e.target.value)}
-                  placeholder="Client Secret (optional)"
-                  className="m-input !h-[34px] !text-xs"
-                />
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {state.gdrive_connected ? (
+              <>
+                <button
+                  type="button"
+                  disabled={backupBusy}
+                  onClick={handleGdriveUpload}
+                  className="m-btn-primary"
+                >
+                  <CloudUpload size={14} />
+                  <span>{backupBusy ? "Uploading..." : "Upload Now"}</span>
+                </button>
                 <button
                   type="button"
                   onClick={async () => {
-                    if (!clientIdInput.trim()) return;
-                    const msg = await onGdriveSaveClient(
-                      clientIdInput.trim(),
-                      clientSecretInput.trim()
-                    );
-                    if (msg) {
-                      setBackupMsg(msg);
-                      setClientSecretInput("");
-                      setShowGdriveSetup(false);
-                    }
+                    await onGdriveDisconnect();
+                    setBackupMsg("Disconnected Google Drive.");
                   }}
-                  className="m-btn-secondary !h-[34px] !px-3 !text-xs"
+                  className="m-btn-secondary"
                 >
-                  <Check size={13} />
-                  <span>Save</span>
+                  <Unlink size={14} />
+                  <span>Disconnect</span>
                 </button>
-              </div>
-            </div>
-          )}
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={gdriveConnecting}
+                onClick={handleGdriveConnect}
+                className="m-btn-primary"
+              >
+                <Link2 size={14} />
+                <span>
+                  {gdriveConnecting ? "Signing in with Google..." : "Sign in with Google Drive"}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
 
         {backupMsg && (

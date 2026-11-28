@@ -127,6 +127,12 @@ export interface ChatMessage {
   text: string;
 }
 
+export interface CloudDriveOption {
+  id: string;
+  name: string;
+  backup_path: string;
+}
+
 export interface AppStatePayload {
   app_version: string;
   update_repo: string;
@@ -140,6 +146,7 @@ export interface AppStatePayload {
   auto_backup_days: number;
   auto_backup_dir: string;
   detected_gdrive_dir: string;
+  detected_cloud_drives: CloudDriveOption[];
   last_backup_at: string;
   gdrive_token_configured: boolean;
   gdrive_connected: boolean;

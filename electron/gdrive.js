@@ -91,7 +91,7 @@ function errorHtml(msg) {
 async function connectGoogleDrive({ clientId, clientSecret, shell }) {
   if (!clientId || !clientId.trim()) {
     throw new Error(
-      "Google OAuth Desktop Client ID not configured yet. Click 'Import OAuth JSON' or 'Setup Google App' once to enable 1-click Google Sign-In."
+      "Direct Google Drive Sign-In isn't enabled in this build yet. Use OneDrive / Google Drive / Dropbox instant folder sync below — it syncs automatically with zero sign-in!"
     );
   }
 
@@ -230,13 +230,13 @@ async function connectGoogleDrive({ clientId, clientSecret, shell }) {
 /**
  * Returns a valid Google Drive access token, automatically refreshing via refresh_token when expired.
  */
-async function getValidAccessToken(db) {
+async function getValidAccessToken(db, publisherOAuth = null) {
   const accessToken = (db.getPref("gdrive_access_token") || "").trim();
   const refreshToken = (db.getPref("gdrive_refresh_token") || "").trim();
   const expiresAt = Number(db.getPref("gdrive_expires_at") || 0);
 
   if (!accessToken && !refreshToken) {
-    throw new Error("Google Drive is not connected. Click 'Connect Google Drive' in Settings.");
+    throw new Error("Google Drive is not connected. Click 'Sign in with Google Drive' in Settings.");
   }
 
   // Still valid for at least 2 minutes
@@ -250,12 +250,16 @@ async function getValidAccessToken(db) {
   }
 
   const clientId = (
+    (publisherOAuth && publisherOAuth.clientId) ||
     db.getPref("gdrive_client_id") ||
+    process.env.SPENDTRACE_GDRIVE_CLIENT_ID ||
     process.env.GOOGLE_OAUTH_CLIENT_ID ||
     ""
   ).trim();
   const clientSecret = (
+    (publisherOAuth && publisherOAuth.clientSecret) ||
     db.getPref("gdrive_client_secret") ||
+    process.env.SPENDTRACE_GDRIVE_CLIENT_SECRET ||
     process.env.GOOGLE_OAUTH_CLIENT_SECRET ||
     ""
   ).trim();

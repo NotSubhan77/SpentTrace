@@ -10,6 +10,8 @@ const {
   defaultDbPath,
   defaultBackupDir,
   detectGoogleDriveFolder,
+  detectCloudDrives,
+  getPublisherGoogleOAuth,
   detectLocationCurrency,
   todayIntDate,
   currentMonthKey,
@@ -121,8 +123,11 @@ async function performScheduledBackup(force = false) {
     return null;
   }
 
+  const detectedDrives = detectCloudDrives();
   const targetDir =
-    db.getPref("auto_backup_dir") || detectGoogleDriveFolder() || defaultBackupDir();
+    db.getPref("auto_backup_dir") ||
+    detectedDrives[0]?.backup_path ||
+    defaultBackupDir();
   const stamp = new Date().toISOString().slice(0, 10);
   const fileName = `spendtrace-backup-${stamp}.sqlite`;
   const dest = path.join(targetDir, fileName);
@@ -133,7 +138,7 @@ async function performScheduledBackup(force = false) {
   let cloudUploaded = false;
   if (db.getPref("gdrive_refresh_token") || db.getPref("gdrive_access_token")) {
     try {
-      const validToken = await getValidAccessToken(db);
+      const validToken = await getValidAccessToken(db, getPublisherGoogleOAuth());
       await uploadBackupToDriveFolder(validToken, dest, fileName);
       cloudUploaded = true;
     } catch {
@@ -421,16 +426,9 @@ function registerIpc() {
   });
 
   ipcMain.handle("gdrive_connect", async () => {
-    const clientId = (
-      db.getPref("gdrive_client_id") ||
-      process.env.GOOGLE_OAUTH_CLIENT_ID ||
-      ""
-    ).trim();
-    const clientSecret = (
-      db.getPref("gdrive_client_secret") ||
-      process.env.GOOGLE_OAUTH_CLIENT_SECRET ||
-      ""
-    ).trim();
+    const pub = getPublisherGoogleOAuth();
+    const clientId = (pub.clientId || db.getPref("gdrive_client_id") || "").trim();
+    const clientSecret = (pub.clientSecret || db.getPref("gdrive_client_secret") || "").trim();
     const session = await connectGoogleDrive({ clientId, clientSecret, shell });
     db.setPref("gdrive_access_token", session.access_token);
     if (session.refresh_token) {
@@ -455,7 +453,7 @@ function registerIpc() {
   });
 
   ipcMain.handle("upload_backup_gdrive", async () => {
-    const validToken = await getValidAccessToken(db);
+    const validToken = await getValidAccessToken(db, getPublisherGoogleOAuth());
     const stamp = new Date().toISOString().slice(0, 10);
     const fileName = `spendtrace-backup-${stamp}.sqlite`;
     const tmpPath = path.join(os.tmpdir(), fileName);
