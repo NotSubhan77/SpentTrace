@@ -4,6 +4,8 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -83,6 +85,20 @@ public class SpendTraceNativePlugin extends Plugin {
         if (s != null) {
             try { s.close(); } catch (Exception ignored) {}
         }
+    }
+
+    private HttpURLConnection openActiveConnection(String urlStr) throws Exception {
+        URL url = new URL(urlStr);
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network activeNet = cm.getActiveNetwork();
+                if (activeNet != null) {
+                    return (HttpURLConnection) activeNet.openConnection(url);
+                }
+            }
+        } catch (Exception ignored) {}
+        return (HttpURLConnection) url.openConnection();
     }
 
     /**
@@ -170,8 +186,8 @@ public class SpendTraceNativePlugin extends Plugin {
                         }
 
                         String html = authErr == null
-                                ? "<!doctype html><html><body style='background:#050508;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;margin:0'><div><h2 style='color:#a78bfa'>SpendTrace Connected!</h2><p style='color:#cbd5e1'>You can return to the SpendTrace app now.</p></div></body></html>"
-                                : "<!doctype html><html><body style='background:#050508;color:#fb7185;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;margin:0'><div><h2>Sign-In Cancelled</h2><p>Return to SpendTrace.</p></div></body></html>";
+                                ? "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='background:#050508;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;margin:0;padding:24px'><div><h2 style='color:#a78bfa;margin-bottom:8px'>SpendTrace Connected!</h2><p style='color:#cbd5e1;font-size:14px;margin-bottom:20px'>Returning to SpendTrace...</p><a href='spendtrace://oauth-done' style='display:inline-block;padding:12px 24px;border-radius:14px;background:#f8fafc;color:#07080b;font-weight:700;text-decoration:none;font-size:14px'>Open SpendTrace</a></div><script>setTimeout(function(){window.location.href='spendtrace://oauth-done';},180);</script></body></html>"
+                                : "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='background:#050508;color:#fb7185;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;margin:0;padding:24px'><div><h2>Sign-In Cancelled</h2><p style='color:#cbd5e1'>Return to SpendTrace.</p><a href='spendtrace://oauth-done' style='display:inline-block;margin-top:16px;padding:10px 20px;border-radius:12px;background:#1e2028;color:#fff;text-decoration:none'>Back to App</a></div></body></html>";
                         byte[] htmlBytes = html.getBytes(StandardCharsets.UTF_8);
                         OutputStream os = sock.getOutputStream();
                         String header = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + htmlBytes.length + "\r\nConnection: close\r\n\r\n";
@@ -187,21 +203,16 @@ public class SpendTraceNativePlugin extends Plugin {
 
                 closeActiveSocket();
 
-                // Bring SpendTrace back to foreground automatically
-                getActivity().runOnUiThread(() -> {
-                    try {
-                        Intent back = new Intent(getContext(), MainActivity.class);
-                        back.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                        getActivity().startActivity(back);
-                    } catch (Exception ignored) {}
-                });
+                // Wait until MainActivity returns to foreground so Android/OxygenOS unfreezes app DNS & networking!
+                MainActivity.waitUntilResumed(25000);
+                try { Thread.sleep(250); } catch (InterruptedException ignored) {}
 
                 if (authErr != null || authCode == null) {
                     call.reject(authErr != null ? authErr : "No authorization code received.");
                     return;
                 }
 
-                // Exchange code for tokens
+                // Exchange code for tokens (with retry on transient DNS/network wake)
                 StringBuilder form = new StringBuilder();
                 form.append("code=").append(URLEncoder.encode(authCode, "UTF-8"));
                 form.append("&client_id=").append(URLEncoder.encode(clientId, "UTF-8"));
@@ -211,27 +222,46 @@ public class SpendTraceNativePlugin extends Plugin {
                 form.append("&redirect_uri=").append(URLEncoder.encode(redirectUri, "UTF-8"));
                 form.append("&grant_type=authorization_code");
                 form.append("&code_verifier=").append(URLEncoder.encode(verifier, "UTF-8"));
+                byte[] formBytes = form.toString().getBytes(StandardCharsets.UTF_8);
 
-                HttpURLConnection tokenConn = (HttpURLConnection) new URL("https://oauth2.googleapis.com/token").openConnection();
-                tokenConn.setRequestMethod("POST");
-                tokenConn.setDoOutput(true);
-                tokenConn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-                try (OutputStream os = tokenConn.getOutputStream()) {
-                    os.write(form.toString().getBytes(StandardCharsets.UTF_8));
+                JSONObject tokenJson = null;
+                Exception lastNetErr = null;
+                for (int attempt = 0; attempt < 6; attempt++) {
+                    try {
+                        HttpURLConnection tokenConn = openActiveConnection("https://oauth2.googleapis.com/token");
+                        tokenConn.setRequestMethod("POST");
+                        tokenConn.setConnectTimeout(15000);
+                        tokenConn.setReadTimeout(15000);
+                        tokenConn.setDoOutput(true);
+                        tokenConn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                        try (OutputStream os = tokenConn.getOutputStream()) {
+                            os.write(formBytes);
+                        }
+                        int codeStatus = tokenConn.getResponseCode();
+                        String tokenRaw = readStream(codeStatus >= 200 && codeStatus < 300 ? tokenConn.getInputStream() : tokenConn.getErrorStream());
+                        if (codeStatus < 200 || codeStatus >= 300) {
+                            call.reject("Token exchange failed (" + codeStatus + "): " + tokenRaw);
+                            return;
+                        }
+                        tokenJson = new JSONObject(tokenRaw);
+                        break;
+                    } catch (java.net.UnknownHostException | java.net.SocketException netEx) {
+                        lastNetErr = netEx;
+                        try { Thread.sleep(700); } catch (InterruptedException ignored) {}
+                    }
                 }
-                int codeStatus = tokenConn.getResponseCode();
-                String tokenRaw = readStream(codeStatus >= 200 && codeStatus < 300 ? tokenConn.getInputStream() : tokenConn.getErrorStream());
-                if (codeStatus < 200 || codeStatus >= 300) {
-                    call.reject("Token exchange failed (" + codeStatus + "): " + tokenRaw);
-                    return;
+                if (tokenJson == null) {
+                    throw (lastNetErr != null ? lastNetErr : new Exception("Could not reach Google OAuth server."));
                 }
-                JSONObject tokenJson = new JSONObject(tokenRaw);
+
                 String accessToken = tokenJson.getString("access_token");
                 String refreshToken = tokenJson.optString("refresh_token", "");
                 long expiresIn = tokenJson.optLong("expires_in", 3500);
 
                 // Fetch Google user profile
-                HttpURLConnection userConn = (HttpURLConnection) new URL("https://www.googleapis.com/oauth2/v2/userinfo").openConnection();
+                HttpURLConnection userConn = openActiveConnection("https://www.googleapis.com/oauth2/v2/userinfo");
+                userConn.setConnectTimeout(15000);
+                userConn.setReadTimeout(15000);
                 userConn.setRequestProperty("Authorization", "Bearer " + accessToken);
                 String userRaw = readStream(userConn.getInputStream());
                 JSONObject userJson = new JSONObject(userRaw);
