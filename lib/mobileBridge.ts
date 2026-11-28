@@ -28,7 +28,7 @@ const PIN_HASH_KEY = "spendtrace_mobile_pin_hash_v1";
 const GDRIVE_TOKEN_KEY = "spendtrace_mobile_gdrive_tokens_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.15";
+const APP_VERSION = "0.00.16";
 
 type OtaProgressCb = (data: { percent: number; receivedBytes: number; totalBytes: number }) => void;
 const otaProgressListeners = new Set<OtaProgressCb>();

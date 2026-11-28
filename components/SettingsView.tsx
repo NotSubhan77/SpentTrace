@@ -213,6 +213,10 @@ export const SettingsView = React.memo(function SettingsView({
     setBudgetStr((state.default_monthly_budget / 100).toFixed(2));
   }, [state.default_monthly_budget]);
 
+  useEffect(() => {
+    setSyncMsg(null);
+  }, [state.linked_desktop?.lastSync]);
+
   const catSpendThisMonth = useMemo(() => {
     const start = monthStartDate(activeMonth);
     const end = monthEndDate(activeMonth);
@@ -309,9 +313,9 @@ export const SettingsView = React.memo(function SettingsView({
     : "Never";
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-[232px_1fr] gap-3.5 md:gap-4 h-full min-h-0 items-stretch pb-1">
-      {/* Left Multi-Page Settings Navigation Rail — Full Height on Desktop, Smooth Slider on Mobile */}
-      <div className="m-card p-2 md:p-3 md:h-full flex flex-col justify-between min-h-0">
+    <div className="flex flex-col md:grid md:grid-cols-[232px_1fr] gap-3.5 md:gap-4 md:h-full min-h-0 items-stretch pb-1">
+      {/* Left Multi-Page Settings Navigation Rail — Full Height on Desktop, Locked Slim Slider on Mobile */}
+      <div className="m-card p-2 md:p-3 shrink-0 md:h-full flex flex-col justify-between min-h-0">
         <div className="flex md:block items-center gap-1.5 md:space-y-1 overflow-x-auto no-scrollbar md:overflow-y-auto md:pr-0.5">
           <div className="hidden md:block px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
             Preferences
@@ -813,7 +817,11 @@ export const SettingsView = React.memo(function SettingsView({
                     onClick={handleWhatsAppStyleBackup}
                     className="m-btn-primary w-full sm:w-auto"
                   >
-                    <CloudUpload size={15} />
+                    {backupBusy ? (
+                      <RefreshCw size={15} className="animate-spin" />
+                    ) : (
+                      <CloudUpload size={15} />
+                    )}
                     <span>{backupBusy ? "Backing Up..." : "Back Up Now"}</span>
                   </button>
                   {state.gdrive_connected && (
@@ -824,12 +832,42 @@ export const SettingsView = React.memo(function SettingsView({
                       className="m-btn-secondary w-full sm:w-auto"
                       title="Restore your latest SpendTrace backup directly from Google Drive"
                     >
-                      <CloudDownload size={15} />
+                      <CloudDownload size={15} className={backupBusy ? "animate-bounce" : ""} />
                       <span>Restore from Drive</span>
                     </button>
                   )}
                 </div>
               </div>
+
+              {/* Animated Google Drive Sync Banner while Backing Up / Restoring */}
+              {backupBusy && (
+                <div className="p-3.5 rounded-[14px] bg-[var(--accent-soft)] border border-[var(--accent)]/40 space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full bg-[var(--accent)]/20 text-[var(--accent)] flex items-center justify-center shrink-0 animate-pulse">
+                      <CloudUpload size={18} className="animate-bounce" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-[var(--text-primary)]">
+                        {state.gdrive_connected
+                          ? "Syncing encrypted vault with Google Drive..."
+                          : "Saving local SpendTrace vault backup..."}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        Please keep SpendTrace open for a moment
+                      </div>
+                    </div>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                    <div
+                      className="h-full w-2/5 rounded-full drive-progress-bar"
+                      style={{
+                        background:
+                          "linear-gradient(90deg, var(--accent), #f472b6, var(--green))",
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Google Account Row */}
               <div className="pt-3.5 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">

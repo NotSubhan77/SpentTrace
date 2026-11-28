@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
-import { X, Camera, Keyboard, Wifi, CheckCircle2, AlertTriangle } from "lucide-react";
+import { X, Wifi, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
 
 export interface ParsedQrPair {
   host: string;
@@ -11,6 +11,9 @@ export interface ParsedQrPair {
   token?: string;
   name?: string;
 }
+
+const TRANSPARENT_POSTER =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 export function QrScannerModal({
   open,
@@ -27,14 +30,11 @@ export function QrScannerModal({
   const rafRef = useRef<number | null>(null);
   const busyRef = useRef(false);
 
-  const [mode, setMode] = useState<"camera" | "manual">("camera");
+  const [camReady, setCamReady] = useState(false);
   const [camError, setCamError] = useState<string | null>(null);
   const [pairing, setPairing] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-
-  const [hostInput, setHostInput] = useState("");
-  const [portInput, setPortInput] = useState("47821");
-  const [codeInput, setCodeInput] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
 
   const stopCamera = () => {
     if (rafRef.current) {
@@ -45,26 +45,51 @@ export function QrScannerModal({
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    setCamReady(false);
   };
 
   useEffect(() => {
-    if (!open || mode !== "camera") {
+    if (!open) {
       stopCamera();
       return;
     }
 
     let cancelled = false;
+    setCamReady(false);
     setCamError(null);
-    setStatusMsg("Point camera at the QR code on Windows SpendTrace");
+    setStatusMsg("Starting camera...");
     busyRef.current = false;
 
     const start = async () => {
       try {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error("Camera access is not available on this WebView — use Manual Code.");
+        // Request native Android CAMERA permission first so WebView getUserMedia never shows a blank/blocked feed
+        const cap = (window as unknown as {
+          Capacitor?: {
+            Plugins?: {
+              SpendTraceNative?: {
+                requestCameraPermission?: () => Promise<{ granted: boolean }>;
+              };
+            };
+          };
+        }).Capacitor;
+        if (cap?.Plugins?.SpendTraceNative?.requestCameraPermission) {
+          const perm = await cap.Plugins.SpendTraceNative.requestCameraPermission();
+          if (cancelled) return;
+          if (!perm.granted) {
+            throw new Error("Camera permission denied. Allow Camera access in Android Settings to scan QR codes.");
+          }
         }
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error("Camera access is not available on this device.");
+        }
+
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
           audio: false,
         });
         if (cancelled) {
@@ -76,6 +101,7 @@ export function QrScannerModal({
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
+        setStatusMsg("Point camera at the QR code on Windows SpendTrace");
 
         const tick = () => {
           if (cancelled || busyRef.current) return;
@@ -131,7 +157,7 @@ export function QrScannerModal({
           setCamError(
             e instanceof Error
               ? e.message
-              : "Could not start camera. Allow camera permission or use Manual Code."
+              : "Could not start camera. Please allow camera permission and retry."
           );
         }
       }
@@ -142,30 +168,9 @@ export function QrScannerModal({
       cancelled = true;
       stopCamera();
     };
-  }, [open, mode, onClose, onPairSubmit]);
+  }, [open, retryKey, onClose, onPairSubmit]);
 
   if (!open) return null;
-
-  const handleManualSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const h = hostInput.trim().replace(/^https?:\/\//i, "").split(":")[0];
-    const p = Number(portInput) || 47821;
-    const c = codeInput.trim();
-    if (!h || !/^\d{6}$/.test(c)) {
-      setCamError("Enter the Windows IP address (e.g. 192.168.1.5) and 6-digit pairing code.");
-      return;
-    }
-    setPairing(true);
-    setCamError(null);
-    try {
-      await onPairSubmit({ host: h, port: p, code: c });
-      onClose();
-    } catch (err) {
-      setCamError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setPairing(false);
-    }
-  };
 
   return (
     <div
@@ -199,118 +204,72 @@ export function QrScannerModal({
           </button>
         </div>
 
-        {/* Camera vs Manual Code Switcher */}
-        <div className="h-[38px] p-1 rounded-[11px] bg-[var(--bg-input)] border border-[var(--border-subtle)] grid grid-cols-2">
-          <button
-            type="button"
-            onClick={() => {
-              setCamError(null);
-              setMode("camera");
-            }}
-            className={`rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              mode === "camera"
-                ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
-                : "text-[var(--text-secondary)]"
-            }`}
-          >
-            <Camera size={13.5} />
-            <span>Scan QR Camera</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCamError(null);
-              setMode("manual");
-            }}
-            className={`rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              mode === "manual"
-                ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
-                : "text-[var(--text-secondary)]"
-            }`}
-          >
-            <Keyboard size={13.5} />
-            <span>Enter Code</span>
-          </button>
+        <div className="space-y-3">
+          <div className="relative w-full aspect-square max-h-[320px] mx-auto rounded-[20px] overflow-hidden bg-[#07080d] border border-[var(--border-strong)]">
+            <video
+              ref={videoRef}
+              poster={TRANSPARENT_POSTER}
+              autoPlay
+              playsInline
+              muted
+              onPlaying={() => setCamReady(true)}
+              className={`w-full h-full object-cover transition-opacity duration-200 ${
+                camReady ? "opacity-100" : "opacity-0"
+              }`}
+            />
+            <canvas ref={canvasRef} className="hidden" />
+
+            {/* Clean Liquid Glass Scanning Reticle (NO ugly default Android play icon!) */}
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="relative w-[70%] h-[70%] rounded-2xl border-2 border-[var(--accent)] shadow-[0_0_0_9999px_rgba(0,0,0,0.48)] overflow-hidden">
+                {!pairing && !camError && (
+                  <div
+                    className="qr-scan-beam absolute left-2 right-2 h-[2px] rounded-full"
+                    style={{
+                      background:
+                        "linear-gradient(90deg, transparent, var(--accent), #f472b6, transparent)",
+                      boxShadow: "0 0 12px var(--accent)",
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+
+            {!camReady && !camError && !pairing && (
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-secondary)]">
+                <RefreshCw size={20} className="text-[var(--accent)] animate-spin" />
+                <span>Opening camera...</span>
+              </div>
+            )}
+
+            {pairing && (
+              <div className="absolute inset-0 bg-black/80 flex flex-col items-center justify-center gap-2 text-white text-sm font-semibold">
+                <CheckCircle2 size={28} className="text-[var(--green)] animate-pulse" />
+                <span>{statusMsg || "Linking..."}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-center gap-1.5 text-xs text-[var(--text-muted)] text-center">
+            <Wifi size={13} className="text-[var(--accent)] shrink-0" />
+            <span>Keep phone &amp; Windows PC on the same Wi-Fi network</span>
+          </div>
         </div>
 
-        {mode === "camera" ? (
-          <div className="space-y-3">
-            <div className="relative w-full aspect-square max-h-[300px] mx-auto rounded-[18px] overflow-hidden bg-black border border-[var(--border-strong)]">
-              <video
-                ref={videoRef}
-                playsInline
-                muted
-                className="w-full h-full object-cover"
-              />
-              <canvas ref={canvasRef} className="hidden" />
-              {/* Glowing Violet Reticle */}
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="w-[68%] h-[68%] rounded-2xl border-2 border-[var(--accent)] shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
-              </div>
-              {pairing && (
-                <div className="absolute inset-0 bg-black/75 flex flex-col items-center justify-center gap-2 text-white text-sm font-semibold">
-                  <CheckCircle2 size={28} className="text-[var(--green)] animate-pulse" />
-                  <span>{statusMsg || "Linking..."}</span>
-                </div>
-              )}
-            </div>
-            <div className="flex items-center justify-center gap-1.5 text-xs text-[var(--text-muted)] text-center">
-              <Wifi size={13} className="text-[var(--accent)] shrink-0" />
-              <span>Keep phone &amp; Windows PC on the same Wi-Fi network</span>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleManualSubmit} className="space-y-3">
-            <div className="grid grid-cols-[1fr_92px] gap-2">
-              <div>
-                <label className="text-xs text-[var(--text-secondary)] block mb-1">
-                  Windows Wi-Fi IP
-                </label>
-                <input
-                  type="text"
-                  value={hostInput}
-                  onChange={(e) => setHostInput(e.target.value)}
-                  placeholder="192.168.1.5"
-                  className="m-input w-full"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-[var(--text-secondary)] block mb-1">Port</label>
-                <input
-                  type="number"
-                  value={portInput}
-                  onChange={(e) => setPortInput(e.target.value)}
-                  className="m-input w-full"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs text-[var(--text-secondary)] block mb-1">
-                6-Digit Pairing Code (shown on Windows)
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="123456"
-                className="m-input w-full text-center tracking-[0.35em] font-bold text-base"
-              />
-            </div>
-
-            <button type="submit" disabled={pairing} className="m-btn-primary w-full">
-              <CheckCircle2 size={15} />
-              <span>{pairing ? "Linking & Syncing..." : "Link & Unlock Windows PC"}</span>
-            </button>
-          </form>
-        )}
-
         {camError && (
-          <div className="p-3 rounded-xl bg-[var(--red-soft)] border border-[var(--red)]/35 text-xs text-[var(--red)] flex items-start gap-2">
-            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-            <span>{camError}</span>
+          <div className="space-y-2.5">
+            <div className="p-3 rounded-xl bg-[var(--red-soft)] border border-[var(--red)]/35 text-xs text-[var(--red)] flex items-start gap-2">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+              <span>{camError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRetryKey((k) => k + 1)}
+              className="m-btn-primary w-full"
+            >
+              <RefreshCw size={14} />
+              <span>Retry Camera</span>
+            </button>
           </div>
         )}
       </div>

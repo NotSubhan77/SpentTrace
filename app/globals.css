@@ -256,6 +256,34 @@ body.kb-open main {
   padding-bottom: 8px !important;
 }
 
+@keyframes driveSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.drive-progress-bar {
+  animation: driveSlide 1.35s ease-in-out infinite;
+}
+
+@keyframes qrScanLine {
+  0%, 100% {
+    transform: translateY(12px);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateY(170px);
+    opacity: 1;
+  }
+}
+
+.qr-scan-beam {
+  animation: qrScanLine 2.1s ease-in-out infinite;
+}
+
 /* Liquid Glass Primary Card — GPU-accelerated frosted surface (zero per-card backdrop-filter stalls!) */
 .m-card {
   position: relative;

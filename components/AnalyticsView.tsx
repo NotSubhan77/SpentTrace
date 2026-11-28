@@ -387,7 +387,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
             type="button"
             disabled={aiBusy}
             onClick={onGenerateConclusion}
-            className="m-btn-primary shrink-0"
+            className="m-btn-primary w-full sm:w-auto shrink-0"
           >
             <SpendTracePulseSvg size={14} />
             <span>

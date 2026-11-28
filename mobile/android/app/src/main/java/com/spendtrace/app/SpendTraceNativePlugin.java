@@ -1,9 +1,11 @@
 package com.spendtrace.app;
 
+import android.Manifest;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.Uri;
@@ -17,12 +19,16 @@ import android.util.Base64;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -44,8 +50,31 @@ import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Map;
 
-@CapacitorPlugin(name = "SpendTraceNative")
+@CapacitorPlugin(
+    name = "SpendTraceNative",
+    permissions = {
+        @Permission(alias = "camera", strings = { Manifest.permission.CAMERA })
+    }
+)
 public class SpendTraceNativePlugin extends Plugin {
+
+    @PluginMethod
+    public void requestCameraPermission(PluginCall call) {
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("camera", call, "cameraPermCallback");
+    }
+
+    @PermissionCallback
+    private void cameraPermCallback(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", getPermissionState("camera") == PermissionState.GRANTED);
+        call.resolve(ret);
+    }
 
     private volatile ServerSocket activeOAuthSocket = null;
     private WebView activePrintWebView = null;

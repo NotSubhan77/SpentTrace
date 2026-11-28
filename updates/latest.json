@@ -1,7 +1,7 @@
 {
-  "version": "0.00.15",
-  "notes": "SpendTrace v0.00.15 — Mobile UX Overhaul, Native Google Auth/Drive & PDF Export: | - Added Search button beside Calendar on mobile header | - Replaced 'More' with sleek horizontal Liquid Glass slider for all 7 menus (auto-hides when keyboard opens!) | - Compacted AI page for huge chat space & clean keyboard typing | - Full-width mobile Settings buttons, clean option sliders & removed extra AI key card in Linked Devices | - Native Android Google Sign-In, Google Drive Cloud Backup/Restore & Native Save-to-PDF / File Share",
+  "version": "0.00.16",
+  "notes": "SpendTrace v0.00.16 — Drive Backup Animation, QR Camera Scanner & Polish: | - Added live animated Google Drive backup progress banner & shimmer bar | - Made Generate AI Conclusion button full-width on mobile | - Fixed Linked Devices top Settings slider stretching bug | - Removed manual Enter Code tab from Link Windows PC (Scan QR only) | - Fixed ugly grey video play icon in QR scanner with native Camera permission + glowing violet laser beam",
   "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz",
-  "sizeBytes": 895401,
-  "publishedAt": "2026-11-28T16:50:19.082Z"
+  "sizeBytes": 896015,
+  "publishedAt": "2026-11-28T17:06:04.953Z"
 }
