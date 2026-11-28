@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SpendTrace — Smart Finance",
-  description: "Modern native personal & business finance desktop app built with Next.js, React, and Rust",
+  title: "SpendTrace — Universal Finance",
+  description: "Liquid Glass personal & business finance desktop app built with Next.js, React, Electron & SQLite",
 };
 
 export default function RootLayout({

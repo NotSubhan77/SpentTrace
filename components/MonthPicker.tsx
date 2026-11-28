@@ -85,28 +85,28 @@ export function MonthPicker({
         </span>
       )}
 
-      {/* Compact Fixed-Width Segmented Month Pill */}
+      {/* Compact Fixed-Width Segmented Liquid Glass Month Pill */}
       <div
-        className={`h-[36px] inline-flex items-center rounded-[10px] bg-[var(--bg-card)] border transition-colors ${
-          open ? "border-[var(--accent)]" : "border-[var(--border-subtle)]"
+        className={`h-[38px] inline-flex items-center rounded-full glass-pill transition-colors ${
+          open ? "!border-[var(--border-strong)]" : ""
         }`}
       >
         <button
           type="button"
           onClick={() => onChangeMonth(addMonths(activeMonth, -1))}
           title="Previous month"
-          className="h-full w-8 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-l-[9px] cursor-pointer transition-colors"
+          className="h-full w-9 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-l-full cursor-pointer transition-colors"
         >
           <ChevronLeft size={15} />
         </button>
 
-        <div className="w-px h-4 bg-[var(--border-subtle)]" />
+        <div className="w-px h-4 bg-[var(--border-outer)]" />
 
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           title="Open 12-Month Calendar Picker"
-          className="h-full px-3 flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors whitespace-nowrap"
+          className="h-full px-3.5 flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors whitespace-nowrap"
         >
           <Calendar size={14} className="text-[var(--accent)]" />
           <span>
@@ -120,13 +120,13 @@ export function MonthPicker({
           />
         </button>
 
-        <div className="w-px h-4 bg-[var(--border-subtle)]" />
+        <div className="w-px h-4 bg-[var(--border-outer)]" />
 
         <button
           type="button"
           onClick={() => onChangeMonth(addMonths(activeMonth, 1))}
           title="Next month"
-          className="h-full w-8 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-r-[9px] cursor-pointer transition-colors"
+          className="h-full w-9 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-r-full cursor-pointer transition-colors"
         >
           <ChevronRight size={15} />
         </button>
@@ -139,8 +139,9 @@ export function MonthPicker({
             initial={{ opacity: 0, y: -8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.97 }}
-            transition={{ duration: 0.16, ease: "easeOut" }}
-            className="absolute right-0 top-[44px] z-50 w-[364px] m-card p-4 shadow-2xl"
+            transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            style={{ background: "var(--bg-card-solid)" }}
+            className="absolute right-0 top-[46px] z-50 w-[364px] m-card p-4 shadow-2xl"
           >
             {/* Year Header */}
             <div className="flex items-center justify-between mb-3.5">

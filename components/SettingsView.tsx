@@ -267,8 +267,8 @@ export function SettingsView({
             <div className="h-[38px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center">
               {(
                 [
-                  ["dark", "Obsidian Black"],
-                  ["light", "Alabaster White"],
+                  ["dark", "Obsidian Glass"],
+                  ["light", "Alabaster Glass"],
                 ] as [AppTheme, string][]
               ).map(([t, lbl]) => (
                 <button

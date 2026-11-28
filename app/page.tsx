@@ -250,10 +250,17 @@ export default function SpendTraceApp() {
 
   return (
     <div className="h-screen w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
+      {/* Ambient Monochrome Specular Orbs for Real Liquid Glass Refraction */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div className="liquid-orb-1 absolute -top-28 left-[16%] w-[520px] h-[520px] rounded-full blur-[72px]" />
+        <div className="liquid-orb-2 absolute bottom-[-160px] right-[8%] w-[560px] h-[560px] rounded-full blur-[86px]" />
+        <div className="liquid-orb-3 absolute top-[34%] left-[48%] w-[420px] h-[420px] rounded-full blur-[90px]" />
+      </div>
+
       <StartupSplash visible={splash} />
 
       {state && (
-        <>
+        <div className="relative z-10 flex w-full h-full overflow-hidden">
           <Sidebar
             tab={tab}
             onSelectTab={setTab}
@@ -305,7 +312,7 @@ export default function SpendTraceApp() {
                     )
                   }
                   title="Hide or show amounts"
-                  className={`m-icon-btn !w-[36px] !h-[36px] !border !border-[var(--border-subtle)] !bg-[var(--bg-card)] ${
+                  className={`m-icon-btn !w-[38px] !h-[38px] !rounded-full glass-pill ${
                     state.privacy_mode
                       ? "!text-[var(--text-primary)] !border-[var(--border-strong)]"
                       : ""
@@ -321,8 +328,8 @@ export default function SpendTraceApp() {
                       api.setPref("theme", state.theme === "dark" ? "light" : "dark")
                     )
                   }
-                  title="Switch Obsidian Black / Alabaster White theme"
-                  className="m-icon-btn !w-[36px] !h-[36px] !border !border-[var(--border-subtle)] !bg-[var(--bg-card)]"
+                  title="Switch Obsidian Glass / Alabaster Glass theme"
+                  className="m-icon-btn !w-[38px] !h-[38px] !rounded-full glass-pill"
                 >
                   {state.theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
                 </button>
@@ -666,14 +673,14 @@ export default function SpendTraceApp() {
             </main>
           </div>
 
-          {/* Monochrome High-Contrast Bottom-Right Floating Action Button */}
+          {/* Liquid Glass High-Contrast Bottom-Right Floating Action Button */}
           <AnimatePresence>
             {tab !== "ai" && (
               <motion.button
                 initial={{ opacity: 0, scale: 0.85, y: 12 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.85, y: 12 }}
-                whileHover={{ scale: 1.04, y: -2 }}
+                whileHover={{ scale: 1.05, y: -2 }}
                 whileTap={{ scale: 0.96 }}
                 type="button"
                 onClick={() => {
@@ -681,8 +688,11 @@ export default function SpendTraceApp() {
                   setTxModalOpen(true);
                 }}
                 title="Log a new transaction"
-                style={{ boxShadow: "var(--fab-shadow)" }}
-                className="fixed bottom-6 right-6 z-40 h-[50px] px-5 rounded-full bg-[var(--accent-btn)] hover:bg-[var(--accent-btn-hover)] text-[var(--accent-btn-fg)] font-semibold text-[14px] inline-flex items-center gap-2 border border-[var(--border-strong)] cursor-pointer"
+                style={{
+                  background: "var(--glass-btn-bg)",
+                  boxShadow: "var(--fab-shadow)",
+                }}
+                className="fixed bottom-6 right-6 z-40 h-[52px] px-6 rounded-full text-[var(--accent-btn-fg)] font-semibold text-[14px] inline-flex items-center gap-2 border border-[var(--border-strong)] backdrop-blur-xl cursor-pointer"
               >
                 <Plus size={19} strokeWidth={2.5} />
                 <span>Add</span>
@@ -787,7 +797,7 @@ export default function SpendTraceApp() {
             onClose={() => setConfirmResetOpen(false)}
             onConfirm={() => runMutation(() => api.seedBlank())}
           />
-        </>
+        </div>
       )}
     </div>
   );

@@ -62,7 +62,7 @@ export function Sidebar({
   appVersion,
 }: SidebarProps) {
   return (
-    <aside className="w-[240px] shrink-0 h-full flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] px-3.5 py-4 backdrop-blur-xl select-none">
+    <aside className="w-[244px] shrink-0 h-[calc(100%-20px)] my-2.5 ml-2.5 rounded-[22px] flex flex-col glass-sidebar px-3.5 py-4 select-none">
       {/* 1. Brand Header */}
       <div className="flex items-center gap-2.5 px-1.5 mb-5 shrink-0">
         <SpendTraceLogo size={34} />
@@ -98,7 +98,8 @@ export function Sidebar({
                 <motion.div
                   layoutId="sidebarActivePill"
                   transition={{ type: "spring", stiffness: 440, damping: 34 }}
-                  className="absolute inset-0 rounded-[10px] bg-[var(--accent-soft)] border border-[var(--border-strong)]"
+                  style={{ boxShadow: "var(--glass-elevated-rim)" }}
+                  className="absolute inset-0 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--border-strong)] backdrop-blur-md"
                 />
               )}
               <span
@@ -127,7 +128,8 @@ export function Sidebar({
             <motion.div
               layoutId="sidebarActivePill"
               transition={{ type: "spring", stiffness: 440, damping: 34 }}
-              className="absolute inset-0 rounded-[10px] bg-[var(--accent-soft)] border border-[var(--border-strong)]"
+              style={{ boxShadow: "var(--glass-elevated-rim)" }}
+              className="absolute inset-0 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--border-strong)] backdrop-blur-md"
             />
           )}
           <span className="relative z-10">

@@ -36,22 +36,23 @@ function ModalShell({
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) onClose();
-          }}
-        >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ duration: 0.16 }}
-            className="w-full max-w-[460px] m-card p-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-md p-4"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) onClose();
+            }}
           >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: "spring", stiffness: 420, damping: 32 }}
+              style={{ background: "var(--bg-card-solid)" }}
+              className="w-full max-w-[460px] m-card p-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+            >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-[16px] font-bold text-[var(--text-primary)]">{title}</h3>
               <button type="button" onClick={onClose} className="m-icon-btn !w-8 !h-8">
