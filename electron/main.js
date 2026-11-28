@@ -32,6 +32,11 @@ const {
   downloadLatestBackupFromDrive,
   parseGoogleOAuthJson,
 } = require("./gdrive");
+const {
+  loginWithZovioEmail,
+  loginWithZovioBrowser,
+  cancelZovioBrowserLogin,
+} = require("./zovioAuth");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -752,6 +757,42 @@ function registerIpc() {
     if (typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://"))) {
       await shell.openExternal(url);
     }
+  });
+
+  // Zovio Authentication Handlers (Live Zovio Backend + Firebase Desktop SSO)
+  ipcMain.handle("zovio_login_email", async (_e, { emailOrUser, password }) => {
+    const res = await loginWithZovioEmail(emailOrUser, password);
+    db.setPref("zovio_user_json", JSON.stringify(res.user));
+    db.setPref("zovio_token", res.token || "");
+    db.setPref("auth_skipped", "0");
+    return { user: res.user, state: db.buildStatePayload() };
+  });
+
+  ipcMain.handle("zovio_login_browser", async () => {
+    const res = await loginWithZovioBrowser(shell);
+    db.setPref("zovio_user_json", JSON.stringify(res.user));
+    db.setPref("zovio_token", res.token || "");
+    db.setPref("auth_skipped", "0");
+    return { user: res.user, state: db.buildStatePayload() };
+  });
+
+  ipcMain.handle("zovio_cancel_browser_login", () => {
+    cancelZovioBrowserLogin();
+    return true;
+  });
+
+  ipcMain.handle("zovio_logout", () => {
+    cancelZovioBrowserLogin();
+    db.setPref("zovio_user_json", "");
+    db.setPref("zovio_token", "");
+    db.setPref("auth_skipped", "0");
+    return db.buildStatePayload();
+  });
+
+  ipcMain.handle("auth_skip_local", () => {
+    cancelZovioBrowserLogin();
+    db.setPref("auth_skipped", "1");
+    return db.buildStatePayload();
   });
 
   // AI Handlers

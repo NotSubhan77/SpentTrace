@@ -91,7 +91,7 @@ function errorHtml(msg) {
 async function connectGoogleDrive({ clientId, clientSecret, shell }) {
   if (!clientId || !clientId.trim()) {
     throw new Error(
-      "Direct Google Drive Sign-In isn't enabled in this build yet. Use OneDrive / Google Drive / Dropbox instant folder sync below — it syncs automatically with zero sign-in!"
+      "Direct Google Drive Sign-In isn't configured in this build yet."
     );
   }
 

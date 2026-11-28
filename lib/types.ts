@@ -155,6 +155,14 @@ export interface CloudDriveOption {
   backup_path: string;
 }
 
+export interface ZovioUser {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  avatar: string | null;
+}
+
 export interface AppStatePayload {
   app_version: string;
   update_repo: string;
@@ -176,6 +184,8 @@ export interface AppStatePayload {
   gdrive_email: string;
   gdrive_client_configured: boolean;
   gdrive_client_id: string;
+  zovio_user: ZovioUser | null;
+  auth_skipped: boolean;
   gemini_api_key: string;
   installed_presets: string[];
   categories: Category[];

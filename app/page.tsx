@@ -31,6 +31,7 @@ import { AnalyticsView } from "@/components/AnalyticsView";
 import { HubView } from "@/components/HubView";
 import { AiView } from "@/components/AiView";
 import { SettingsView } from "@/components/SettingsView";
+import { LoginView } from "@/components/LoginView";
 import {
   AmountModal,
   CategoryEditModal,
@@ -113,6 +114,7 @@ export default function SpendTraceApp() {
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [pendingUpdate, setPendingUpdate] = useState<UpdateCheckResult | null>(null);
+  const [showLoginOverride, setShowLoginOverride] = useState(false);
 
   const applyNewState = useCallback((next: AppStatePayload) => {
     setState(next);
@@ -303,6 +305,9 @@ export default function SpendTraceApp() {
   };
 
   const meta = HEADER_META[tab];
+  const shouldShowLogin = Boolean(
+    state && (showLoginOverride || (!state.zovio_user && !state.auth_skipped))
+  );
 
   return (
     <div className="h-screen w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
@@ -315,7 +320,38 @@ export default function SpendTraceApp() {
 
       <StartupSplash visible={splash} />
 
-      {state && (
+      {state && shouldShowLogin && (
+        <LoginView
+          theme={state.theme}
+          appVersion={state.app_version || "0.00.5"}
+          onToggleTheme={() =>
+            runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
+          }
+          onZovioBrowserLogin={async () => {
+            const res = await api.zovioLoginBrowser();
+            applyNewState(res.state);
+            setShowLoginOverride(false);
+          }}
+          onZovioCancelBrowser={async () => {
+            await api.zovioCancelBrowserLogin();
+          }}
+          onZovioEmailLogin={async (emailOrUser, password) => {
+            const res = await api.zovioLoginEmail(emailOrUser, password);
+            applyNewState(res.state);
+            setShowLoginOverride(false);
+          }}
+          onContinueLocal={async () => {
+            const next = await api.authSkipLocal();
+            applyNewState(next);
+            setShowLoginOverride(false);
+          }}
+          onOpenExternal={async (url) => {
+            await api.openExternalUrl(url);
+          }}
+        />
+      )}
+
+      {state && !shouldShowLogin && (
         <div className="relative z-10 flex w-full h-full overflow-hidden">
           <Sidebar
             tab={tab}
@@ -336,7 +372,9 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.4"}
+            appVersion={state.app_version || "0.00.5"}
+            zovioUser={state.zovio_user}
+            onOpenLogin={() => setShowLoginOverride(true)}
           />
 
           <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
@@ -766,6 +804,11 @@ export default function SpendTraceApp() {
                         } catch (e) {
                           setErrorBanner(String(e));
                         }
+                      }}
+                      onOpenLogin={() => setShowLoginOverride(true)}
+                      onZovioLogout={async () => {
+                        await runMutation(() => api.zovioLogout());
+                        setShowLoginOverride(true);
                       }}
                     />
                   )}

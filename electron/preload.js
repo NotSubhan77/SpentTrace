@@ -48,6 +48,12 @@ contextBridge.exposeInMainWorld("spendtrace", {
   gdriveDisconnect: () => ipcRenderer.invoke("gdrive_disconnect"),
   uploadBackupGdrive: () => ipcRenderer.invoke("upload_backup_gdrive"),
   gdriveRestoreLatest: () => ipcRenderer.invoke("gdrive_restore_latest"),
+  zovioLoginEmail: (emailOrUser, password) =>
+    ipcRenderer.invoke("zovio_login_email", { emailOrUser, password }),
+  zovioLoginBrowser: () => ipcRenderer.invoke("zovio_login_browser"),
+  zovioCancelBrowserLogin: () => ipcRenderer.invoke("zovio_cancel_browser_login"),
+  zovioLogout: () => ipcRenderer.invoke("zovio_logout"),
+  authSkipLocal: () => ipcRenderer.invoke("auth_skip_local"),
   checkForUpdates: (repo) => ipcRenderer.invoke("check_for_updates", { repo }),
   downloadAndInstallUpdate: (downloadUrl, fileName) =>
     ipcRenderer.invoke("download_and_install_update", { downloadUrl, fileName }),

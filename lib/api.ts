@@ -12,6 +12,7 @@ import {
   Subscription,
   UpdateCheckResult,
   WorkspacePresetKey,
+  ZovioUser,
 } from "./types";
 
 interface SpendTraceBridge {
@@ -87,6 +88,14 @@ interface SpendTraceBridge {
     modifiedTime: string;
     state: AppStatePayload;
   }>;
+  zovioLoginEmail: (
+    emailOrUser: string,
+    password: string
+  ) => Promise<{ user: ZovioUser; state: AppStatePayload }>;
+  zovioLoginBrowser: () => Promise<{ user: ZovioUser; state: AppStatePayload }>;
+  zovioCancelBrowserLogin: () => Promise<boolean>;
+  zovioLogout: () => Promise<AppStatePayload>;
+  authSkipLocal: () => Promise<AppStatePayload>;
   checkForUpdates: (repo?: string) => Promise<UpdateCheckResult>;
   downloadAndInstallUpdate: (
     downloadUrl: string,
@@ -168,6 +177,12 @@ export const api = {
   gdriveDisconnect: () => bridge().gdriveDisconnect(),
   uploadBackupGdrive: () => bridge().uploadBackupGdrive(),
   gdriveRestoreLatest: () => bridge().gdriveRestoreLatest(),
+  zovioLoginEmail: (emailOrUser: string, password: string) =>
+    bridge().zovioLoginEmail(emailOrUser, password),
+  zovioLoginBrowser: () => bridge().zovioLoginBrowser(),
+  zovioCancelBrowserLogin: () => bridge().zovioCancelBrowserLogin(),
+  zovioLogout: () => bridge().zovioLogout(),
+  authSkipLocal: () => bridge().authSkipLocal(),
   checkForUpdates: (repo?: string) => bridge().checkForUpdates(repo),
   downloadAndInstallUpdate: (downloadUrl: string, fileName?: string) =>
     bridge().downloadAndInstallUpdate(downloadUrl, fileName),

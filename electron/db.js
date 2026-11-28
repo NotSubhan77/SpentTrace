@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.4";
+const APP_DISPLAY_VERSION = "0.00.5";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 let cachedPublisherConfig = null;
@@ -1333,6 +1333,14 @@ class SpendTraceDb {
     const pubOAuth = getPublisherGoogleOAuth();
     const gdriveClientId = pubOAuth.clientId || this.getPref("gdrive_client_id") || "";
     const gdriveConnected = Boolean(gdriveRefresh || gdriveToken);
+    let zovioUser = null;
+    try {
+      const rawZ = this.getPref("zovio_user_json");
+      if (rawZ) zovioUser = JSON.parse(rawZ);
+    } catch {
+      zovioUser = null;
+    }
+    const authSkipped = this.getPref("auth_skipped") === "1";
     const updateRepo = DEFAULT_UPDATE_REPO;
     let dbSizeBytes = 0;
     try {
@@ -1367,6 +1375,8 @@ class SpendTraceDb {
       gdrive_email: gdriveEmail,
       gdrive_client_configured: Boolean(gdriveClientId),
       gdrive_client_id: gdriveClientId,
+      zovio_user: zovioUser,
+      auth_skipped: authSkipped,
       gemini_api_key: geminiKey,
       installed_presets: this.getInstalledPresets(),
       categories: this.getCategories(),

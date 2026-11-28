@@ -10,6 +10,7 @@ import {
   BriefcaseBusiness,
   Settings,
   Plus,
+  LogIn,
 } from "lucide-react";
 import {
   Collection,
@@ -18,6 +19,7 @@ import {
   MONTHS_SHORT,
   TabId,
   Cents,
+  ZovioUser,
   formatMoney,
 } from "@/lib/types";
 import { SpendTraceAiLogo, SpendTraceLogo } from "./BrandLogos";
@@ -36,6 +38,8 @@ interface SidebarProps {
   privacy: boolean;
   aiBusy: boolean;
   appVersion: string;
+  zovioUser: ZovioUser | null;
+  onOpenLogin: () => void;
 }
 
 const NAV_ITEMS: { id: TabId; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
@@ -60,6 +64,8 @@ export function Sidebar({
   privacy,
   aiBusy,
   appVersion,
+  zovioUser,
+  onOpenLogin,
 }: SidebarProps) {
   return (
     <aside className="w-[244px] shrink-0 h-[calc(100%-20px)] my-2.5 ml-2.5 rounded-[22px] flex flex-col glass-sidebar px-3.5 py-4 select-none">
@@ -186,8 +192,50 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* 4. Pinned Bottom Footer — Settings stacked cleanly below the amount card */}
+      {/* 4. Pinned Bottom Footer — Zovio Account chip, Amount card, and Settings directly below */}
       <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-col gap-2 shrink-0">
+        {zovioUser ? (
+          <button
+            type="button"
+            onClick={() => onSelectTab("settings")}
+            title={`Signed in with Zovio (${zovioUser.email})`}
+            className="w-full px-2.5 py-2 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-outer)] hover:border-[var(--border-strong)] flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+          >
+            <span className="w-7 h-7 rounded-full bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] text-[11px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
+              {zovioUser.avatar ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={zovioUser.avatar}
+                  alt={zovioUser.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                (zovioUser.name || "Z").charAt(0).toUpperCase()
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-semibold text-[var(--text-primary)] truncate leading-tight">
+                {zovioUser.name}
+              </div>
+              <div className="text-[10px] text-[var(--text-muted)] truncate">
+                Zovio &bull; @{zovioUser.username}
+              </div>
+            </div>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenLogin}
+            className="w-full h-[34px] px-3 rounded-[11px] bg-[var(--bg-elevated)] border border-[var(--border-outer)] hover:border-[var(--border-strong)] flex items-center justify-between text-[12px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+          >
+            <span className="flex items-center gap-2">
+              <LogIn size={13} />
+              <span>Sign in with Zovio</span>
+            </span>
+            <span className="text-[10px] text-[var(--text-muted)]">Local</span>
+          </button>
+        )}
+
         <div className="w-full px-3.5 py-2.5 rounded-[13px] m-elevated">
           <div className="text-[10.5px] text-[var(--text-muted)]">
             {MONTHS_SHORT[activeMonth.month - 1]} Left

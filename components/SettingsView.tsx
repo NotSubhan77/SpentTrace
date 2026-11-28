@@ -22,6 +22,9 @@ import {
   Tag,
   Database,
   ArrowUpCircle,
+  LogIn,
+  LogOut,
+  ShieldCheck,
 } from "lucide-react";
 import {
   AppStatePayload,
@@ -111,6 +114,8 @@ interface SettingsViewProps {
   onCheckForUpdates: () => Promise<UpdateCheckResult | null>;
   onDownloadUpdate: (downloadUrl: string) => Promise<string | null>;
   onOpenExternal: (url: string) => Promise<void>;
+  onOpenLogin: () => void;
+  onZovioLogout: () => Promise<void>;
 }
 
 function formatFileSize(bytes: number): string {
@@ -144,6 +149,8 @@ export const SettingsView = React.memo(function SettingsView({
   onCheckForUpdates,
   onDownloadUpdate,
   onOpenExternal,
+  onOpenLogin,
+  onZovioLogout,
 }: SettingsViewProps) {
   const [section, setSection] = useState<SettingsPageId>("general");
 
@@ -318,6 +325,63 @@ export const SettingsView = React.memo(function SettingsView({
             </div>
 
             <div className="space-y-4 text-[13px]">
+              {/* Zovio Account Card */}
+              <div className="m-elevated p-4 flex items-center justify-between gap-4 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden">
+                    {state.zovio_user ? (
+                      state.zovio_user.avatar ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={state.zovio_user.avatar}
+                          alt={state.zovio_user.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        (state.zovio_user.name || "Z").charAt(0).toUpperCase()
+                      )
+                    ) : (
+                      <ShieldCheck size={18} />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[var(--text-primary)] truncate">
+                        {state.zovio_user ? state.zovio_user.name : "Zovio Account"}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                        {state.zovio_user ? "Signed in" : "Local Mode"}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                      {state.zovio_user
+                        ? `@${state.zovio_user.username} • ${state.zovio_user.email}`
+                        : "Sign in with your Zovio account or continue using SpendTrace offline"}
+                    </div>
+                  </div>
+                </div>
+
+                {state.zovio_user ? (
+                  <button
+                    type="button"
+                    onClick={onZovioLogout}
+                    className="m-btn-secondary !h-[36px] !text-xs shrink-0"
+                  >
+                    <LogOut size={13} />
+                    <span>Sign Out</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenLogin}
+                    className="m-btn-primary !h-[36px] !text-xs shrink-0"
+                  >
+                    <LogIn size={13} />
+                    <span>Sign in with Zovio</span>
+                  </button>
+                )}
+              </div>
+
               {/* Theme */}
               <div className="m-elevated p-4 flex items-center justify-between gap-4 flex-wrap">
                 <div>
