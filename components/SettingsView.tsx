@@ -17,6 +17,11 @@ import {
   HardDrive,
   ExternalLink,
   ShieldAlert,
+  Link2,
+  Unlink,
+  FileJson,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import {
   AppStatePayload,
@@ -61,7 +66,11 @@ interface SettingsViewProps {
   onSetPref: (key: string, value: string) => Promise<void>;
   onPickBackupFolder: () => Promise<void>;
   onRunAutoBackupNow: () => Promise<string | null>;
-  onUploadBackupGdrive: (token: string) => Promise<string | null>;
+  onGdriveImportJson: () => Promise<string | null>;
+  onGdriveSaveClient: (clientId: string, clientSecret: string) => Promise<string | null>;
+  onGdriveConnect: () => Promise<string | null>;
+  onGdriveDisconnect: () => Promise<void>;
+  onUploadBackupGdrive: () => Promise<string | null>;
   onCheckForUpdates: (repo?: string) => Promise<UpdateCheckResult | null>;
   onDownloadUpdate: (downloadUrl: string) => Promise<string | null>;
   onOpenExternal: (url: string) => Promise<void>;
@@ -85,6 +94,10 @@ export function SettingsView({
   onSetPref,
   onPickBackupFolder,
   onRunAutoBackupNow,
+  onGdriveImportJson,
+  onGdriveSaveClient,
+  onGdriveConnect,
+  onGdriveDisconnect,
   onUploadBackupGdrive,
   onCheckForUpdates,
   onDownloadUpdate,
@@ -108,10 +121,16 @@ export function SettingsView({
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
 
   // Backup & Google Drive state
-  const [gdriveToken, setGdriveToken] = useState("");
-  const [revealToken, setRevealToken] = useState(false);
+  const [gdriveConnecting, setGdriveConnecting] = useState(false);
+  const [showGdriveSetup, setShowGdriveSetup] = useState(false);
+  const [clientIdInput, setClientIdInput] = useState(state.gdrive_client_id || "");
+  const [clientSecretInput, setClientSecretInput] = useState("");
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setClientIdInput(state.gdrive_client_id || "");
+  }, [state.gdrive_client_id]);
 
   useEffect(() => {
     setBudgetStr((state.default_monthly_budget / 100).toFixed(2));
@@ -192,11 +211,30 @@ export function SettingsView({
     }
   };
 
+  const handleGdriveConnect = async () => {
+    if (!state.gdrive_client_configured) {
+      setShowGdriveSetup(true);
+      setBackupMsg(
+        "Import your Google Cloud Desktop OAuth JSON once below, then click Connect Google Drive."
+      );
+      return;
+    }
+    setGdriveConnecting(true);
+    setBackupMsg("Waiting for Google Sign-In in your browser...");
+    try {
+      const msg = await onGdriveConnect();
+      if (msg) setBackupMsg(msg);
+      else setBackupMsg(null);
+    } finally {
+      setGdriveConnecting(false);
+    }
+  };
+
   const handleGdriveUpload = async () => {
     setBackupBusy(true);
     setBackupMsg(null);
     try {
-      const msg = await onUploadBackupGdrive(gdriveToken.trim());
+      const msg = await onUploadBackupGdrive();
       if (msg) setBackupMsg(msg);
     } finally {
       setBackupBusy(false);
@@ -737,62 +775,166 @@ export function SettingsView({
           </p>
         </div>
 
-        {/* Direct Google Drive Cloud Upload (REST API v3) */}
+        {/* Native Direct Google Drive Connection (Browser OAuth 2.0 + Auto-Refresh) */}
         <div className="m-elevated p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <CloudUpload size={15} className="text-[var(--text-secondary)]" />
-              <span className="text-[13.5px] font-semibold">Direct Google Drive Upload</span>
-              {state.gdrive_token_configured && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)]">
-                  Token Saved
-                </span>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CloudUpload size={16} className="text-[var(--text-primary)] shrink-0" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[13.5px] font-semibold">Google Drive Cloud Sync</span>
+                  {state.gdrive_connected ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]">
+                      Connected{state.gdrive_email ? ` • ${state.gdrive_email}` : ""}
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                      Not connected
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  {state.gdrive_connected
+                    ? "Automatically uploads SQLite snapshots to your Google Drive 'SpendTrace Backups' folder."
+                    : "Sign in directly with Google in your browser — stays connected & auto-syncs on your schedule."}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {state.gdrive_connected ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={backupBusy}
+                    onClick={handleGdriveUpload}
+                    className="m-btn-primary"
+                  >
+                    <CloudUpload size={14} />
+                    <span>{backupBusy ? "Uploading..." : "Upload SQLite Now"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onGdriveDisconnect();
+                      setBackupMsg("Disconnected Google Drive.");
+                    }}
+                    className="m-btn-secondary"
+                  >
+                    <Unlink size={14} />
+                    <span>Disconnect</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={gdriveConnecting}
+                    onClick={handleGdriveConnect}
+                    className="m-btn-primary"
+                  >
+                    <Link2 size={14} />
+                    <span>
+                      {gdriveConnecting ? "Signing in with Google..." : "Connect Google Drive"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowGdriveSetup((v) => !v)}
+                    className="m-btn-secondary !px-3"
+                    title="One-time Google Cloud Desktop OAuth setup"
+                  >
+                    <span>App Setup</span>
+                    {showGdriveSetup ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+                </>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                onOpenExternal("https://developers.google.com/oauthplayground/")
-              }
-              className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer underline"
-            >
-              <span>Get OAuth Token (drive.file)</span>
-              <ExternalLink size={11} />
-            </button>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative flex-1 min-w-[240px]">
-              <input
-                type={revealToken ? "text" : "password"}
-                value={gdriveToken}
-                onChange={(e) => setGdriveToken(e.target.value)}
-                placeholder={
-                  state.gdrive_token_configured
-                    ? "Saved Google Drive OAuth token (paste new token to replace)"
-                    : "Paste Google Drive OAuth 2.0 access token..."
-                }
-                className="m-input w-full"
-              />
+          {!state.gdrive_connected && (showGdriveSetup || !state.gdrive_client_configured) && (
+            <div className="p-3.5 rounded-[11px] bg-[var(--bg-card)] border border-[var(--border-subtle)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  One-Time Google App Setup (enables direct Google Sign-In forever)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenExternal("https://console.cloud.google.com/apis/credentials")
+                  }
+                  className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer underline"
+                >
+                  <span>Open Google Cloud Credentials</span>
+                  <ExternalLink size={11} />
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                In Google Cloud Console: enable <strong>Google Drive API</strong> → create an{" "}
+                <strong>OAuth Client ID (Desktop app)</strong> → click <strong>Download JSON</strong>{" "}
+                and import it below. No manual token pasting ever needed.
+              </p>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const msg = await onGdriveImportJson();
+                    if (msg) {
+                      setBackupMsg(msg);
+                      setShowGdriveSetup(false);
+                    }
+                  }}
+                  className="m-btn-secondary !h-[34px] !text-xs"
+                >
+                  <FileJson size={14} />
+                  <span>Import Google OAuth JSON</span>
+                </button>
+                {state.gdrive_client_configured && (
+                  <span className="text-[11px] font-semibold text-[var(--green)]">
+                    ✓ OAuth Desktop App linked — click Connect Google Drive above!
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-[1fr_1fr_auto] gap-2 pt-1">
+                <input
+                  type="text"
+                  value={clientIdInput}
+                  onChange={(e) => setClientIdInput(e.target.value)}
+                  placeholder="Or paste Desktop Client ID..."
+                  className="m-input !h-[34px] !text-xs"
+                />
+                <input
+                  type="password"
+                  value={clientSecretInput}
+                  onChange={(e) => setClientSecretInput(e.target.value)}
+                  placeholder="Client Secret (optional)"
+                  className="m-input !h-[34px] !text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!clientIdInput.trim()) return;
+                    const msg = await onGdriveSaveClient(
+                      clientIdInput.trim(),
+                      clientSecretInput.trim()
+                    );
+                    if (msg) {
+                      setBackupMsg(msg);
+                      setClientSecretInput("");
+                      setShowGdriveSetup(false);
+                    }
+                  }}
+                  className="m-btn-secondary !h-[34px] !px-3 !text-xs"
+                >
+                  <Check size={13} />
+                  <span>Save</span>
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setRevealToken((v) => !v)}
-              className="m-icon-btn !w-[38px] !h-[38px] !border !border-[var(--border-subtle)]"
-              title="Show / Hide token"
-            >
-              {revealToken ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
-            <button
-              type="button"
-              disabled={backupBusy}
-              onClick={handleGdriveUpload}
-              className="m-btn-primary"
-            >
-              <CloudUpload size={14} />
-              <span>{backupBusy ? "Uploading..." : "Upload SQLite to Google Drive"}</span>
-            </button>
-          </div>
+          )}
         </div>
 
         {backupMsg && (

@@ -142,6 +142,10 @@ export interface AppStatePayload {
   detected_gdrive_dir: string;
   last_backup_at: string;
   gdrive_token_configured: boolean;
+  gdrive_connected: boolean;
+  gdrive_email: string;
+  gdrive_client_configured: boolean;
+  gdrive_client_id: string;
   gemini_api_key: string;
   installed_presets: string[];
   categories: Category[];

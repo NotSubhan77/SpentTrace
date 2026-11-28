@@ -64,7 +64,17 @@ interface SpendTraceBridge {
     timestamp: string;
     state: AppStatePayload;
   }>;
-  uploadBackupGdrive: (accessToken: string) => Promise<{
+  gdriveImportOAuthJson: () => Promise<AppStatePayload | null>;
+  gdriveSaveOAuthClient: (
+    clientId: string,
+    clientSecret: string
+  ) => Promise<AppStatePayload>;
+  gdriveConnect: () => Promise<{
+    email: string;
+    state: AppStatePayload;
+  }>;
+  gdriveDisconnect: () => Promise<AppStatePayload>;
+  uploadBackupGdrive: () => Promise<{
     fileId: string;
     fileName: string;
     state: AppStatePayload;
@@ -140,7 +150,12 @@ export const api = {
   restoreDbDialog: () => bridge().restoreDbDialog(),
   pickBackupFolder: () => bridge().pickBackupFolder(),
   runAutoBackupNow: () => bridge().runAutoBackupNow(),
-  uploadBackupGdrive: (accessToken: string) => bridge().uploadBackupGdrive(accessToken),
+  gdriveImportOAuthJson: () => bridge().gdriveImportOAuthJson(),
+  gdriveSaveOAuthClient: (clientId: string, clientSecret: string) =>
+    bridge().gdriveSaveOAuthClient(clientId, clientSecret),
+  gdriveConnect: () => bridge().gdriveConnect(),
+  gdriveDisconnect: () => bridge().gdriveDisconnect(),
+  uploadBackupGdrive: () => bridge().uploadBackupGdrive(),
   checkForUpdates: (repo?: string) => bridge().checkForUpdates(repo),
   downloadAndInstallUpdate: (downloadUrl: string, fileName?: string) =>
     bridge().downloadAndInstallUpdate(downloadUrl, fileName),

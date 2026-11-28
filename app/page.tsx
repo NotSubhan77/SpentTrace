@@ -635,12 +635,51 @@ export default function SpendTraceApp() {
                           return null;
                         }
                       }}
-                      onUploadBackupGdrive={async (token) => {
+                      onGdriveImportJson={async () => {
                         try {
                           setErrorBanner(null);
-                          const res = await api.uploadBackupGdrive(token);
+                          const next = await api.gdriveImportOAuthJson();
+                          if (next) {
+                            applyNewState(next);
+                            return "Google OAuth Desktop JSON imported — click Connect Google Drive!";
+                          }
+                          return null;
+                        } catch (e) {
+                          setErrorBanner(String(e));
+                          return null;
+                        }
+                      }}
+                      onGdriveSaveClient={async (clientId, clientSecret) => {
+                        try {
+                          setErrorBanner(null);
+                          const next = await api.gdriveSaveOAuthClient(clientId, clientSecret);
+                          applyNewState(next);
+                          return "Google App credentials saved — click Connect Google Drive!";
+                        } catch (e) {
+                          setErrorBanner(String(e));
+                          return null;
+                        }
+                      }}
+                      onGdriveConnect={async () => {
+                        try {
+                          setErrorBanner(null);
+                          const res = await api.gdriveConnect();
                           applyNewState(res.state);
-                          return `Uploaded ${res.fileName} to Google Drive`;
+                          return `Connected Google Drive${res.email ? ` (${res.email})` : ""}!`;
+                        } catch (e) {
+                          setErrorBanner(String(e));
+                          return null;
+                        }
+                      }}
+                      onGdriveDisconnect={() =>
+                        runMutation(() => api.gdriveDisconnect())
+                      }
+                      onUploadBackupGdrive={async () => {
+                        try {
+                          setErrorBanner(null);
+                          const res = await api.uploadBackupGdrive();
+                          applyNewState(res.state);
+                          return `Uploaded ${res.fileName} to Google Drive (SpendTrace Backups folder)`;
                         } catch (e) {
                           setErrorBanner(String(e));
                           return null;

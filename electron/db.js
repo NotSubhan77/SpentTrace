@@ -1090,6 +1090,11 @@ class SpendTraceDb {
       this.getPref("auto_backup_dir") || detectGoogleDriveFolder() || defaultBackupDir();
     const lastBackupAt = this.getPref("last_backup_at") || "";
     const gdriveToken = this.getPref("gdrive_access_token") || "";
+    const gdriveRefresh = this.getPref("gdrive_refresh_token") || "";
+    const gdriveEmail = this.getPref("gdrive_email") || "";
+    const gdriveClientId =
+      this.getPref("gdrive_client_id") || process.env.GOOGLE_OAUTH_CLIENT_ID || "";
+    const gdriveConnected = Boolean(gdriveRefresh || gdriveToken);
     const updateRepo = this.getPref("update_repo") || DEFAULT_UPDATE_REPO;
 
     return {
@@ -1106,7 +1111,11 @@ class SpendTraceDb {
       auto_backup_dir: autoBackupDir,
       detected_gdrive_dir: detectGoogleDriveFolder(),
       last_backup_at: lastBackupAt,
-      gdrive_token_configured: Boolean(gdriveToken),
+      gdrive_token_configured: gdriveConnected,
+      gdrive_connected: gdriveConnected,
+      gdrive_email: gdriveEmail,
+      gdrive_client_configured: Boolean(gdriveClientId),
+      gdrive_client_id: gdriveClientId,
       gemini_api_key: geminiKey,
       installed_presets: this.getInstalledPresets(),
       categories: this.getCategories(),

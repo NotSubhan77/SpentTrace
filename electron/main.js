@@ -21,6 +21,12 @@ const {
   aiGenerateCollectionStatuses,
 } = require("./ai");
 const { exportExpensesCsv, importExpensesCsv } = require("./csv");
+const {
+  connectGoogleDrive,
+  getValidAccessToken,
+  uploadBackupToDriveFolder,
+  parseGoogleOAuthJson,
+} = require("./gdrive");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -102,45 +108,7 @@ function compareSemver(a, b) {
   return 0;
 }
 
-/** Upload a SQLite backup directly to Google Drive via REST API v3 multipart upload. */
-async function uploadSqliteToGoogleDrive(accessToken, filePath, fileName) {
-  if (!accessToken || !accessToken.trim()) {
-    throw new Error("No Google Drive Access Token saved.");
-  }
-  const fileBuf = fs.readFileSync(filePath);
-  const boundary = "spendtrace_boundary_" + Date.now();
-  const meta = JSON.stringify({
-    name: fileName,
-    mimeType: "application/x-sqlite3",
-    description: "SpendTrace automated SQLite backup",
-  });
-
-  const head = Buffer.from(
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/x-sqlite3\r\n\r\n`,
-    "utf8"
-  );
-  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, "utf8");
-  const body = Buffer.concat([head, fileBuf, tail]);
-
-  const resp = await fetch(
-    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken.trim()}`,
-        "Content-Type": `multipart/related; boundary=${boundary}`,
-      },
-      body,
-    }
-  );
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`Google Drive upload failed (HTTP ${resp.status}): ${errText.slice(0, 160)}`);
-  }
-  return resp.json();
-}
-
-/** Runs an automated backup (to local/Drive sync folder + optional Google Drive cloud token). */
+/** Runs an automated backup (to local/Drive sync folder + connected Google Drive account). */
 async function performScheduledBackup(force = false) {
   if (!db) return null;
   const days = Number(db.getPref("auto_backup_days") || 0);
@@ -161,15 +129,15 @@ async function performScheduledBackup(force = false) {
 
   db.backupTo(dest);
 
-  // Also upload to Google Drive Cloud if an OAuth token is saved
-  const gdriveToken = db.getPref("gdrive_access_token") || "";
+  // Also upload automatically to connected Google Drive ("SpendTrace Backups" folder)
   let cloudUploaded = false;
-  if (gdriveToken.trim()) {
+  if (db.getPref("gdrive_refresh_token") || db.getPref("gdrive_access_token")) {
     try {
-      await uploadSqliteToGoogleDrive(gdriveToken, dest, fileName);
+      const validToken = await getValidAccessToken(db);
+      await uploadBackupToDriveFolder(validToken, dest, fileName);
       cloudUploaded = true;
     } catch {
-      // keep local/Drive-folder backup intact even if cloud token expired
+      // keep local/Drive-folder backup intact even if offline
     }
   }
 
@@ -433,22 +401,67 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle("upload_backup_gdrive", async (_e, { accessToken }) => {
-    const tok = (accessToken && accessToken.trim()) || db.getPref("gdrive_access_token") || "";
-    if (!tok) {
-      throw new Error(
-        "Paste a Google Drive OAuth Access Token first (or pick your Google Drive desktop sync folder)."
-      );
+  ipcMain.handle("gdrive_import_oauth_json", async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: "Select Google Cloud OAuth Desktop JSON (client_secret_*.json)",
+      properties: ["openFile"],
+      filters: [{ name: "Google OAuth JSON", extensions: ["json"] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const { clientId, clientSecret } = parseGoogleOAuthJson(res.filePaths[0]);
+    db.setPref("gdrive_client_id", clientId);
+    db.setPref("gdrive_client_secret", clientSecret);
+    return db.buildStatePayload();
+  });
+
+  ipcMain.handle("gdrive_save_oauth_client", (_e, { clientId, clientSecret }) => {
+    db.setPref("gdrive_client_id", String(clientId || "").trim());
+    db.setPref("gdrive_client_secret", String(clientSecret || "").trim());
+    return db.buildStatePayload();
+  });
+
+  ipcMain.handle("gdrive_connect", async () => {
+    const clientId = (
+      db.getPref("gdrive_client_id") ||
+      process.env.GOOGLE_OAUTH_CLIENT_ID ||
+      ""
+    ).trim();
+    const clientSecret = (
+      db.getPref("gdrive_client_secret") ||
+      process.env.GOOGLE_OAUTH_CLIENT_SECRET ||
+      ""
+    ).trim();
+    const session = await connectGoogleDrive({ clientId, clientSecret, shell });
+    db.setPref("gdrive_access_token", session.access_token);
+    if (session.refresh_token) {
+      db.setPref("gdrive_refresh_token", session.refresh_token);
     }
-    if (accessToken && accessToken.trim()) {
-      db.setPref("gdrive_access_token", accessToken.trim());
+    db.setPref("gdrive_expires_at", String(session.expires_at));
+    if (session.email) {
+      db.setPref("gdrive_email", session.email);
     }
+    return {
+      email: session.email,
+      state: db.buildStatePayload(),
+    };
+  });
+
+  ipcMain.handle("gdrive_disconnect", () => {
+    db.setPref("gdrive_access_token", "");
+    db.setPref("gdrive_refresh_token", "");
+    db.setPref("gdrive_expires_at", "0");
+    db.setPref("gdrive_email", "");
+    return db.buildStatePayload();
+  });
+
+  ipcMain.handle("upload_backup_gdrive", async () => {
+    const validToken = await getValidAccessToken(db);
     const stamp = new Date().toISOString().slice(0, 10);
     const fileName = `spendtrace-backup-${stamp}.sqlite`;
     const tmpPath = path.join(os.tmpdir(), fileName);
     db.backupTo(tmpPath);
     try {
-      const uploaded = await uploadSqliteToGoogleDrive(tok, tmpPath, fileName);
+      const uploaded = await uploadBackupToDriveFolder(validToken, tmpPath, fileName);
       db.setPref("last_backup_ts", String(Date.now()));
       db.setPref("last_backup_at", new Date().toISOString());
       return {
