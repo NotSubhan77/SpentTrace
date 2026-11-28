@@ -17,15 +17,19 @@ import {
   ArrowLeftRight,
   ChevronDown,
   ChevronUp,
+  Users,
+  CheckCircle2,
 } from "lucide-react";
 import {
   Account,
   AccountType,
   AppStatePayload,
+  Cents,
   Expense,
   Invoice,
   InvoiceLineItem,
   InvoiceStatus,
+  IouRecord,
   MonthKey,
   MONTHS_SHORT,
   formatIntDateIso,
@@ -38,7 +42,7 @@ import {
   todayIntDate,
 } from "@/lib/types";
 
-type HubTab = "invoices" | "tax_pnl" | "accounts_calc";
+type HubTab = "invoices" | "tax_pnl" | "accounts_calc" | "people_ious";
 
 interface HubViewProps {
   state: AppStatePayload;
@@ -60,6 +64,10 @@ interface HubViewProps {
     note: string
   ) => Promise<void>;
   onLogQuickExpense: (exp: Expense) => Promise<void>;
+  onUpsertIou: (iou: IouRecord) => Promise<void>;
+  onDeleteIou: (id: string) => Promise<void>;
+  onSettleIou: (id: string, payCents?: Cents) => Promise<void>;
+  onExportPdf: (scope: "month" | "year") => Promise<void>;
   onError: (msg: string) => void;
 }
 
@@ -89,9 +97,22 @@ export const HubView = React.memo(function HubView({
   onDeleteAccount,
   onTransferAccounts,
   onLogQuickExpense,
+  onUpsertIou,
+  onDeleteIou,
+  onSettleIou,
+  onExportPdf,
   onError,
 }: HubViewProps) {
   const [subTab, setSubTab] = useState<HubTab>("invoices");
+
+  // Feature #7: People & Split Expenses (IOUs) form state
+  const [iouDirection, setIouDirection] = useState<"lent" | "borrowed">("lent");
+  const [iouPeople, setIouPeople] = useState("");
+  const [iouAmount, setIouAmount] = useState("");
+  const [iouSplitEqual, setIouSplitEqual] = useState(true);
+  const [iouIncludeMe, setIouIncludeMe] = useState(true);
+  const [iouNote, setIouNote] = useState("");
+  const [iouPartialInputs, setIouPartialInputs] = useState<Record<string, string>>({});
 
   // Business / Sender profile for Pro Invoices (saved to DB preferences)
   const [showBizProfile, setShowBizProfile] = useState(false);
@@ -443,32 +464,56 @@ export const HubView = React.memo(function HubView({
 
   return (
     <div className="space-y-4 pb-16">
-      {/* Sub-tab Segmented Bar */}
-      <div className="h-[42px] p-1 rounded-[14px] glass-pill inline-flex items-center gap-1">
-        {(
-          [
-            ["invoices", "Pro Invoice Generator", FileText],
-            ["tax_pnl", "P&L & Tax Report", Scale],
-            ["accounts_calc", "Wallets & Calculators", Calculator],
-          ] as [HubTab, string, React.ComponentType<{ size?: number }>][]
-        ).map(([id, label, Icon]) => {
-          const active = subTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setSubTab(id)}
-              className={`h-full px-4 rounded-[10px] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
-                active
-                  ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Icon size={14} />
-              <span>{label}</span>
-            </button>
-          );
-        })}
+      {/* Sub-tab Segmented Bar + Executive PDF Export Actions */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="h-[42px] p-1 rounded-[14px] glass-pill inline-flex items-center gap-1 flex-wrap">
+          {(
+            [
+              ["invoices", "Pro Invoices", FileText],
+              ["tax_pnl", "P&L & Tax", Scale],
+              ["accounts_calc", "Wallets & Calc", Calculator],
+              ["people_ious", "People & IOUs", Users],
+            ] as [HubTab, string, React.ComponentType<{ size?: number }>][]
+          ).map(([id, label, Icon]) => {
+            const active = subTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSubTab(id)}
+                className={`h-full px-3.5 rounded-[10px] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                  active
+                    ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Icon size={14} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onExportPdf("month")}
+            className="m-btn-secondary !h-[36px] !text-xs"
+            title="Export Branded Monthly Executive PDF Report"
+          >
+            <Download size={13} />
+            <span>{MONTHS_SHORT[activeMonth.month - 1]} PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onExportPdf("year")}
+            className="m-btn-secondary !h-[36px] !text-xs"
+            title="Export Full-Year Executive PDF Report"
+          >
+            <FileText size={13} />
+            <span>{activeMonth.year} Annual PDF</span>
+          </button>
+        </div>
       </div>
 
       {/* TAB 1: PRO MULTI-SECTOR INVOICE GENERATOR */}
@@ -1543,6 +1588,327 @@ export const HubView = React.memo(function HubView({
           </div>
         </div>
       )}
+
+      {/* TAB 4: PEOPLE & SPLIT EXPENSES (IOUs) */}
+      {subTab === "people_ious" && (() => {
+        const ious = state.ious || [];
+        const openIous = ious.filter((i) => !i.settled);
+        const settledIous = ious.filter((i) => i.settled);
+        const owedToYou = openIous
+          .filter((i) => i.direction === "lent")
+          .reduce((a, i) => a + Math.max(0, i.amount - i.paid_amount), 0);
+        const youOwe = openIous
+          .filter((i) => i.direction === "borrowed")
+          .reduce((a, i) => a + Math.max(0, i.amount - i.paid_amount), 0);
+        const netIou = owedToYou - youOwe;
+
+        const handleAddIou = async (e: React.FormEvent) => {
+          e.preventDefault();
+          const names = iouPeople
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const totalCents = parseMoneyInput(iouAmount);
+          if (names.length === 0 || !totalCents || totalCents <= 0) {
+            onError("Enter person name(s) and a valid positive amount.");
+            return;
+          }
+          const divisor =
+            iouSplitEqual && names.length > 0
+              ? names.length + (iouDirection === "lent" && iouIncludeMe ? 1 : 0)
+              : 1;
+          const perPerson = Math.max(1, Math.round(totalCents / divisor));
+          for (const person of names) {
+            await onUpsertIou({
+              id: crypto.randomUUID(),
+              person,
+              direction: iouDirection,
+              amount: perPerson,
+              paid_amount: 0,
+              note: iouNote.trim(),
+              date: todayIntDate(),
+              due_date: null,
+              settled: false,
+              settled_expense_id: null,
+            });
+          }
+          setIouPeople("");
+          setIouAmount("");
+          setIouNote("");
+        };
+
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-3.5 items-stretch">
+              <div className="m-card p-5 h-[112px] flex flex-col justify-between">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  Owed to You (Lent)
+                </span>
+                <span className="text-2xl font-bold text-[var(--green)]">
+                  {formatMoney(owedToYou, state.currency, state.privacy_mode)}
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {openIous.filter((i) => i.direction === "lent").length} open record(s)
+                </span>
+              </div>
+              <div className="m-card p-5 h-[112px] flex flex-col justify-between">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  You Owe (Borrowed)
+                </span>
+                <span className="text-2xl font-bold text-[var(--red)]">
+                  {formatMoney(youOwe, state.currency, state.privacy_mode)}
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {openIous.filter((i) => i.direction === "borrowed").length} open record(s)
+                </span>
+              </div>
+              <div className="m-card p-5 h-[112px] flex flex-col justify-between">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  Net People Balance
+                </span>
+                <span
+                  className={`text-2xl font-bold ${
+                    netIou >= 0 ? "text-[var(--green)]" : "text-[var(--red)]"
+                  }`}
+                >
+                  {netIou > 0 ? "+" : ""}
+                  {formatMoney(netIou, state.currency, state.privacy_mode)}
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  Settling auto-logs to Transactions
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleAddIou} className="m-card p-5 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                    Record IOU or Split a Bill
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Tip: Separate names with commas (e.g. &quot;Rahul, Priya&quot;) to split a bill equally in one click
+                  </p>
+                </div>
+                <div className="h-[34px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => setIouDirection("lent")}
+                    className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                      iouDirection === "lent"
+                        ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
+                        : "text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    They Owe Me
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIouDirection("borrowed")}
+                    className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                      iouDirection === "borrowed"
+                        ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
+                        : "text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    I Owe Them
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <input
+                  type="text"
+                  value={iouPeople}
+                  onChange={(e) => setIouPeople(e.target.value)}
+                  placeholder="Person name(s), comma-separated..."
+                  className="m-input flex-1 min-w-[200px]"
+                />
+                <input
+                  type="text"
+                  value={iouAmount}
+                  onChange={(e) => setIouAmount(e.target.value)}
+                  placeholder="Total amount..."
+                  className="m-input w-[130px]"
+                />
+                <input
+                  type="text"
+                  value={iouNote}
+                  onChange={(e) => setIouNote(e.target.value)}
+                  placeholder="Reason (e.g. Dinner, Trip, Client Reimb.)"
+                  className="m-input flex-1 min-w-[180px]"
+                />
+                <button type="submit" className="m-btn-primary shrink-0">
+                  <Plus size={14} />
+                  <span>Add IOU</span>
+                </button>
+              </div>
+
+              {iouPeople.includes(",") && (
+                <div className="flex items-center gap-5 text-xs text-[var(--text-secondary)]">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={iouSplitEqual}
+                      onChange={(e) => setIouSplitEqual(e.target.checked)}
+                    />
+                    <span>Split total amount equally</span>
+                  </label>
+                  {iouSplitEqual && iouDirection === "lent" && (
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={iouIncludeMe}
+                        onChange={(e) => setIouIncludeMe(e.target.checked)}
+                      />
+                      <span>Include my own share in split</span>
+                    </label>
+                  )}
+                </div>
+              )}
+            </form>
+
+            <div className="m-card p-5 space-y-3">
+              <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                Open Balances ({openIous.length})
+              </h3>
+              {openIous.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] py-4 text-center">
+                  All settled! No open IOUs right now.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {openIous.map((iou) => {
+                    const rem = Math.max(0, iou.amount - iou.paid_amount);
+                    const pct = iou.amount > 0 ? Math.round((iou.paid_amount / iou.amount) * 100) : 0;
+                    const partStr = iouPartialInputs[iou.id] ?? "";
+                    return (
+                      <div
+                        key={iou.id}
+                        className="m-elevated px-4 py-3 flex items-center justify-between gap-3 flex-wrap"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-[13.5px] text-[var(--text-primary)]">
+                              {iou.person}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                iou.direction === "lent"
+                                  ? "bg-[var(--green-soft)] text-[var(--green)]"
+                                  : "bg-[var(--red-soft)] text-[var(--red)]"
+                              }`}
+                            >
+                              {iou.direction === "lent" ? "Owes you" : "You owe"}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                              {formatIntDatePretty(iou.date)}
+                            </span>
+                          </div>
+                          {iou.note && (
+                            <div className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
+                              {iou.note}
+                            </div>
+                          )}
+                          {iou.paid_amount > 0 && (
+                            <div className="text-[11px] text-[var(--accent)] mt-0.5">
+                              Paid {formatMoney(iou.paid_amount, state.currency, state.privacy_mode)} of{" "}
+                              {formatMoney(iou.amount, state.currency, state.privacy_mode)} ({pct}%)
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`text-[14px] font-bold mr-1 ${
+                              iou.direction === "lent" ? "text-[var(--green)]" : "text-[var(--red)]"
+                            }`}
+                          >
+                            {formatMoney(rem, state.currency, state.privacy_mode)}
+                          </span>
+                          <input
+                            type="text"
+                            value={partStr}
+                            onChange={(e) =>
+                              setIouPartialInputs((p) => ({ ...p, [iou.id]: e.target.value }))
+                            }
+                            placeholder="Partial..."
+                            className="m-input !h-[32px] !text-xs w-[84px]"
+                          />
+                          {partStr.trim() ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const c = parseMoneyInput(partStr);
+                                if (c && c > 0) {
+                                  await onSettleIou(iou.id, c);
+                                  setIouPartialInputs((p) => ({ ...p, [iou.id]: "" }));
+                                }
+                              }}
+                              className="m-btn-secondary !h-[32px] !px-2.5 !text-xs"
+                            >
+                              Pay Part
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onSettleIou(iou.id)}
+                              className="m-btn-primary !h-[32px] !px-3 !text-xs"
+                            >
+                              <Check size={13} />
+                              <span>Settle Up</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onDeleteIou(iou.id)}
+                            className="m-icon-btn !w-8 !h-8 hover:!text-[var(--red)]"
+                            title="Delete IOU"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {settledIous.length > 0 && (
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Settled History ({settledIous.length})
+                  </div>
+                  {settledIous.slice(0, 8).map((iou) => (
+                    <div
+                      key={iou.id}
+                      className="px-3 py-2 rounded-lg bg-[var(--bg-elevated)]/60 flex items-center justify-between text-xs text-[var(--text-muted)]"
+                    >
+                      <span className="flex items-center gap-2">
+                        <CheckCircle2 size={13} className="text-[var(--green)]" />
+                        <strong className="text-[var(--text-secondary)]">{iou.person}</strong>
+                        {iou.note && <span>&bull; {iou.note}</span>}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold">
+                          {formatMoney(iou.amount, state.currency, state.privacy_mode)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteIou(iou.id)}
+                          className="hover:text-[var(--red)] cursor-pointer"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 });

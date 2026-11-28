@@ -68,4 +68,17 @@ contextBridge.exposeInMainWorld("spendtrace", {
     ipcRenderer.invoke("ai_generate_statuses", { name, sector, description }),
   aiAnalyticsConclusion: (year, month) =>
     ipcRenderer.invoke("ai_analytics_conclusion", { year, month }),
+  aiScanReceipt: (base64Data, mimeType, fileName) =>
+    ipcRenderer.invoke("ai_scan_receipt", { base64Data, mimeType, fileName }),
+  smartImportPreview: () => ipcRenderer.invoke("smart_import_preview"),
+  smartImportCommit: (rows) => ipcRenderer.invoke("smart_import_commit", { rows }),
+  getExchangeRates: (base) => ipcRenderer.invoke("get_exchange_rates", { base }),
+  setAppPin: (pin) => ipcRenderer.invoke("set_app_pin", { pin }),
+  verifyAppPin: (pin) => ipcRenderer.invoke("verify_app_pin", { pin }),
+  clearAppPin: () => ipcRenderer.invoke("clear_app_pin"),
+  upsertIou: (iou) => ipcRenderer.invoke("upsert_iou", { iou }),
+  deleteIou: (id) => ipcRenderer.invoke("delete_iou", { id }),
+  settleIou: (id, payCents) => ipcRenderer.invoke("settle_iou", { id, payCents }),
+  exportExecutivePdf: (scope, year, month) =>
+    ipcRenderer.invoke("export_executive_pdf", { scope, year, month }),
 });

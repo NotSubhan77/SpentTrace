@@ -13,6 +13,10 @@ import {
   UpdateCheckResult,
   WorkspacePresetKey,
   AuthUser,
+  IouRecord,
+  ScannedReceipt,
+  SmartImportRow,
+  ExchangeRateResult,
 } from "./types";
 
 interface SpendTraceBridge {
@@ -113,6 +117,25 @@ interface SpendTraceBridge {
     description: string
   ) => Promise<string[]>;
   aiAnalyticsConclusion: (year: number, month: number) => Promise<string>;
+  aiScanReceipt: (
+    base64Data: string,
+    mimeType: string,
+    fileName: string
+  ) => Promise<ScannedReceipt>;
+  smartImportPreview: () => Promise<{ fileName: string; rows: SmartImportRow[] } | null>;
+  smartImportCommit: (rows: SmartImportRow[]) => Promise<AppStatePayload>;
+  getExchangeRates: (base: string) => Promise<ExchangeRateResult>;
+  setAppPin: (pin: string) => Promise<AppStatePayload>;
+  verifyAppPin: (pin: string) => Promise<boolean>;
+  clearAppPin: () => Promise<AppStatePayload>;
+  upsertIou: (iou: IouRecord) => Promise<AppStatePayload>;
+  deleteIou: (id: string) => Promise<AppStatePayload>;
+  settleIou: (id: string, payCents?: Cents) => Promise<AppStatePayload>;
+  exportExecutivePdf: (
+    scope: "month" | "year",
+    year: number,
+    month: number
+  ) => Promise<string | null>;
 }
 
 declare global {
@@ -194,4 +217,17 @@ export const api = {
     bridge().aiGenerateStatuses(name, sector, description),
   aiAnalyticsConclusion: (month: MonthKey) =>
     bridge().aiAnalyticsConclusion(month.year, month.month),
+  aiScanReceipt: (base64Data: string, mimeType: string, fileName: string) =>
+    bridge().aiScanReceipt(base64Data, mimeType, fileName),
+  smartImportPreview: () => bridge().smartImportPreview(),
+  smartImportCommit: (rows: SmartImportRow[]) => bridge().smartImportCommit(rows),
+  getExchangeRates: (base: string) => bridge().getExchangeRates(base),
+  setAppPin: (pin: string) => bridge().setAppPin(pin),
+  verifyAppPin: (pin: string) => bridge().verifyAppPin(pin),
+  clearAppPin: () => bridge().clearAppPin(),
+  upsertIou: (iou: IouRecord) => bridge().upsertIou(iou),
+  deleteIou: (id: string) => bridge().deleteIou(id),
+  settleIou: (id: string, payCents?: Cents) => bridge().settleIou(id, payCents),
+  exportExecutivePdf: (scope: "month" | "year", month: MonthKey) =>
+    bridge().exportExecutivePdf(scope, month.year, month.month),
 };

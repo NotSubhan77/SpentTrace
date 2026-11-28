@@ -25,6 +25,8 @@ import {
   LogIn,
   LogOut,
   ShieldCheck,
+  Lock,
+  Bell,
 } from "lucide-react";
 import {
   AppStatePayload,
@@ -116,6 +118,9 @@ interface SettingsViewProps {
   onOpenExternal: (url: string) => Promise<void>;
   onOpenLogin: () => void;
   onAuthLogout: () => Promise<void>;
+  onSetAppPin: (pin: string) => Promise<void>;
+  onClearAppPin: () => Promise<void>;
+  onLockNow: () => void;
 }
 
 function formatFileSize(bytes: number): string {
@@ -151,12 +156,17 @@ export const SettingsView = React.memo(function SettingsView({
   onOpenExternal,
   onOpenLogin,
   onAuthLogout,
+  onSetAppPin,
+  onClearAppPin,
+  onLockNow,
 }: SettingsViewProps) {
   const [section, setSection] = useState<SettingsPageId>("general");
 
   const [budgetStr, setBudgetStr] = useState(
     (state.default_monthly_budget / 100).toFixed(2)
   );
+  const [pinInput, setPinInput] = useState("");
+  const [pinMsg, setPinMsg] = useState<string | null>(null);
 
   const [catName, setCatName] = useState("");
   const [catLimit, setCatLimit] = useState("");
@@ -503,6 +513,152 @@ export const SettingsView = React.memo(function SettingsView({
                     <span>Save</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Feature #6: App Lock (PIN & Idle Auto-Lock) */}
+              <div className="m-elevated p-4 space-y-3">
+                <div className="flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-2.5">
+                    <Lock size={16} className="text-[var(--accent)]" />
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          App Lock (PIN Protection)
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            state.pin_enabled
+                              ? "bg-[var(--green-soft)] text-[var(--green)]"
+                              : "bg-[var(--bg-card)] text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {state.pin_enabled ? "Enabled" : "Off"}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                        Protect SpendTrace on startup &amp; after inactivity with a 4–6 digit PIN
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={pinInput}
+                      onChange={(e) => {
+                        setPinInput(e.target.value.replace(/\D/g, "").slice(0, 6));
+                        setPinMsg(null);
+                      }}
+                      placeholder={state.pin_enabled ? "New 4-6 digit PIN" : "4-6 digit PIN"}
+                      className="m-input w-[145px] !h-[34px] text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!/^\d{4,6}$/.test(pinInput)) {
+                          setPinMsg("Enter 4 to 6 digits.");
+                          return;
+                        }
+                        await onSetAppPin(pinInput);
+                        setPinInput("");
+                        setPinMsg("App PIN saved!");
+                      }}
+                      className="m-btn-primary !h-[34px] !text-xs"
+                    >
+                      <Check size={13} />
+                      <span>{state.pin_enabled ? "Update PIN" : "Enable PIN"}</span>
+                    </button>
+                    {state.pin_enabled && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={onLockNow}
+                          className="m-btn-secondary !h-[34px] !text-xs"
+                        >
+                          <Lock size={13} />
+                          <span>Lock Now</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onClearAppPin();
+                            setPinMsg("PIN lock removed.");
+                          }}
+                          className="m-btn-danger !h-[34px] !text-xs"
+                        >
+                          Remove
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {state.pin_enabled && (
+                  <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      Auto-lock after inactivity:
+                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {[
+                        [0, "Startup Only"],
+                        [1, "1 min"],
+                        [5, "5 min"],
+                        [15, "15 min"],
+                        [30, "30 min"],
+                      ].map(([mins, label]) => {
+                        const active = state.pin_idle_minutes === Number(mins);
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => onSetPref("pin_idle_minutes", String(mins))}
+                            className={`h-[28px] px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                              active
+                                ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
+                                : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {pinMsg && (
+                  <div className="text-xs font-medium text-[var(--accent)]">{pinMsg}</div>
+                )}
+              </div>
+
+              {/* Feature #5: Smart Desktop Reminders & Budget Cap Alerts */}
+              <div className="m-elevated p-4 flex items-center justify-between gap-4 flex-wrap">
+                <div className="flex items-center gap-2.5">
+                  <Bell size={16} className="text-[var(--accent)]" />
+                  <div>
+                    <div className="font-semibold text-[var(--text-primary)]">
+                      Windows Reminders &amp; Budget Alerts
+                    </div>
+                    <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Notify 2 days before Recurring Bills or Invoices are due, and when categories hit 80% / 100% cap
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSetPref("notifications_enabled", state.notifications_enabled ? "0" : "1")
+                  }
+                  className={`h-[34px] px-4 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    state.notifications_enabled
+                      ? "bg-[var(--green-soft)] border-[var(--green)]/40 text-[var(--green)]"
+                      : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+                  }`}
+                >
+                  {state.notifications_enabled ? "Alerts On" : "Alerts Off"}
+                </button>
               </div>
             </div>
           </div>

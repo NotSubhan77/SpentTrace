@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
-import { Eye, EyeOff, Moon, Sun, Plus, X, ArrowUpCircle } from "lucide-react";
+import { Eye, EyeOff, Moon, Sun, Plus, X, ArrowUpCircle, Search, Lock } from "lucide-react";
 import {
   AppStatePayload,
   Category,
@@ -27,6 +27,9 @@ import { Sidebar } from "@/components/Sidebar";
 import { MonthPicker } from "@/components/MonthPicker";
 import { DashboardView } from "@/components/DashboardView";
 import { LoginView } from "@/components/LoginView";
+import { CommandPalette } from "@/components/CommandPalette";
+import { PinLockScreen } from "@/components/PinLockScreen";
+import { ReceiptScannerModal, SmartImportModal } from "@/components/ProFeatureModals";
 
 // Code-split secondary views so initial app boot parses only Dashboard + Sidebar (2-3x faster startup!)
 const TransactionsView = dynamic(
@@ -138,8 +141,47 @@ export default function SpendTraceApp() {
   const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
   const [showLoginOverride, setShowLoginOverride] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [smartImportOpen, setSmartImportOpen] = useState(false);
+  const [appLocked, setAppLocked] = useState(false);
+  const initialLockCheckedRef = useRef(false);
   const dismissedUpdateVerRef = useRef<string | null>(null);
   const lastUpdateCheckRef = useRef<number>(0);
+
+  // Global Ctrl+K / Cmd+K Command Palette shortcut
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, []);
+
+  // Auto-lock on idle inactivity when PIN & idle timeout are enabled
+  useEffect(() => {
+    if (!state?.pin_enabled || !state.pin_idle_minutes || state.pin_idle_minutes <= 0 || appLocked) {
+      return;
+    }
+    const ms = state.pin_idle_minutes * 60 * 1000;
+    let timer = setTimeout(() => setAppLocked(true), ms);
+    const bump = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setAppLocked(true), ms);
+    };
+    window.addEventListener("mousemove", bump, { passive: true });
+    window.addEventListener("keydown", bump);
+    window.addEventListener("mousedown", bump);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("mousemove", bump);
+      window.removeEventListener("keydown", bump);
+      window.removeEventListener("mousedown", bump);
+    };
+  }, [state?.pin_enabled, state?.pin_idle_minutes, appLocked]);
 
   useEffect(() => {
     const unsub = api.onUpdateDownloadProgress((data) => {
@@ -167,6 +209,10 @@ export default function SpendTraceApp() {
 
   const applyNewState = useCallback((next: AppStatePayload) => {
     setState(next);
+    if (!initialLockCheckedRef.current) {
+      initialLockCheckedRef.current = true;
+      if (next.pin_enabled) setAppLocked(true);
+    }
     setActiveCollectionId((prev) => {
       if (prev && next.collections.some((c) => c.id === prev)) return prev;
       return next.collections[0]?.id ?? null;
@@ -372,10 +418,18 @@ export default function SpendTraceApp() {
 
       <StartupSplash visible={splash} />
 
+      {state && state.pin_enabled && appLocked && (
+        <PinLockScreen
+          userName={state.auth_user?.name}
+          onVerify={(pin) => api.verifyAppPin(pin)}
+          onUnlocked={() => setAppLocked(false)}
+        />
+      )}
+
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.11"}
+          appVersion={state.app_version || "0.00.12"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -411,7 +465,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.11"}
+            appVersion={state.app_version || "0.00.12"}
             authUser={state.auth_user}
             onOpenLogin={() => setShowLoginOverride(true)}
           />
@@ -429,6 +483,19 @@ export default function SpendTraceApp() {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setCmdOpen(true)}
+                  title="Open Command Palette (Ctrl+K)"
+                  className="h-[38px] px-3 rounded-full glass-pill inline-flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                >
+                  <Search size={14} className="text-[var(--accent)]" />
+                  <span className="hidden lg:inline">Search</span>
+                  <kbd className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                    Ctrl K
+                  </kbd>
+                </button>
+
                 {availableUpdate?.updateAvailable && !pendingUpdate && (
                   <button
                     type="button"
@@ -465,6 +532,17 @@ export default function SpendTraceApp() {
                 >
                   {state.privacy_mode ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
+
+                {state.pin_enabled && (
+                  <button
+                    type="button"
+                    onClick={() => setAppLocked(true)}
+                    title="Lock SpendTrace with PIN"
+                    className="m-icon-btn !w-[38px] !h-[38px] !rounded-full glass-pill"
+                  >
+                    <Lock size={15} />
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -523,6 +601,7 @@ export default function SpendTraceApp() {
                         setActiveCollectionId(id);
                         setTab("collections");
                       }}
+                      onOpenReceiptScanner={() => setReceiptOpen(true)}
                     />
                   )}
 
@@ -550,9 +629,13 @@ export default function SpendTraceApp() {
                         }
                       }}
                       onImportCsv={async () => {
+                        setSmartImportOpen(true);
+                      }}
+                      onOpenReceiptScanner={() => setReceiptOpen(true)}
+                      onOpenSmartImport={() => setSmartImportOpen(true)}
+                      onExportPdf={async (scope) => {
                         try {
-                          const next = await api.importCsvDialog();
-                          if (next) applyNewState(next);
+                          await api.exportExecutivePdf(scope, activeMonth);
                         } catch (e) {
                           setErrorBanner(String(e));
                         }
@@ -697,6 +780,18 @@ export default function SpendTraceApp() {
                       onLogQuickExpense={(exp) =>
                         runMutation(() => api.upsertExpense(exp))
                       }
+                      onUpsertIou={(iou) => runMutation(() => api.upsertIou(iou))}
+                      onDeleteIou={(id) => runMutation(() => api.deleteIou(id))}
+                      onSettleIou={(id, payCents) =>
+                        runMutation(() => api.settleIou(id, payCents))
+                      }
+                      onExportPdf={async (scope) => {
+                        try {
+                          await api.exportExecutivePdf(scope, activeMonth);
+                        } catch (e) {
+                          setErrorBanner(String(e));
+                        }
+                      }}
                       onError={setErrorBanner}
                     />
                   )}
@@ -862,6 +957,9 @@ export default function SpendTraceApp() {
                         await runMutation(() => api.authLogout());
                         setShowLoginOverride(true);
                       }}
+                      onSetAppPin={(pin) => runMutation(() => api.setAppPin(pin))}
+                      onClearAppPin={() => runMutation(() => api.clearAppPin())}
+                      onLockNow={() => setAppLocked(true)}
                     />
                   )}
               </motion.div>
@@ -899,11 +997,61 @@ export default function SpendTraceApp() {
           </AnimatePresence>
 
           {/* Modals */}
+          <CommandPalette
+            open={cmdOpen}
+            onClose={() => setCmdOpen(false)}
+            state={state}
+            onSelectTab={setTab}
+            onSelectCollection={(id) => {
+              setActiveCollectionId(id);
+              setTab("collections");
+            }}
+            onNewTransaction={() => {
+              setEditingTx(null);
+              setTxModalOpen(true);
+            }}
+            onOpenReceiptScanner={() => setReceiptOpen(true)}
+            onOpenSmartImport={() => setSmartImportOpen(true)}
+            onExportPdf={(scope) => {
+              api.exportExecutivePdf(scope, activeMonth).catch((e) => setErrorBanner(String(e)));
+            }}
+            onToggleTheme={() =>
+              runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
+            }
+            onTogglePrivacy={() =>
+              runMutation(() => api.setPref("privacy_mode", state.privacy_mode ? "0" : "1"))
+            }
+            onLockApp={() => setAppLocked(true)}
+            onCheckUpdates={() => checkUpdatesSilently(true)}
+            onAiQuickLog={(text) => handleMagicLog(text)}
+          />
+
+          <ReceiptScannerModal
+            open={receiptOpen}
+            categories={state.categories}
+            accounts={state.accounts}
+            currency={state.currency}
+            onClose={() => setReceiptOpen(false)}
+            onSaveExpense={(exp) => runMutation(() => api.upsertExpense(exp))}
+            onError={setErrorBanner}
+          />
+
+          <SmartImportModal
+            open={smartImportOpen}
+            categories={state.categories}
+            currency={state.currency}
+            privacy={state.privacy_mode}
+            onClose={() => setSmartImportOpen(false)}
+            onCommitted={applyNewState}
+            onError={setErrorBanner}
+          />
+
           <TransactionModal
             open={txModalOpen}
             editing={editingTx}
             categories={state.categories}
             accounts={state.accounts}
+            homeCurrency={state.currency}
             onClose={() => setTxModalOpen(false)}
             onSave={(exp) => runMutation(() => api.upsertExpense(exp))}
             onError={setErrorBanner}

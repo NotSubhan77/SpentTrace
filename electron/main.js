@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const http = require("node:http");
 const https = require("node:https");
 const { spawn } = require("node:child_process");
-const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, protocol, shell, Notification } = require("electron");
 const {
   resolveActiveBundle,
   checkForOtaUpdate,
@@ -52,8 +52,11 @@ const {
   aiMagicParse,
   aiGenerateCollectionStatuses,
   aiAnalyticsConclusion,
+  aiScanReceipt,
+  aiCategorizeBatch,
 } = loadHotModule("ai.js");
-const { exportExpensesCsv, importExpensesCsv } = loadHotModule("csv.js");
+const { exportExpensesCsv, importExpensesCsv, parseSmartBankCsv } = loadHotModule("csv.js");
+const { buildExecutiveReportHtml } = loadHotModule("reports.js");
 const {
   connectGoogleDrive,
   getValidAccessToken,
@@ -217,6 +220,9 @@ function registerIpc() {
 
   ipcMain.handle("upsert_expense", (_e, { expense }) => {
     db.upsertExpense(expense);
+    if (expense && expense.amount < 0) {
+      checkCategoryCapNotification(expense);
+    }
     return db.buildStatePayload();
   });
 
@@ -933,6 +939,313 @@ function registerIpc() {
     const payload = db.buildStatePayload();
     return aiAnalyticsConclusion(payload, year, month);
   });
+
+  // ---- Feature #1: AI Receipt & UPI Screenshot Vision Scanner ----
+  ipcMain.handle("ai_scan_receipt", async (_e, { base64Data, mimeType, fileName }) => {
+    const payload = db.buildStatePayload();
+    const key = getPublisherConfig().geminiApiKey || payload.gemini_api_key || DEFAULT_GEMINI_KEY;
+    const parsed = await aiScanReceipt(key, base64Data, mimeType, payload.categories);
+    let receiptPath = "";
+    try {
+      const receiptsDir = path.join(path.dirname(db.path), "receipts");
+      fs.mkdirSync(receiptsDir, { recursive: true });
+      const ext = (mimeType || "").includes("pdf")
+        ? ".pdf"
+        : (mimeType || "").includes("jpeg") || (mimeType || "").includes("jpg")
+        ? ".jpg"
+        : ".png";
+      const safeBase = String(fileName || "receipt").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 40);
+      receiptPath = path.join(receiptsDir, `${Date.now()}_${safeBase}${ext}`);
+      const cleanB64 = String(base64Data || "").replace(/^data:[^;]+;base64,/, "");
+      fs.writeFileSync(receiptPath, Buffer.from(cleanB64, "base64"));
+    } catch {
+      receiptPath = "";
+    }
+    const matchedCat = payload.categories.find(
+      (c) =>
+        c.name.toLowerCase() === parsed.category.toLowerCase() ||
+        (parsed.category && c.name.toLowerCase().includes(parsed.category.toLowerCase()))
+    );
+    const fallbackCat =
+      payload.categories.find((c) => c.name.toLowerCase() !== "income")?.id ||
+      payload.categories[0]?.id ||
+      "";
+    return {
+      ...parsed,
+      category_id: matchedCat ? matchedCat.id : fallbackCat,
+      receipt_path: receiptPath,
+    };
+  });
+
+  // ---- Feature #3: Smart Bank / UPI Statement CSV Importer + AI Auto-Categorizer ----
+  ipcMain.handle("smart_import_preview", async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: "Select Bank / UPI / PayPal CSV Statement",
+      filters: [{ name: "CSV Statements", extensions: ["csv", "txt"] }],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const filePath = res.filePaths[0];
+    const cats = db.getCategories();
+    const existing = db.getExpenses();
+    const rows = parseSmartBankCsv(filePath, cats, existing);
+    if (rows.length === 0) {
+      throw new Error("No valid transactions found in this CSV statement.");
+    }
+
+    // Batch AI auto-categorize up to 60 fresh rows if publisher Gemini key is available
+    const key = getPublisherConfig().geminiApiKey || db.getPref("gemini_api_key") || DEFAULT_GEMINI_KEY;
+    const freshIndices = [];
+    const freshRows = [];
+    rows.forEach((r, idx) => {
+      if (!r.isDuplicate && freshRows.length < 60) {
+        freshIndices.push(idx);
+        freshRows.push(r);
+      }
+    });
+    if (key && freshRows.length > 0) {
+      try {
+        const aiRes = await aiCategorizeBatch(key, freshRows, cats);
+        for (const item of aiRes) {
+          const targetIdx = freshIndices[Number(item.i)];
+          if (targetIdx === undefined) continue;
+          const catTarget = String(item.category || "").toLowerCase();
+          const matched = cats.find(
+            (c) =>
+              c.name.toLowerCase() === catTarget ||
+              (catTarget && c.name.toLowerCase().includes(catTarget))
+          );
+          if (matched) rows[targetIdx].category_id = matched.id;
+          if (item.title && String(item.title).trim().length >= 2) {
+            rows[targetIdx].title = String(item.title).trim().slice(0, 90);
+          }
+        }
+      } catch {
+        // Keep rule-based categories if offline
+      }
+    }
+
+    return {
+      fileName: path.basename(filePath),
+      rows,
+    };
+  });
+
+  ipcMain.handle("smart_import_commit", (_e, { rows }) => {
+    if (!Array.isArray(rows) || rows.length === 0) return db.buildStatePayload();
+    const accId = db.getAccounts()[0]?.id || "acc_main";
+    for (const r of rows) {
+      db.upsertExpense({
+        id: r.id || crypto.randomUUID(),
+        title: String(r.title || "Imported Entry"),
+        category_id: r.category_id,
+        amount: Math.trunc(Number(r.amount || 0)),
+        date: Number(r.date || todayIntDate()),
+        notes: String(r.notes || "Smart CSV Import"),
+        linked_item_id: null,
+        tax_deductible: Boolean(r.tax_deductible),
+        account_id: accId,
+        project: "",
+        reimbursable: false,
+      });
+    }
+    return db.buildStatePayload();
+  });
+
+  // ---- Feature #4: Live Multi-Currency Exchange Rates (Cached 12h + Offline Fallback) ----
+  const fxCache = new Map();
+  const FALLBACK_USD_RATES = {
+    USD: 1, INR: 84.5, EUR: 0.92, GBP: 0.79, AED: 3.67, JPY: 154,
+    CAD: 1.39, AUD: 1.53, SGD: 1.34, CHF: 0.88, CNY: 7.24, BRL: 5.75, KRW: 1390, ZAR: 18.1,
+  };
+
+  ipcMain.handle("get_exchange_rates", async (_e, { base }) => {
+    const code = String(base || "INR").trim().toUpperCase();
+    const cached = fxCache.get(code);
+    if (cached && Date.now() - cached.ts < 12 * 60 * 60 * 1000) {
+      return cached.payload;
+    }
+    try {
+      const resp = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(code)}`, {
+        headers: { "User-Agent": "SpendTrace-FX" },
+      });
+      if (resp.ok) {
+        const json = await resp.json();
+        if (json && json.rates) {
+          const payload = {
+            base: code,
+            rates: json.rates,
+            updatedAt: json.time_last_update_utc || new Date().toISOString(),
+            live: true,
+          };
+          fxCache.set(code, { ts: Date.now(), payload });
+          return payload;
+        }
+      }
+    } catch {
+      // fall back to static approximate rates offline
+    }
+    const basePerUsd = FALLBACK_USD_RATES[code] || 1;
+    const rates = {};
+    for (const [k, v] of Object.entries(FALLBACK_USD_RATES)) {
+      rates[k] = Number((v / basePerUsd).toFixed(6));
+    }
+    return { base: code, rates, updatedAt: "Offline estimate", live: false };
+  });
+
+  // ---- Feature #6: App Lock PIN ----
+  ipcMain.handle("set_app_pin", (_e, { pin }) => {
+    db.setAppPin(pin);
+    return db.buildStatePayload();
+  });
+
+  ipcMain.handle("verify_app_pin", (_e, { pin }) => {
+    return db.verifyAppPin(pin);
+  });
+
+  ipcMain.handle("clear_app_pin", () => {
+    db.clearAppPin();
+    return db.buildStatePayload();
+  });
+
+  // ---- Feature #7: People & Split Expenses (IOUs) ----
+  ipcMain.handle("upsert_iou", (_e, { iou }) => {
+    db.upsertIou(iou);
+    return db.buildStatePayload();
+  });
+
+  ipcMain.handle("delete_iou", (_e, { id }) => {
+    db.deleteIou(id);
+    return db.buildStatePayload();
+  });
+
+  ipcMain.handle("settle_iou", (_e, { id, payCents }) => {
+    db.settleIou(id, payCents);
+    return db.buildStatePayload();
+  });
+
+  // ---- Feature #8: Branded Monthly & Yearly Executive PDF Report ----
+  ipcMain.handle("export_executive_pdf", async (_e, { scope, year, month }) => {
+    const isYear = scope === "year";
+    const defaultName = isYear
+      ? `SpendTrace-Annual-Report-${year}.pdf`
+      : `SpendTrace-Report-${year}-${String(month).padStart(2, "0")}.pdf`;
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: isYear ? `Save ${year} Annual PDF Report` : "Save Monthly PDF Report",
+      defaultPath: defaultName,
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+
+    const payload = db.buildStatePayload();
+    const html = buildExecutiveReportHtml(payload, scope, year, month);
+    const pdfWin = new BrowserWindow({
+      show: false,
+      width: 900,
+      height: 1100,
+      webPreferences: { offscreen: true },
+    });
+    try {
+      await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      const pdfBuf = await pdfWin.webContents.printToPDF({
+        printBackground: true,
+        pageSize: "A4",
+        margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      });
+      fs.writeFileSync(res.filePath, pdfBuf);
+    } finally {
+      if (!pdfWin.isDestroyed()) pdfWin.close();
+    }
+    await shell.openPath(res.filePath);
+    return res.filePath;
+  });
+}
+
+// ---- Feature #5: Native Windows Reminders & Category Budget Alerts ----
+function notifyUser(title, body) {
+  try {
+    if (!db || db.getPref("notifications_enabled") === "0") return;
+    if (!Notification.isSupported()) return;
+    const n = new Notification({
+      title,
+      body,
+      icon: path.join(__dirname, "icons", "icon.png"),
+    });
+    n.show();
+  } catch {
+    // ignore notification errors on unsupported configs
+  }
+}
+
+function checkCategoryCapNotification(expense) {
+  try {
+    const cat = db.getCategories().find((c) => c.id === expense.category_id);
+    if (!cat || !cat.monthly_limit || cat.monthly_limit <= 0) return;
+    const cur = currentMonthKey();
+    const start = cur.year * 10000 + cur.month * 100 + 1;
+    const end = cur.year * 10000 + cur.month * 100 + 31;
+    const spent = db
+      .getExpenses()
+      .filter((e) => e.category_id === cat.id && e.amount < 0 && e.date >= start && e.date <= end)
+      .reduce((a, e) => a + -e.amount, 0);
+    const pct = Math.round((spent / cat.monthly_limit) * 100);
+    const sym = db.getPref("currency") || "₹";
+    if (pct >= 100) {
+      notifyUser(
+        `SpendTrace Budget Exceeded: ${cat.name}`,
+        `You've reached ${pct}% (${sym}${(spent / 100).toFixed(2)} of ${sym}${(cat.monthly_limit / 100).toFixed(2)}) this month.`
+      );
+    } else if (pct >= 80) {
+      notifyUser(
+        `SpendTrace Budget Alert: ${cat.name}`,
+        `You've used ${pct}% of your ${cat.name} monthly cap.`
+      );
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function checkDueBillsAndInvoices() {
+  try {
+    if (!db || db.getPref("notifications_enabled") === "0") return;
+    const today = new Date();
+    const todayDay = today.getDate();
+    const ym = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+    const sym = db.getPref("currency") || "₹";
+
+    const dueBills = db.getSubscriptions().filter((s) => {
+      if (!s.active) return false;
+      if (Array.isArray(s.paid_months) && s.paid_months.includes(ym)) return false;
+      const diff = s.billing_day - todayDay;
+      return diff >= 0 && diff <= 2;
+    });
+
+    if (dueBills.length > 0) {
+      const names = dueBills
+        .slice(0, 3)
+        .map((b) => `${b.name} (${sym}${(b.amount / 100).toFixed(0)})`)
+        .join(", ");
+      notifyUser(
+        `SpendTrace Bill Reminder (${dueBills.length} due soon)`,
+        `Upcoming within 2 days: ${names}`
+      );
+    }
+
+    const todayInt = todayIntDate();
+    const dueInvoices = db.getInvoices().filter((inv) => {
+      if (inv.status === "Paid") return false;
+      return inv.due_date >= todayInt && inv.due_date <= todayInt + 2;
+    });
+    if (dueInvoices.length > 0) {
+      notifyUser(
+        `SpendTrace Invoice Due Soon`,
+        `${dueInvoices.length} unpaid invoice(s) due within 2 days (${dueInvoices[0].client_name}).`
+      );
+    }
+  } catch {
+    // ignore
+  }
 }
 
 function createWindow() {
@@ -977,10 +1290,11 @@ app.whenReady().then(() => {
   registerIpc();
   createWindow();
 
-  // Defer background backup check 5s after boot so startup rendering stays instant
+  // Defer background backup & bill reminder checks after boot so startup stays instant
   setTimeout(() => {
+    checkDueBillsAndInvoices();
     performScheduledBackup(false).catch(() => {});
-  }, 5000);
+  }, 4500);
   setInterval(() => {
     performScheduledBackup(false).catch(() => {});
   }, 60 * 60 * 1000);

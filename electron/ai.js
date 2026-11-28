@@ -256,10 +256,121 @@ async function aiAnalyticsConclusion(state, year, month) {
   );
 }
 
+async function callGeminiMultimodal(apiKey, systemPrompt, parts) {
+  if (!apiKey || !apiKey.trim()) {
+    throw new Error("No Gemini API key configured.");
+  }
+  const body = {
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents: [{ role: "user", parts }],
+    generationConfig: { temperature: 0.2, maxOutputTokens: 1000 },
+  };
+
+  let lastErr = "SpendTrace AI Vision request failed";
+  for (const model of MODELS) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey.trim(),
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (resp.ok) {
+        const json = await resp.json();
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) return String(text).trim();
+        lastErr = "Empty AI Vision response";
+      } else {
+        const raw = await resp.text();
+        let msg = raw.slice(0, 140);
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed?.error?.message) msg = parsed.error.message.slice(0, 160);
+        } catch {
+          // ignore
+        }
+        lastErr = `AI Vision HTTP ${resp.status} (${model}): ${msg}`;
+        if ([404, 429, 500, 503].includes(resp.status)) continue;
+        throw new Error(lastErr);
+      }
+    } catch (err) {
+      clearTimeout(timer);
+      if (err.name === "AbortError") {
+        lastErr = `Vision request timed out (${model})`;
+        continue;
+      }
+      if (String(err.message).startsWith("AI Vision HTTP")) throw err;
+      throw new Error(`Network error: ${err.message}`);
+    }
+  }
+  throw new Error(lastErr);
+}
+
+/**
+ * Extracts structured transaction fields from any receipt photo, UPI screenshot (GPay/PhonePe/Paytm), or PDF bill.
+ */
+async function aiScanReceipt(apiKey, base64Data, mimeType, categories) {
+  const catList = categories.map((c) => c.name).join(", ");
+  const today = new Date().toISOString().slice(0, 10);
+  const sys =
+    "You are SpendTrace Receipt & UPI Scanner. Inspect the uploaded receipt, invoice, or UPI payment screenshot and extract transaction details. " +
+    `Return ONLY a raw valid JSON object (no markdown fences) with keys: ` +
+    `{"title":"Store or merchant or payee name","amount":123.45,"date":"YYYY-MM-DD","category":"exact name from [${catList}]","is_income":false,"tax_deductible":false,"currency_code":"INR or USD or EUR etc","notes":"short summary including GST/tax or UPI ref if visible"}. ` +
+    `If date is missing, use "${today}". Amount must be a positive number.`;
+
+  const cleanBase64 = String(base64Data || "").replace(/^data:[^;]+;base64,/, "");
+  const raw = await callGeminiMultimodal(apiKey, sys, [
+    { inlineData: { mimeType: mimeType || "image/png", data: cleanBase64 } },
+    { text: "Extract the receipt/payment details as JSON." },
+  ]);
+  const parsed = JSON.parse(extractJson(raw, "{", "}"));
+  return {
+    title: String(parsed.title || "Scanned Receipt").trim(),
+    amount: Math.abs(Number(parsed.amount || 0)) || 0,
+    date: /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.date || "")) ? String(parsed.date) : today,
+    category: String(parsed.category || ""),
+    is_income: Boolean(parsed.is_income),
+    tax_deductible: Boolean(parsed.tax_deductible),
+    currency_code: String(parsed.currency_code || "").toUpperCase().slice(0, 3),
+    notes: String(parsed.notes || "Scanned via SpendTrace AI").trim(),
+  };
+}
+
+/**
+ * Auto-categorizes up to 60 bank/UPI CSV statement rows in a single batched Gemini call.
+ */
+async function aiCategorizeBatch(apiKey, rows, categories) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const catList = categories.map((c) => c.name).join(", ");
+  const sample = rows.slice(0, 60).map((r, i) => ({
+    i,
+    title: String(r.title || "").slice(0, 80),
+    dir: r.amount >= 0 ? "credit" : "debit",
+    amt: (Math.abs(r.amount) / 100).toFixed(2),
+  }));
+  const sys =
+    `You categorize bank & UPI statement rows for SpendTrace. Available categories: [${catList}]. ` +
+    `Return ONLY a raw JSON array of objects [{"i":0,"category":"Exact Category Name","title":"Clean merchant name"}] matching each input index. No markdown fences.`;
+
+  const raw = await callGemini(apiKey, sys, JSON.stringify(sample));
+  const arr = JSON.parse(extractJson(raw, "[", "]"));
+  return Array.isArray(arr) ? arr : [];
+}
+
 module.exports = {
   aiChat,
   aiInsights,
   aiMagicParse,
   aiGenerateCollectionStatuses,
   aiAnalyticsConclusion,
+  aiScanReceipt,
+  aiCategorizeBatch,
 };

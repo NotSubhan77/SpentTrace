@@ -9,6 +9,7 @@ import {
   Collection,
   CollectionItem,
   Expense,
+  GLOBAL_CURRENCIES,
   ItemStatus,
   MONOCHROME_SWATCHES,
   MonthKey,
@@ -21,6 +22,7 @@ import {
   parseMoneyInput,
   todayIntDate,
 } from "@/lib/types";
+import { api } from "@/lib/api";
 import { SpendTracePulseSvg } from "./BrandLogos";
 
 function ModalShell({
@@ -73,6 +75,7 @@ export function TransactionModal({
   editing,
   categories,
   accounts,
+  homeCurrency = "₹",
   onClose,
   onSave,
   onError,
@@ -81,6 +84,7 @@ export function TransactionModal({
   editing: Expense | null;
   categories: Category[];
   accounts: Account[];
+  homeCurrency?: string;
   onClose: () => void;
   onSave: (e: Expense) => Promise<void>;
   onError: (msg: string) => void;
@@ -88,6 +92,8 @@ export function TransactionModal({
   const [isIncome, setIsIncome] = useState(false);
   const [title, setTitle] = useState("");
   const [amountStr, setAmountStr] = useState("");
+  const [entryCurrencyCode, setEntryCurrencyCode] = useState("HOME");
+  const [fxRates, setFxRates] = useState<Record<string, number> | null>(null);
   const [categoryId, setCategoryId] = useState("");
   const [accountId, setAccountId] = useState("acc_main");
   const [project, setProject] = useState("");
@@ -96,8 +102,21 @@ export function TransactionModal({
   const [taxDeductible, setTaxDeductible] = useState(false);
   const [reimbursable, setReimbursable] = useState(false);
 
+  const homeCode =
+    GLOBAL_CURRENCIES.find((c) => c.symbol === homeCurrency)?.code || "INR";
+
+  useEffect(() => {
+    if (!open || entryCurrencyCode === "HOME" || entryCurrencyCode === homeCode) return;
+    api
+      .getExchangeRates(entryCurrencyCode)
+      .then((res) => setFxRates(res.rates))
+      .catch(() => {});
+  }, [open, entryCurrencyCode, homeCode]);
+
   useEffect(() => {
     if (!open) return;
+    setEntryCurrencyCode("HOME");
+    setFxRates(null);
     if (editing) {
       setIsIncome(editing.amount > 0);
       setTitle(editing.title);
@@ -125,6 +144,16 @@ export function TransactionModal({
     }
   }, [open, editing, categories, accounts]);
 
+  const activeRate =
+    entryCurrencyCode !== "HOME" && entryCurrencyCode !== homeCode && fxRates
+      ? fxRates[homeCode] || null
+      : null;
+  const parsedRawCents = parseMoneyInput(amountStr);
+  const convertedPreviewCents =
+    activeRate && parsedRawCents && parsedRawCents > 0
+      ? Math.round(parsedRawCents * activeRate)
+      : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const t = title.trim();
@@ -138,13 +167,19 @@ export function TransactionModal({
       onError("Use YYYY-MM-DD date format");
       return;
     }
+    const finalCents = convertedPreviewCents ?? Math.abs(raw);
+    const fxNote =
+      convertedPreviewCents && activeRate
+        ? `FX: ${(Math.abs(raw) / 100).toFixed(2)} ${entryCurrencyCode} @ ${activeRate.toFixed(2)}`
+        : "";
+    const combinedNotes = [notes.trim(), fxNote].filter(Boolean).join(" • ");
     await onSave({
       id: editing?.id ?? crypto.randomUUID(),
       title: t,
       category_id: categoryId,
-      amount: isIncome ? Math.abs(raw) : -Math.abs(raw),
+      amount: isIncome ? finalCents : -finalCents,
       date: d,
-      notes: notes.trim(),
+      notes: combinedNotes,
       linked_item_id: editing?.linked_item_id ?? null,
       tax_deductible: taxDeductible,
       account_id: accountId,
@@ -197,7 +232,7 @@ export function TransactionModal({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-[1fr_104px_132px] gap-2">
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">
               Amount (math works)
@@ -211,17 +246,44 @@ export function TransactionModal({
             />
           </div>
           <div>
+            <label className="text-xs text-[var(--text-secondary)] block mb-1">Currency</label>
+            <select
+              value={entryCurrencyCode}
+              onChange={(e) => setEntryCurrencyCode(e.target.value)}
+              className="m-input w-full !px-2 cursor-pointer text-xs"
+            >
+              <option value="HOME" className="bg-[#111216] text-white">
+                {homeCode}
+              </option>
+              {GLOBAL_CURRENCIES.filter((c) => c.code !== homeCode).map((c) => (
+                <option key={c.code} value={c.code} className="bg-[#111216] text-white">
+                  {c.code}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">
-              Date (YYYY-MM-DD)
+              Date
             </label>
             <input
               type="text"
               value={dateStr}
               onChange={(e) => setDateStr(e.target.value)}
-              className="m-input w-full"
+              className="m-input w-full !px-2.5 text-xs"
             />
           </div>
         </div>
+
+        {convertedPreviewCents !== null && activeRate && (
+          <div className="px-3 py-1.5 rounded-lg bg-[var(--accent-soft)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--accent)] flex items-center justify-between">
+            <span>Live FX Conversion</span>
+            <span>
+              ≈ {homeCurrency}
+              {(convertedPreviewCents / 100).toFixed(2)} (@ {activeRate.toFixed(2)})
+            </span>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>

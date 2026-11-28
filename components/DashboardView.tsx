@@ -22,6 +22,7 @@ import {
   TrendingUp,
   Layers,
   ReceiptText,
+  ScanLine,
 } from "lucide-react";
 import { SpendTracePulseSvg } from "./BrandLogos";
 import {
@@ -54,6 +55,7 @@ interface DashboardViewProps {
   onError: (msg: string) => void;
   onJumpTab: (tab: TabId) => void;
   onJumpCollection: (id: string) => void;
+  onOpenReceiptScanner: () => void;
 }
 
 const VIBRANT_SLICE_COLORS = [
@@ -97,6 +99,7 @@ export const DashboardView = React.memo(function DashboardView({
   onError,
   onJumpTab,
   onJumpCollection,
+  onOpenReceiptScanner,
 }: DashboardViewProps) {
   const [magicInput, setMagicInput] = useState("");
   const [isIncome, setIsIncome] = useState(false);
@@ -343,6 +346,15 @@ export const DashboardView = React.memo(function DashboardView({
               className="m-input w-full !pl-9"
             />
           </div>
+          <button
+            type="button"
+            onClick={onOpenReceiptScanner}
+            title="Scan Receipt or UPI Screenshot with AI Vision"
+            className="m-btn-secondary shrink-0"
+          >
+            <ScanLine size={15} className="text-[var(--accent)]" />
+            <span>Scan</span>
+          </button>
           <button type="submit" disabled={aiBusy} className="m-btn-primary shrink-0">
             <SpendTracePulseSvg size={15} />
             <span>{aiBusy ? "Parsing..." : "AI Log"}</span>

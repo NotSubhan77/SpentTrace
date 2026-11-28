@@ -125,4 +125,160 @@ function importExpensesCsv(filePath, categories) {
   return imported;
 }
 
-module.exports = { exportExpensesCsv, importExpensesCsv };
+const MONTH_ABBR = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+
+function parseDateSmart(raw) {
+  const s = String(raw || "").trim();
+  const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(s);
+  if (iso) return Number(iso[1]) * 10000 + Number(iso[2]) * 100 + Number(iso[3]);
+  // DD-MMM-YYYY or DD MMM YYYY (Indian bank statements like 14-Nov-2026)
+  const monName = /^(\d{1,2})[-\s/]([A-Za-z]{3})[a-z]*[-\s/](\d{2,4})/.exec(s);
+  if (monName) {
+    const m = MONTH_ABBR[monName[2].toLowerCase()];
+    if (m) {
+      let y = Number(monName[3]);
+      if (y < 100) y += 2000;
+      return y * 10000 + m * 100 + Number(monName[1]);
+    }
+  }
+  // DD/MM/YYYY or MM/DD/YYYY (prefer DD/MM if first part > 12 or Indian bank style)
+  const slash = /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/.exec(s);
+  if (slash) {
+    let p1 = Number(slash[1]);
+    let p2 = Number(slash[2]);
+    let y = Number(slash[3]);
+    if (y < 100) y += 2000;
+    let d = p1;
+    let m = p2;
+    if (p2 > 12 && p1 <= 12) {
+      m = p1;
+      d = p2;
+    }
+    return y * 10000 + m * 100 + d;
+  }
+  const d = new Date();
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+
+function parseMoneyNumber(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return 0;
+  const isParenNeg = /^\(.*\)$/.test(s);
+  const cleaned = s.replace(/[^0-9.\-]/g, "");
+  const n = Number(cleaned);
+  if (!Number.isFinite(n)) return 0;
+  return isParenNeg ? -Math.abs(n) : n;
+}
+
+/**
+ * Smart Bank / UPI / PayPal / Stripe CSV Statement Parser:
+ * - Skips bank metadata header rows automatically
+ * - Handles split Debit/Withdrawal & Credit/Deposit columns OR signed Amount columns
+ * - Flags duplicates against existing ledger entries
+ */
+function parseSmartBankCsv(filePath, categories, existingExpenses = []) {
+  const content = fs.readFileSync(filePath, "utf8");
+  const lines = content.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) throw new Error("CSV file has no data rows.");
+
+  let headerRowIdx = 0;
+  let headers = [];
+  for (let i = 0; i < Math.min(20, lines.length); i++) {
+    const cols = parseCsvLine(lines[i]).map((h) => h.toLowerCase());
+    const hasDate = cols.some((h) => h.includes("date"));
+    const hasAmt = cols.some(
+      (h) =>
+        h.includes("amount") ||
+        h.includes("debit") ||
+        h.includes("withdrawal") ||
+        h.includes("credit") ||
+        h.includes("deposit") ||
+        h.includes("value")
+    );
+    if (hasDate && hasAmt) {
+      headerRowIdx = i;
+      headers = cols;
+      break;
+    }
+  }
+  if (headers.length === 0) {
+    headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+  }
+
+  const findCol = (names) => headers.findIndex((h) => names.some((n) => h.includes(n)));
+
+  const iDate = findCol(["date", "txn date", "value date", "posted"]);
+  const iTitle = findCol(["narration", "description", "particular", "title", "merchant", "payee", "name", "details"]);
+  const iAmount = findCol(["amount", "price", "value", "total", "net"]);
+  const iDebit = findCol(["debit", "withdrawal", "dr", "paid out"]);
+  const iCredit = findCol(["credit", "deposit", "cr", "paid in"]);
+  const iType = findCol(["type", "dr/cr", "cr/dr"]);
+  const iCat = findCol(["category"]);
+  const iNotes = findCol(["note", "memo", "ref", "chq", "utr"]);
+
+  if (iAmount < 0 && iDebit < 0 && iCredit < 0) {
+    throw new Error("Could not find an Amount, Debit, or Credit column in this CSV.");
+  }
+
+  const defaultCat =
+    categories.find((c) => c.name.toLowerCase() !== "income")?.id || categories[0]?.id || "";
+  const incomeCat =
+    categories.find((c) => c.name.toLowerCase() === "income")?.id || defaultCat;
+
+  const existingKeys = new Set(
+    (existingExpenses || []).map((e) => `${e.date}|${e.amount}`)
+  );
+
+  const rows = [];
+  for (let r = headerRowIdx + 1; r < lines.length; r++) {
+    const cols = parseCsvLine(lines[r]);
+    let cents = 0;
+
+    if (iDebit >= 0 || iCredit >= 0) {
+      const deb = iDebit >= 0 ? Math.abs(parseMoneyNumber(cols[iDebit])) : 0;
+      const cred = iCredit >= 0 ? Math.abs(parseMoneyNumber(cols[iCredit])) : 0;
+      if (deb > 0) cents = -Math.round(deb * 100);
+      else if (cred > 0) cents = Math.round(cred * 100);
+    }
+    if (cents === 0 && iAmount >= 0) {
+      let num = parseMoneyNumber(cols[iAmount]);
+      if (num !== 0) {
+        if (iType >= 0) {
+          const tStr = String(cols[iType] || "").toLowerCase();
+          if (tStr.includes("dr") || tStr.includes("debit")) num = -Math.abs(num);
+          else if (tStr.includes("cr") || tStr.includes("credit")) num = Math.abs(num);
+        }
+        cents = Math.round(num * 100);
+      }
+    }
+    if (cents === 0) continue;
+
+    const rawTitle = (iTitle >= 0 ? cols[iTitle] : "") || "Bank Transaction";
+    const cleanTitle = rawTitle.replace(/\s+/g, " ").trim().slice(0, 90);
+    const date = iDate >= 0 ? parseDateSmart(cols[iDate]) : parseDateSmart("");
+    const catName = iCat >= 0 ? String(cols[iCat] || "").toLowerCase() : "";
+    const matchedCat = categories.find(
+      (c) => c.name.toLowerCase() === catName || (catName && c.name.toLowerCase().includes(catName))
+    );
+    const notes = iNotes >= 0 ? String(cols[iNotes] || "").trim().slice(0, 120) : "";
+    const isDuplicate = existingKeys.has(`${date}|${cents}`);
+
+    rows.push({
+      id: crypto.randomUUID(),
+      title: cleanTitle,
+      category_id: matchedCat ? matchedCat.id : cents > 0 ? incomeCat : defaultCat,
+      amount: cents,
+      date,
+      notes,
+      tax_deductible: false,
+      isDuplicate,
+    });
+  }
+
+  return rows;
+}
+
+module.exports = { exportExpensesCsv, importExpensesCsv, parseSmartBankCsv };

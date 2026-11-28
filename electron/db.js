@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.11";
+const APP_DISPLAY_VERSION = "0.00.12";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 function getActiveDisplayVersion() {
@@ -283,6 +283,19 @@ class SpendTraceDb {
         notes TEXT NOT NULL DEFAULT '',
         linked_expense_id TEXT
       );
+
+      CREATE TABLE IF NOT EXISTS v2_ious (
+        id TEXT PRIMARY KEY,
+        person TEXT NOT NULL,
+        direction TEXT NOT NULL DEFAULT 'lent',
+        amount INTEGER NOT NULL,
+        paid_amount INTEGER NOT NULL DEFAULT 0,
+        note TEXT NOT NULL DEFAULT '',
+        date INTEGER NOT NULL,
+        due_date INTEGER,
+        settled INTEGER NOT NULL DEFAULT 0,
+        settled_expense_id TEXT
+      );
     `);
 
     const addColIfMissing = (sql) => {
@@ -296,6 +309,7 @@ class SpendTraceDb {
     addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN account_id TEXT NOT NULL DEFAULT ''");
     addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN project TEXT NOT NULL DEFAULT ''");
     addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN reimbursable INTEGER NOT NULL DEFAULT 0");
+    addColIfMissing("ALTER TABLE v2_expenses ADD COLUMN receipt_path TEXT NOT NULL DEFAULT ''");
     addColIfMissing("ALTER TABLE v2_subscriptions ADD COLUMN auto_pay INTEGER NOT NULL DEFAULT 0");
     addColIfMissing("ALTER TABLE v2_subscriptions ADD COLUMN paid_months TEXT NOT NULL DEFAULT '[]'");
     addColIfMissing("ALTER TABLE v2_invoices ADD COLUMN issue_date INTEGER NOT NULL DEFAULT 0");
@@ -1387,6 +1401,9 @@ class SpendTraceDb {
       gdrive_client_configured: Boolean(gdriveClientId),
       gdrive_client_id: gdriveClientId,
       auth_user: authUser,
+      pin_enabled: Boolean(this.getPref("app_pin_hash")),
+      pin_idle_minutes: Number(this.getPref("pin_idle_minutes") || 0),
+      notifications_enabled: this.getPref("notifications_enabled") !== "0",
       gemini_api_key: geminiKey,
       installed_presets: this.getInstalledPresets(),
       categories: this.getCategories(),
@@ -1399,7 +1416,117 @@ class SpendTraceDb {
       subscriptions: this.getSubscriptions(),
       accounts: this.getAccounts(),
       invoices: this.getInvoices(),
+      ious: this.getIous(),
     };
+  }
+
+  // ---- People & Split Expenses (IOUs) ----
+  getIous() {
+    return this.conn
+      .prepare(
+        "SELECT id, person, direction, amount, paid_amount, note, date, due_date, settled, settled_expense_id FROM v2_ious ORDER BY settled ASC, date DESC, rowid DESC"
+      )
+      .all()
+      .map((r) => ({
+        id: r.id,
+        person: r.person,
+        direction: r.direction === "borrowed" ? "borrowed" : "lent",
+        amount: Number(r.amount || 0),
+        paid_amount: Number(r.paid_amount || 0),
+        note: r.note || "",
+        date: Number(r.date || todayIntDate()),
+        due_date: r.due_date ? Number(r.due_date) : null,
+        settled: Number(r.settled || 0) !== 0,
+        settled_expense_id: r.settled_expense_id || null,
+      }));
+  }
+
+  upsertIou(iou) {
+    this.conn
+      .prepare(
+        `INSERT INTO v2_ious(id, person, direction, amount, paid_amount, note, date, due_date, settled, settled_expense_id)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           person=excluded.person, direction=excluded.direction, amount=excluded.amount,
+           paid_amount=excluded.paid_amount, note=excluded.note, date=excluded.date,
+           due_date=excluded.due_date, settled=excluded.settled, settled_expense_id=excluded.settled_expense_id`
+      )
+      .run(
+        iou.id || crypto.randomUUID(),
+        String(iou.person || "").trim() || "Friend",
+        iou.direction === "borrowed" ? "borrowed" : "lent",
+        Math.max(0, Math.trunc(Number(iou.amount || 0))),
+        Math.max(0, Math.trunc(Number(iou.paid_amount || 0))),
+        String(iou.note || ""),
+        Number(iou.date || todayIntDate()),
+        iou.due_date ? Number(iou.due_date) : null,
+        iou.settled ? 1 : 0,
+        iou.settled_expense_id || null
+      );
+  }
+
+  deleteIou(id) {
+    this.conn.prepare("DELETE FROM v2_ious WHERE id = ?").run(id);
+  }
+
+  settleIou(id, payCents) {
+    const iou = this.getIous().find((x) => x.id === id);
+    if (!iou) throw new Error("IOU record not found.");
+    const remaining = Math.max(0, iou.amount - iou.paid_amount);
+    const delta = payCents && payCents > 0 ? Math.min(remaining, Math.trunc(payCents)) : remaining;
+    if (delta <= 0) return;
+
+    const nextPaid = iou.paid_amount + delta;
+    const isNowSettled = nextPaid >= iou.amount;
+    const cats = this.getCategories();
+    const incomeCat = cats.find((c) => c.name.toLowerCase() === "income")?.id || cats[0]?.id || "cat_general";
+    const generalCat = cats.find((c) => c.name.toLowerCase() !== "income")?.id || cats[0]?.id || "cat_general";
+
+    const expId = crypto.randomUUID();
+    const isLent = iou.direction === "lent";
+    this.upsertExpense({
+      id: expId,
+      title: isLent ? `Repayment from ${iou.person}` : `Paid back ${iou.person}`,
+      category_id: isLent ? incomeCat : generalCat,
+      amount: isLent ? delta : -delta,
+      date: todayIntDate(),
+      notes: iou.note ? `IOU settlement • ${iou.note}` : "IOU settlement",
+      linked_item_id: null,
+      tax_deductible: false,
+      account_id: this.getAccounts()[0]?.id || "acc_main",
+      project: "",
+      reimbursable: false,
+    });
+
+    this.upsertIou({
+      ...iou,
+      paid_amount: nextPaid,
+      settled: isNowSettled,
+      settled_expense_id: expId,
+    });
+  }
+
+  // ---- App Lock PIN (Salted SHA-256) ----
+  setAppPin(pin) {
+    const clean = String(pin || "").trim();
+    if (!/^\d{4,6}$/.test(clean)) {
+      throw new Error("PIN must be 4 to 6 digits.");
+    }
+    const salt = crypto.randomBytes(16).toString("hex");
+    const hash = crypto.createHash("sha256").update(`${salt}:${clean}`).digest("hex");
+    this.setPref("app_pin_hash", `${salt}:${hash}`);
+  }
+
+  verifyAppPin(pin) {
+    const stored = this.getPref("app_pin_hash") || "";
+    if (!stored || !stored.includes(":")) return true;
+    const [salt, expected] = stored.split(":");
+    const actual = crypto.createHash("sha256").update(`${salt}:${String(pin || "").trim()}`).digest("hex");
+    return actual === expected;
+  }
+
+  clearAppPin() {
+    this.setPref("app_pin_hash", "");
   }
 }
 

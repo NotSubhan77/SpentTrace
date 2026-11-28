@@ -163,6 +163,50 @@ export interface AuthUser {
   provider: "google";
 }
 
+export interface IouRecord {
+  id: string;
+  person: string;
+  direction: "lent" | "borrowed";
+  amount: Cents;
+  paid_amount: Cents;
+  note: string;
+  date: IntDate;
+  due_date: IntDate | null;
+  settled: boolean;
+  settled_expense_id: string | null;
+}
+
+export interface ScannedReceipt {
+  title: string;
+  amount: number;
+  date: string;
+  category: string;
+  category_id: string;
+  is_income: boolean;
+  tax_deductible: boolean;
+  currency_code: string;
+  notes: string;
+  receipt_path: string;
+}
+
+export interface SmartImportRow {
+  id: string;
+  title: string;
+  category_id: string;
+  amount: Cents;
+  date: IntDate;
+  notes: string;
+  tax_deductible: boolean;
+  isDuplicate: boolean;
+}
+
+export interface ExchangeRateResult {
+  base: string;
+  rates: Record<string, number>;
+  updatedAt: string;
+  live: boolean;
+}
+
 export interface AppStatePayload {
   app_version: string;
   update_repo: string;
@@ -185,6 +229,9 @@ export interface AppStatePayload {
   gdrive_client_configured: boolean;
   gdrive_client_id: string;
   auth_user: AuthUser | null;
+  pin_enabled: boolean;
+  pin_idle_minutes: number;
+  notifications_enabled: boolean;
   gemini_api_key: string;
   installed_presets: string[];
   categories: Category[];
@@ -197,6 +244,7 @@ export interface AppStatePayload {
   subscriptions: Subscription[];
   accounts: Account[];
   invoices: Invoice[];
+  ious: IouRecord[];
 }
 
 export interface MonthKey {

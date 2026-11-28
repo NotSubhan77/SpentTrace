@@ -12,6 +12,9 @@ import {
   Layers,
   ArrowDownLeft,
   ArrowUpRight,
+  ScanLine,
+  FileSpreadsheet,
+  FileText,
 } from "lucide-react";
 import {
   AppStatePayload,
@@ -32,6 +35,9 @@ interface TransactionsViewProps {
   onToggleTax: (e: Expense) => Promise<void>;
   onExportCsv: () => Promise<void>;
   onImportCsv: () => Promise<void>;
+  onOpenReceiptScanner: () => void;
+  onOpenSmartImport: () => void;
+  onExportPdf: (scope: "month" | "year") => Promise<void>;
 }
 
 export function TransactionsView({
@@ -42,6 +48,9 @@ export function TransactionsView({
   onToggleTax,
   onExportCsv,
   onImportCsv,
+  onOpenReceiptScanner,
+  onOpenSmartImport,
+  onExportPdf,
 }: TransactionsViewProps) {
   // Default view is Debits (Requirement #6)
   const [ledgerSide, setLedgerSide] = useState<"debits" | "credits">("debits");
@@ -270,15 +279,33 @@ export function TransactionsView({
             </button>
           )}
 
-          <div className="flex items-center gap-1.5 ml-auto">
+          <div className="flex items-center gap-1.5 ml-auto flex-wrap">
             <button
               type="button"
-              onClick={onImportCsv}
+              onClick={onOpenReceiptScanner}
               className="m-btn-secondary"
-              title="Import CSV statement"
+              title="Scan receipt or UPI screenshot with AI Vision"
             >
-              <Upload size={15} />
-              <span>Import CSV</span>
+              <ScanLine size={15} className="text-[var(--accent)]" />
+              <span>Scan Receipt</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSmartImport}
+              className="m-btn-secondary"
+              title="Smart Bank / UPI CSV Importer with duplicate check & AI categorization"
+            >
+              <FileSpreadsheet size={15} />
+              <span>Smart Import</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onExportPdf("month")}
+              className="m-btn-secondary"
+              title="Export Branded Monthly Executive PDF Report"
+            >
+              <FileText size={15} />
+              <span>PDF Report</span>
             </button>
             <button
               type="button"
@@ -287,7 +314,7 @@ export function TransactionsView({
               title="Export to CSV"
             >
               <Download size={15} />
-              <span>Export</span>
+              <span>CSV</span>
             </button>
           </div>
         </div>
