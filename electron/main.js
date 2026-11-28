@@ -2,6 +2,9 @@ const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
 const crypto = require("node:crypto");
+const http = require("node:http");
+const https = require("node:https");
+const { spawn } = require("node:child_process");
 const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require("electron");
 const {
   SpendTraceDb,
@@ -657,13 +660,19 @@ function registerIpc() {
       "User-Agent": "SpendTrace-Updater",
     };
 
-    const pickExeAsset = (assets) =>
-      (assets || []).find(
+    const pickExeAsset = (assets) => {
+      const list = (assets || []).filter(
         (a) =>
           typeof a.name === "string" &&
           a.name.toLowerCase().endsWith(".exe") &&
           a.browser_download_url
       );
+      return (
+        list.find((a) => a.name.toLowerCase().includes("setup")) ||
+        list[0] ||
+        null
+      );
+    };
 
     // 1. Check published /releases/latest
     let releaseObj = null;
@@ -739,17 +748,91 @@ function registerIpc() {
     };
   });
 
+  // Zovio-style direct 1-click streaming download + silent NSIS install (/S) + auto-relaunch!
   ipcMain.handle("download_and_install_update", async (_e, { downloadUrl, fileName }) => {
     if (!downloadUrl) throw new Error("No installer download URL available.");
-    const resp = await fetch(downloadUrl, {
-      headers: { "User-Agent": "SpendTrace-Updater" },
-    });
-    if (!resp.ok) throw new Error(`Download failed (HTTP ${resp.status})`);
-    const buf = Buffer.from(await resp.arrayBuffer());
-    const safeName = (fileName || "SpendTrace-Setup-Update.exe").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const safeName = (fileName || `SpendTrace-Setup-Update-${Date.now()}.exe`).replace(
+      /[^a-zA-Z0-9._-]/g,
+      "_"
+    );
     const dest = path.join(os.tmpdir(), safeName);
-    fs.writeFileSync(dest, buf);
-    await shell.openPath(dest);
+
+    await new Promise((resolve, reject) => {
+      const downloadFile = (url, redirects = 0) => {
+        if (redirects > 8) return reject(new Error("Too many redirects while downloading update."));
+        const mod = url.startsWith("https") ? https : http;
+        mod
+          .get(url, { headers: { "User-Agent": "SpendTrace-Updater" } }, (res) => {
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+              const nextUrl = res.headers.location.startsWith("http")
+                ? res.headers.location
+                : new URL(res.headers.location, url).toString();
+              res.resume();
+              return downloadFile(nextUrl, redirects + 1);
+            }
+            if (res.statusCode !== 200) {
+              res.resume();
+              return reject(new Error(`Update download failed (HTTP ${res.statusCode})`));
+            }
+
+            const totalBytes = parseInt(res.headers["content-length"] || "0", 10);
+            let receivedBytes = 0;
+            const fileStream = fs.createWriteStream(dest);
+
+            res.on("data", (chunk) => {
+              receivedBytes += chunk.length;
+              if (totalBytes > 0 && mainWindow && !mainWindow.isDestroyed()) {
+                const percent = Math.min(99, Math.round((receivedBytes / totalBytes) * 100));
+                mainWindow.webContents.send("update_download_progress", {
+                  percent,
+                  receivedBytes,
+                  totalBytes,
+                });
+              }
+            });
+
+            res.pipe(fileStream);
+
+            fileStream.on("finish", () => {
+              fileStream.close(() => {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                  mainWindow.webContents.send("update_download_progress", {
+                    percent: 100,
+                    receivedBytes: totalBytes || receivedBytes,
+                    totalBytes: totalBytes || receivedBytes,
+                  });
+                }
+                resolve();
+              });
+            });
+
+            fileStream.on("error", (err) => {
+              try {
+                fs.unlinkSync(dest);
+              } catch {
+                // ignore
+              }
+              reject(err);
+            });
+          })
+          .on("error", reject);
+      };
+
+      downloadFile(downloadUrl);
+    });
+
+    try {
+      const child = spawn(dest, ["/S"], {
+        detached: true,
+        stdio: "ignore",
+      });
+      child.unref();
+      setTimeout(() => {
+        app.quit();
+      }, 700);
+    } catch {
+      await shell.openPath(dest);
+    }
     return { path: dest };
   });
 
@@ -759,7 +842,7 @@ function registerIpc() {
     }
   });
 
-  // Zovio Authentication Handlers (Live Zovio Backend + Firebase Desktop SSO)
+  // Zovio Authentication Handlers (Native SpendTrace Loopback SSO — NEVER opens Zovio Desktop!)
   ipcMain.handle("zovio_login_email", async (_e, { emailOrUser, password }) => {
     const res = await loginWithZovioEmail(emailOrUser, password);
     db.setPref("zovio_user_json", JSON.stringify(res.user));
@@ -769,10 +852,25 @@ function registerIpc() {
   });
 
   ipcMain.handle("zovio_login_browser", async () => {
-    const res = await loginWithZovioBrowser(shell);
+    const pubOAuth = getPublisherGoogleOAuth();
+    const clientId = pubOAuth.clientId || db.getPref("gdrive_client_id") || "";
+    const clientSecret = pubOAuth.clientSecret || db.getPref("gdrive_client_secret") || "";
+    const res = await loginWithZovioBrowser({ clientId, clientSecret, shell });
     db.setPref("zovio_user_json", JSON.stringify(res.user));
     db.setPref("zovio_token", res.token || "");
     db.setPref("auth_skipped", "0");
+    // Also auto-connect Google Drive Backup from the exact same sign-in!
+    if (res.gdrive && res.gdrive.access_token) {
+      db.setPref("gdrive_access_token", res.gdrive.access_token);
+      if (res.gdrive.refresh_token) db.setPref("gdrive_refresh_token", res.gdrive.refresh_token);
+      db.setPref("gdrive_expires_at", String(res.gdrive.expires_at));
+      if (res.gdrive.email) db.setPref("gdrive_email", res.gdrive.email);
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
     return { user: res.user, state: db.buildStatePayload() };
   });
 

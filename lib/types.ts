@@ -388,10 +388,10 @@ export const WORKSPACE_PRESETS: {
 ];
 
 export const MONOCHROME_SWATCHES = [
-  "#F8FAFC",
-  "#CBD5E1",
-  "#94A3B8",
-  "#64748B",
-  "#475569",
-  "#1E293B",
+  "#38BDF8",
+  "#10B981",
+  "#3B82F6",
+  "#14B8A6",
+  "#6366F1",
+  "#34D399",
 ];

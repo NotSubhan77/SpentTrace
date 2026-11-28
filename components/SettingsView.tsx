@@ -389,14 +389,14 @@ export const SettingsView = React.memo(function SettingsView({
                     Liquid Glass Theme
                   </div>
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                    Switch between Obsidian Dark Glass and Alabaster Light Glass
+                    Switch between Ocean Emerald Dark Glass and Glacier Mint Light Glass
                   </div>
                 </div>
                 <div className="h-[38px] p-1 rounded-[12px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center">
                   {(
                     [
-                      ["dark", "Obsidian Glass"],
-                      ["light", "Alabaster Glass"],
+                      ["dark", "Ocean Glass"],
+                      ["light", "Glacier Glass"],
                     ] as [AppTheme, string][]
                   ).map(([t, lbl]) => (
                     <button

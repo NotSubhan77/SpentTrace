@@ -57,6 +57,11 @@ contextBridge.exposeInMainWorld("spendtrace", {
   checkForUpdates: (repo) => ipcRenderer.invoke("check_for_updates", { repo }),
   downloadAndInstallUpdate: (downloadUrl, fileName) =>
     ipcRenderer.invoke("download_and_install_update", { downloadUrl, fileName }),
+  onUpdateDownloadProgress: (cb) => {
+    const handler = (_event, data) => cb(data);
+    ipcRenderer.on("update_download_progress", handler);
+    return () => ipcRenderer.removeListener("update_download_progress", handler);
+  },
   openExternalUrl: (url) => ipcRenderer.invoke("open_external_url", { url }),
   aiChat: (year, month, question) => ipcRenderer.invoke("ai_chat", { year, month, question }),
   aiInsights: (year, month) => ipcRenderer.invoke("ai_insights", { year, month }),

@@ -1215,11 +1215,13 @@ export function ConfirmResetModal({
 
 export function UpdateAvailableModal({
   update,
+  downloadPercent,
   onClose,
   onInstall,
   onOpenRelease,
 }: {
   update: UpdateCheckResult | null;
+  downloadPercent: number | null;
   onClose: () => void;
   onInstall: (url: string) => Promise<void>;
   onOpenRelease: (url: string) => Promise<void>;
@@ -1236,7 +1238,10 @@ export function UpdateAvailableModal({
         <div className="space-y-4">
           <div className="m-elevated p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-[12px] bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center shrink-0">
+              <div
+                style={{ background: "var(--glass-btn-bg)" }}
+                className="w-10 h-10 rounded-[12px] text-white flex items-center justify-center shrink-0 shadow-sm"
+              >
                 <ArrowUpCircle size={20} />
               </div>
               <div>
@@ -1248,7 +1253,7 @@ export function UpdateAvailableModal({
                 </div>
               </div>
             </div>
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)]">
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--green-soft)] border border-[var(--border-strong)] text-[var(--green)]">
               Ready
             </span>
           </div>
@@ -1259,8 +1264,30 @@ export function UpdateAvailableModal({
             </div>
           )}
 
+          {busy && downloadPercent !== null && (
+            <div className="m-elevated p-3 space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span className="text-[var(--text-primary)]">
+                  {downloadPercent >= 100
+                    ? "Installing update & relaunching..."
+                    : "Downloading SpendTrace update..."}
+                </span>
+                <span className="text-[var(--accent)]">{downloadPercent}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                <div
+                  style={{
+                    width: `${downloadPercent}%`,
+                    background: "var(--glass-btn-bg)",
+                  }}
+                  className="h-full rounded-full transition-all duration-150"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-2 pt-1">
-            <button type="button" onClick={onClose} className="m-btn-secondary">
+            <button type="button" disabled={busy} onClick={onClose} className="m-btn-secondary">
               Later
             </button>
             {update.downloadUrl ? (
@@ -1271,15 +1298,20 @@ export function UpdateAvailableModal({
                   setBusy(true);
                   try {
                     await onInstall(update.downloadUrl!);
-                    onClose();
-                  } finally {
+                  } catch {
                     setBusy(false);
                   }
                 }}
                 className="m-btn-primary"
               >
                 <Download size={14} />
-                <span>{busy ? "Downloading..." : "Download & Install"}</span>
+                <span>
+                  {busy
+                    ? downloadPercent !== null
+                      ? `Installing (${downloadPercent}%)...`
+                      : "Downloading..."
+                    : "Update & Restart"}
+                </span>
               </button>
             ) : (
               update.htmlUrl && (
@@ -1292,7 +1324,7 @@ export function UpdateAvailableModal({
                   className="m-btn-primary"
                 >
                   <ExternalLink size={14} />
-                  <span>Download Update</span>
+                  <span>Open Release Page</span>
                 </button>
               )
             )}

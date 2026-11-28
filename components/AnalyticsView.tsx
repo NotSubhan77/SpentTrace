@@ -51,6 +51,36 @@ interface AnalyticsViewProps {
   onDeleteSub: (id: string) => Promise<void>;
 }
 
+const VIBRANT_PALETTE = [
+  "#38bdf8",
+  "#10b981",
+  "#3b82f6",
+  "#14b8a6",
+  "#0ea5e9",
+  "#34d399",
+  "#6366f1",
+  "#22d3ee",
+];
+
+const GRAY_HEX = new Set([
+  "#f8fafc",
+  "#e2e8f0",
+  "#cbd5e1",
+  "#94a3b8",
+  "#64748b",
+  "#475569",
+  "#334155",
+  "#1e293b",
+]);
+
+function vibrantSliceColor(hex: string | undefined, idx: number): string {
+  const clean = (hex || "").trim().toLowerCase();
+  if (!clean || GRAY_HEX.has(clean)) {
+    return VIBRANT_PALETTE[idx % VIBRANT_PALETTE.length];
+  }
+  return hex!;
+}
+
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
 const TOOLTIP_CONTENT_STYLE: React.CSSProperties = {
@@ -226,7 +256,8 @@ export const AnalyticsView = React.memo(function AnalyticsView({
 
     const slices = Array.from(bySlice.values())
       .filter((s) => s.value > 0)
-      .sort((a, b) => b.value - a.value);
+      .sort((a, b) => b.value - a.value)
+      .map((s, idx) => ({ ...s, color: vibrantSliceColor(s.color, idx) }));
 
     return {
       grouped6m: six,
@@ -429,14 +460,14 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                 />
                 <Bar
                   dataKey="income"
-                  fill={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
+                  fill="#10b981"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={24}
                   isAnimationActive={false}
                 />
                 <Bar
                   dataKey="spent"
-                  fill={state.theme === "dark" ? "#7c8aa0" : "#64748b"}
+                  fill={state.theme === "dark" ? "#38bdf8" : "#2563eb"}
                   radius={[6, 6, 0, 0]}
                   maxBarSize={24}
                   isAnimationActive={false}
@@ -462,14 +493,24 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                   <linearGradient id="anaBurnGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop
                       offset="0%"
-                      stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
-                      stopOpacity={0.28}
+                      stopColor={state.theme === "dark" ? "#38bdf8" : "#0284c7"}
+                      stopOpacity={0.34}
+                    />
+                    <stop
+                      offset="58%"
+                      stopColor={state.theme === "dark" ? "#10b981" : "#059669"}
+                      stopOpacity={0.14}
                     />
                     <stop
                       offset="100%"
-                      stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
+                      stopColor={state.theme === "dark" ? "#10b981" : "#059669"}
                       stopOpacity={0.01}
                     />
+                  </linearGradient>
+                  <linearGradient id="anaBurnStroke" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#3b82f6" />
+                    <stop offset="50%" stopColor="#0ea5e9" />
+                    <stop offset="100%" stopColor="#10b981" />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
@@ -508,8 +549,8 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                 <Area
                   type="monotone"
                   dataKey="spent"
-                  stroke={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
-                  strokeWidth={2.2}
+                  stroke="url(#anaBurnStroke)"
+                  strokeWidth={2.4}
                   fill="url(#anaBurnGrad)"
                   isAnimationActive={false}
                 />
@@ -738,14 +779,12 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                         backgroundColor:
                           val > 0
                             ? state.theme === "dark"
-                              ? `rgba(248, 250, 252, ${intensity.toFixed(2)})`
-                              : `rgba(15, 23, 42, ${intensity.toFixed(2)})`
+                              ? `rgba(16, 185, 129, ${intensity.toFixed(2)})`
+                              : `rgba(14, 165, 233, ${intensity.toFixed(2)})`
                             : "var(--bg-elevated)",
                         color:
                           val > 0
-                            ? state.theme === "dark"
-                              ? "#090a0d"
-                              : "#ffffff"
+                            ? "#ffffff"
                             : "var(--text-muted)",
                       }}
                     >

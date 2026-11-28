@@ -114,7 +114,15 @@ export default function SpendTraceApp() {
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [pendingUpdate, setPendingUpdate] = useState<UpdateCheckResult | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
   const [showLoginOverride, setShowLoginOverride] = useState(false);
+
+  useEffect(() => {
+    const unsub = api.onUpdateDownloadProgress((data) => {
+      setUpdateProgress(data.percent);
+    });
+    return unsub;
+  }, []);
 
   const applyNewState = useCallback((next: AppStatePayload) => {
     setState(next);
@@ -323,7 +331,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.5"}
+          appVersion={state.app_version || "0.00.6"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -334,19 +342,6 @@ export default function SpendTraceApp() {
           }}
           onZovioCancelBrowser={async () => {
             await api.zovioCancelBrowserLogin();
-          }}
-          onZovioEmailLogin={async (emailOrUser, password) => {
-            const res = await api.zovioLoginEmail(emailOrUser, password);
-            applyNewState(res.state);
-            setShowLoginOverride(false);
-          }}
-          onContinueLocal={async () => {
-            const next = await api.authSkipLocal();
-            applyNewState(next);
-            setShowLoginOverride(false);
-          }}
-          onOpenExternal={async (url) => {
-            await api.openExternalUrl(url);
           }}
         />
       )}
@@ -372,7 +367,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.5"}
+            appVersion={state.app_version || "0.00.6"}
             zovioUser={state.zovio_user}
             onOpenLogin={() => setShowLoginOverride(true)}
           />
@@ -946,13 +941,20 @@ export default function SpendTraceApp() {
 
           <UpdateAvailableModal
             update={pendingUpdate}
-            onClose={() => setPendingUpdate(null)}
+            downloadPercent={updateProgress}
+            onClose={() => {
+              setPendingUpdate(null);
+              setUpdateProgress(null);
+            }}
             onInstall={async (url) => {
               try {
                 setErrorBanner(null);
+                setUpdateProgress(1);
                 await api.downloadAndInstallUpdate(url);
               } catch (e) {
+                setUpdateProgress(null);
                 setErrorBanner(String(e));
+                throw e;
               }
             }}
             onOpenRelease={async (url) => {

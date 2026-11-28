@@ -132,16 +132,15 @@ export function MonthPicker({
         </button>
       </div>
 
-      {/* Animated 12-Month Calendar Picker Popover */}
+      {/* Animated 12-Month Calendar Picker Popover (glass-popover keeps true absolute positioning!) */}
       <AnimatePresence>
         {open && (
           <motion.div
             initial={{ opacity: 0, y: -8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.97 }}
-            transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            style={{ background: "var(--bg-card-solid)" }}
-            className="absolute right-0 top-[46px] z-[90] w-[364px] m-card p-4 shadow-2xl"
+            transition={{ duration: 0.14, ease: "easeOut" }}
+            className="absolute right-0 top-[46px] z-[90] w-[364px] glass-popover p-4 shadow-2xl"
           >
             {/* Year Header */}
             <div className="flex items-center justify-between mb-3.5">
@@ -208,11 +207,12 @@ export function MonthPicker({
                       onChangeMonth(mk);
                       setOpen(false);
                     }}
+                    style={isSelected ? { background: "var(--glass-btn-bg)" } : undefined}
                     className={`h-[64px] rounded-[11px] px-2 py-2 flex flex-col items-center justify-between border cursor-pointer transition-all ${
                       isSelected
-                        ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)] shadow-md"
+                        ? "border-white/25 text-white shadow-md"
                         : isToday
-                        ? "bg-[var(--bg-input)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                        ? "bg-[var(--bg-input)] border-[var(--accent)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
                         : "bg-[var(--bg-input)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]"
                     }`}
                   >

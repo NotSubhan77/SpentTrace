@@ -32,8 +32,8 @@ export function SpendTracePulseSvg({
 export function SpendTraceLogo({ size = 34 }: { size?: number }) {
   return (
     <div
-      style={{ width: size, height: size }}
-      className="relative rounded-[10px] bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center shadow-sm border border-[var(--border-strong)] shrink-0"
+      style={{ width: size, height: size, background: "var(--glass-btn-bg)" }}
+      className="relative rounded-[11px] text-white flex items-center justify-center shadow-md border border-white/25 shrink-0"
     >
       <SpendTracePulseSvg size={size * 0.62} />
     </div>
@@ -42,7 +42,7 @@ export function SpendTraceLogo({ size = 34 }: { size?: number }) {
 
 /**
  * SpendTrace AI Logo — uses the official SpendTrace Company Logo
- * wrapped in a smooth breathing monochrome glow aura!
+ * wrapped in a smooth breathing blue-emerald glow aura!
  */
 export function SpendTraceAiLogo({
   size = 38,
@@ -66,8 +66,8 @@ export function SpendTraceAiLogo({
         }}
       />
       <div
-        style={{ width: size * 0.84, height: size * 0.84 }}
-        className="relative rounded-[10px] bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center border border-[var(--border-strong)] shadow-sm"
+        style={{ width: size * 0.84, height: size * 0.84, background: "var(--glass-btn-bg)" }}
+        className="relative rounded-[10px] text-white flex items-center justify-center border border-white/25 shadow-sm"
       >
         <SpendTracePulseSvg size={size * 0.52} />
       </div>

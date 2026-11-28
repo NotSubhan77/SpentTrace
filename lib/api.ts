@@ -101,6 +101,9 @@ interface SpendTraceBridge {
     downloadUrl: string,
     fileName?: string
   ) => Promise<{ path: string }>;
+  onUpdateDownloadProgress?: (
+    cb: (data: { percent: number; receivedBytes: number; totalBytes: number }) => void
+  ) => () => void;
   openExternalUrl: (url: string) => Promise<void>;
   aiChat: (year: number, month: number, question: string) => Promise<string>;
   aiInsights: (year: number, month: number) => Promise<string>;
@@ -186,6 +189,9 @@ export const api = {
   checkForUpdates: (repo?: string) => bridge().checkForUpdates(repo),
   downloadAndInstallUpdate: (downloadUrl: string, fileName?: string) =>
     bridge().downloadAndInstallUpdate(downloadUrl, fileName),
+  onUpdateDownloadProgress: (
+    cb: (data: { percent: number; receivedBytes: number; totalBytes: number }) => void
+  ) => (bridge().onUpdateDownloadProgress ? bridge().onUpdateDownloadProgress!(cb) : () => {}),
   openExternalUrl: (url: string) => bridge().openExternalUrl(url),
   aiChat: (month: MonthKey, question: string) =>
     bridge().aiChat(month.year, month.month, question),

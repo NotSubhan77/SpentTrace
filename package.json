@@ -1,6 +1,6 @@
 {
   "name": "spendtrace",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "SpendTrace — Universal Personal & Business Finance Desktop App (Next.js + React + Electron)",
   "author": "SpendTrace",
   "private": true,
@@ -51,6 +51,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "SpendTrace",
       "uninstallDisplayName": "SpendTrace",
+      "runAfterFinish": true,
+      "include": "build/installer.nsh",
       "artifactName": "SpendTrace-Setup-${version}.exe"
     },
     "portable": {

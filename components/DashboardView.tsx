@@ -56,6 +56,36 @@ interface DashboardViewProps {
   onJumpCollection: (id: string) => void;
 }
 
+const VIBRANT_SLICE_COLORS = [
+  "#38bdf8",
+  "#10b981",
+  "#3b82f6",
+  "#14b8a6",
+  "#0ea5e9",
+  "#34d399",
+  "#6366f1",
+  "#22d3ee",
+];
+
+const GRAYSCALE_HEX = new Set([
+  "#f8fafc",
+  "#e2e8f0",
+  "#cbd5e1",
+  "#94a3b8",
+  "#64748b",
+  "#475569",
+  "#334155",
+  "#1e293b",
+]);
+
+function livelySliceColor(hex: string | undefined, idx: number): string {
+  const clean = (hex || "").trim().toLowerCase();
+  if (!clean || GRAYSCALE_HEX.has(clean)) {
+    return VIBRANT_SLICE_COLORS[idx % VIBRANT_SLICE_COLORS.length];
+  }
+  return hex!;
+}
+
 export const DashboardView = React.memo(function DashboardView({
   state,
   activeMonth,
@@ -141,7 +171,8 @@ export const DashboardView = React.memo(function DashboardView({
         amount: s.amount,
         value: s.amount / 100,
       }))
-      .sort((a, b) => b.amount - a.amount);
+      .sort((a, b) => b.amount - a.amount)
+      .map((s, idx) => ({ ...s, color: livelySliceColor(s.color, idx) }));
 
     let cum = 0;
     const idealStep = budget > 0 ? budget / 100 / days : 0;
@@ -535,8 +566,14 @@ export const DashboardView = React.memo(function DashboardView({
               <AreaChart data={dailyPace} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
                 <defs>
                   <linearGradient id="dashPaceGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"} stopOpacity={0.28} />
-                    <stop offset="100%" stopColor={state.theme === "dark" ? "#f8fafc" : "#0f172a"} stopOpacity={0.01} />
+                    <stop offset="0%" stopColor={state.theme === "dark" ? "#38bdf8" : "#0284c7"} stopOpacity={0.34} />
+                    <stop offset="58%" stopColor={state.theme === "dark" ? "#10b981" : "#059669"} stopOpacity={0.14} />
+                    <stop offset="100%" stopColor={state.theme === "dark" ? "#10b981" : "#059669"} stopOpacity={0.01} />
+                  </linearGradient>
+                  <linearGradient id="dashPaceStroke" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#3b82f6" />
+                    <stop offset="50%" stopColor="#0ea5e9" />
+                    <stop offset="100%" stopColor="#10b981" />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
@@ -590,8 +627,8 @@ export const DashboardView = React.memo(function DashboardView({
                 <Area
                   type="monotone"
                   dataKey="spent"
-                  stroke={state.theme === "dark" ? "#f8fafc" : "#0f172a"}
-                  strokeWidth={2.2}
+                  stroke="url(#dashPaceStroke)"
+                  strokeWidth={2.4}
                   fill="url(#dashPaceGrad)"
                   isAnimationActive={false}
                 />
