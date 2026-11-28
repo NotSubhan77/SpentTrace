@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
+import { GlassSelect } from "./GlassSelect";
 import {
   Plus,
   Pencil,
@@ -342,45 +343,40 @@ export const CollectionsView = React.memo(function CollectionsView({
         </div>
       </div>
 
-      {/* 3. Clean "+ Add Item" Bar — Dynamic Status Selector (Wishlist, Owned, Gifted, Refunded, etc.) — NO unwanted AI Auto button! */}
-      <form onSubmit={handleQuickAdd} className="m-card px-4 py-3">
-        <div className="flex items-center gap-2.5 flex-wrap">
+      {/* 3. Clean "+ Add Item" Bar — Dynamic Status Selector (Custom Liquid Glass Dropdown!) */}
+      <form onSubmit={handleQuickAdd} className="m-card p-3.5 sm:px-4 sm:py-3">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-2.5 flex-wrap">
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={`Add item to ${activeCol.name}...`}
-            className="m-input flex-1 min-w-[180px]"
+            className="m-input col-span-2 sm:flex-1 sm:min-w-[180px]"
           />
           <input
             type="text"
             value={priceStr}
             onChange={(e) => setPriceStr(e.target.value)}
             placeholder="Price"
-            className="m-input w-[110px] shrink-0"
+            className="m-input w-full sm:w-[110px] shrink-0"
           />
           <input
             type="text"
             value={subtitle}
             onChange={(e) => setSubtitle(e.target.value)}
             placeholder="Tag / Vendor / Platform"
-            className="m-input w-[165px] shrink-0"
+            className="m-input w-full sm:w-[165px] shrink-0"
           />
 
-          <select
+          <GlassSelect
             value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
+            onChange={setSelectedStatus}
             title="Select item status"
-            className="m-input w-[142px] shrink-0 cursor-pointer font-medium"
-          >
-            {statusOptions.map((st) => (
-              <option key={st} value={st} className="bg-[#111216] text-white">
-                {st}
-              </option>
-            ))}
-          </select>
+            className="w-full sm:w-[148px] shrink-0 font-medium"
+            options={statusOptions.map((st) => ({ value: st, label: st }))}
+          />
 
-          <button type="submit" className="m-btn-primary shrink-0">
+          <button type="submit" className="m-btn-primary w-full sm:w-auto shrink-0">
             <Plus size={15} />
             <span>Add</span>
           </button>
@@ -467,105 +463,118 @@ export const CollectionsView = React.memo(function CollectionsView({
             return (
               <div
                 key={item.id}
-                className="m-card px-4 py-3 flex items-center justify-between gap-4 hover:border-[var(--border-strong)] transition-colors"
+                className="m-card p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 hover:border-[var(--border-strong)] transition-colors"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  {/* Static Status Label — only changes when user clicks Edit or Buy/Undo */}
+                {/* Top / Left Info Row (Zero overlap on narrow mobile screens!) */}
+                <div className="flex items-start justify-between gap-3 min-w-0 flex-1">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span
+                      className={`mt-0.5 h-[26px] px-2.5 rounded-full sm:rounded-lg text-[11px] font-semibold border inline-flex items-center shrink-0 select-none ${
+                        item.status === "Purchased"
+                          ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
+                          : isRefunded
+                          ? "bg-[var(--red-soft)] border-[var(--red)]/35 text-[var(--red)]"
+                          : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {item.status}
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                        {item.name}
+                      </div>
+                      {(item.subtitle || item.notes || item.purchased_month) && (
+                        <div className="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
+                          {[
+                            item.subtitle,
+                            item.purchased_month ? `Bought ${item.purchased_month}` : "",
+                            item.notes,
+                          ]
+                            .filter(Boolean)
+                            .join("  •  ")}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
                   <span
-                    className={`h-[28px] px-3 rounded-lg text-[11.5px] font-semibold border inline-flex items-center shrink-0 select-none ${
-                      item.status === "Purchased"
-                        ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
-                        : isRefunded
-                        ? "bg-[var(--red-soft)] border-[var(--red)]/35 text-[var(--red)]"
-                        : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]"
+                    className={`text-[15px] font-bold shrink-0 sm:hidden ${
+                      isRefunded ? "line-through text-[var(--text-muted)]" : "text-[var(--text-primary)]"
                     }`}
                   >
-                    {item.status}
+                    {formatMoney(item.price, state.currency, state.privacy_mode)}
                   </span>
-
-                  <div className="min-w-0">
-                    <div className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
-                      {item.name}
-                    </div>
-                    {(item.subtitle || item.notes || item.purchased_month) && (
-                      <div className="text-[11.5px] text-[var(--text-muted)] truncate">
-                        {[
-                          item.subtitle,
-                          item.purchased_month ? `Bought ${item.purchased_month}` : "",
-                          item.notes,
-                        ]
-                          .filter(Boolean)
-                          .join("  •  ")}
-                      </div>
-                    )}
-                  </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                {/* Bottom / Right Action Bar */}
+                <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t border-[var(--border-subtle)] sm:border-t-0 shrink-0">
                   <span
-                    className={`text-[15px] font-bold mr-1 ${
+                    className={`hidden sm:inline text-[15px] font-bold mr-1 ${
                       isRefunded ? "line-through text-[var(--text-muted)]" : "text-[var(--text-primary)]"
                     }`}
                   >
                     {formatMoney(item.price, state.currency, state.privacy_mode)}
                   </span>
 
-                  {isWishlistLike && (
-                    <>
-                      {stats.allowance > 0 &&
-                        (item.price <= stats.remaining ? (
-                          <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
-                            Fits budget
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--red-soft)] text-[var(--red)]">
-                            Over{" "}
-                            {formatMoney(
-                              item.price - stats.remaining,
-                              state.currency,
-                              state.privacy_mode
-                            )}
-                          </span>
-                        ))}
+                  <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto justify-end">
+                    {isWishlistLike && (
+                      <>
+                        {stats.allowance > 0 &&
+                          (item.price <= stats.remaining ? (
+                            <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--green-soft)] border border-[var(--green)]/30 text-[var(--green)] mr-auto sm:mr-0">
+                              Fits budget
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--red-soft)] text-[var(--red)] mr-auto sm:mr-0">
+                              Over{" "}
+                              {formatMoney(
+                                item.price - stats.remaining,
+                                state.currency,
+                                state.privacy_mode
+                              )}
+                            </span>
+                          ))}
+                        <button
+                          type="button"
+                          onClick={() => onBuyItem(item, activeCol)}
+                          className="m-btn-primary !h-[33px] !px-3 !text-xs"
+                          title="Buy out of this month's allocation"
+                        >
+                          <ShoppingBag size={13.5} />
+                          <span>Buy {MONTHS_SHORT[activeMonth.month - 1]}</span>
+                        </button>
+                      </>
+                    )}
+
+                    {item.status === "Purchased" && (
                       <button
                         type="button"
-                        onClick={() => onBuyItem(item, activeCol)}
-                        className="m-btn-primary !h-[34px] !px-3 !text-xs"
-                        title="Buy out of this month's allocation"
+                        onClick={() => onUndoBuy(item)}
+                        title="Undo purchase"
+                        className="m-icon-btn !w-[33px] !h-[33px]"
                       >
-                        <ShoppingBag size={14} />
-                        <span>Buy {MONTHS_SHORT[activeMonth.month - 1]}</span>
+                        <Undo2 size={14} />
                       </button>
-                    </>
-                  )}
+                    )}
 
-                  {item.status === "Purchased" && (
                     <button
                       type="button"
-                      onClick={() => onUndoBuy(item)}
-                      title="Undo purchase"
-                      className="m-icon-btn"
+                      onClick={() => onEditItem(item)}
+                      title="Edit item"
+                      className="m-icon-btn !w-[33px] !h-[33px]"
                     >
-                      <Undo2 size={15} />
+                      <Pencil size={14} />
                     </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => onEditItem(item)}
-                    title="Edit item"
-                    className="m-icon-btn"
-                  >
-                    <Pencil size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteItem(item.id)}
-                    title="Delete item"
-                    className="m-icon-btn hover:!text-[var(--red)]"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteItem(item.id)}
+                      title="Delete item"
+                      className="m-icon-btn !w-[33px] !h-[33px] hover:!text-[var(--red)]"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               </div>
             );

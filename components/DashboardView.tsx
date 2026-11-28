@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import { GlassSelect } from "./GlassSelect";
 import {
   ResponsiveContainer,
   PieChart,
@@ -456,17 +457,16 @@ export const DashboardView = React.memo(function DashboardView({
             className="m-input w-full sm:w-auto sm:flex-1 sm:min-w-[160px] order-first sm:order-none"
           />
 
-          <select
+          <GlassSelect
             value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-            className="m-input flex-1 sm:flex-none sm:w-[160px] min-w-[120px] cursor-pointer"
-          >
-            {state.categories.map((c) => (
-              <option key={c.id} value={c.id} className="bg-[#16181e] text-white">
-                {c.name}
-              </option>
-            ))}
-          </select>
+            onChange={setCategoryId}
+            className="flex-1 sm:flex-none sm:w-[172px] min-w-[128px]"
+            options={state.categories.map((c) => ({
+              value: c.id,
+              label: c.name,
+              dotColor: c.color,
+            }))}
+          />
 
           <button
             type="button"

@@ -9,7 +9,6 @@ import {
   Check,
   Trash2,
   Download,
-  Printer,
   Scale,
   Undo2,
   Pencil,
@@ -20,6 +19,7 @@ import {
   Users,
   CheckCircle2,
 } from "lucide-react";
+import { GlassSelect } from "./GlassSelect";
 import {
   Account,
   AccountType,
@@ -137,12 +137,13 @@ export const HubView = React.memo(function HubView({
   const [invClientAddr, setInvClientAddr] = useState("");
   const [invProject, setInvProject] = useState("");
   const [invIssue, setInvIssue] = useState(() => formatIntDateIso(todayIntDate()));
-  const [invDue, setInvDue] = useState(() => formatIntDateIso(todayIntDate()));
-  const [invStatus, setInvStatus] = useState<InvoiceStatus>("Sent");
+  const [invDue, setInvDue] = useState("");
+  const [invStatus, setInvStatus] = useState<InvoiceStatus>("Paid");
+  const [invPayMethod, setInvPayMethod] = useState("UPI");
   const [invLines, setInvLines] = useState<DraftLine[]>([emptyLine()]);
   const [invTaxPct, setInvTaxPct] = useState("18");
   const [invDiscPct, setInvDiscPct] = useState("0");
-  const [invTerms, setInvTerms] = useState("Payment due within 14 days via Bank Transfer / UPI.");
+  const [invTerms, setInvTerms] = useState("");
   const [invNotes, setInvNotes] = useState("");
   const [invFilter, setInvFilter] = useState<"All" | InvoiceStatus>("All");
 
@@ -292,12 +293,13 @@ export const HubView = React.memo(function HubView({
     setInvClientAddr("");
     setInvProject("");
     setInvIssue(formatIntDateIso(todayIntDate()));
-    setInvDue(formatIntDateIso(todayIntDate()));
-    setInvStatus("Sent");
+    setInvDue("");
+    setInvStatus("Paid");
+    setInvPayMethod("UPI");
     setInvLines([emptyLine()]);
     setInvTaxPct("18");
     setInvDiscPct("0");
-    setInvTerms("Payment due within 14 days via Bank Transfer / UPI.");
+    setInvTerms("");
     setInvNotes("");
   };
 
@@ -308,8 +310,8 @@ export const HubView = React.memo(function HubView({
     setInvClientEmail(inv.client_email || "");
     setInvClientAddr(inv.client_address || "");
     setInvProject(inv.project || "");
-    setInvIssue(formatIntDateIso(inv.issue_date || inv.due_date));
-    setInvDue(formatIntDateIso(inv.due_date));
+    setInvIssue(formatIntDateIso(inv.issue_date || inv.due_date || todayIntDate()));
+    setInvDue(inv.status === "Paid" || !inv.due_date ? "" : formatIntDateIso(inv.due_date));
     setInvStatus(inv.status);
     setInvTaxPct(String(inv.tax_pct ?? 0));
     setInvDiscPct(String(inv.discount_pct ?? 0));
@@ -328,7 +330,7 @@ export const HubView = React.memo(function HubView({
       setInvLines([
         {
           id: crypto.randomUUID(),
-          description: inv.project || "Professional Services",
+          description: inv.project || "Item / Service",
           qty: "1",
           unitPrice: (inv.amount / 100).toFixed(2),
         },
@@ -339,8 +341,9 @@ export const HubView = React.memo(function HubView({
   const handleSaveInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     const client = invClient.trim();
-    const issue = parseIsoDate(invIssue);
-    const due = parseIsoDate(invDue);
+    const issue = parseIsoDate(invIssue) || todayIntDate();
+    const isPaidNow = invStatus === "Paid";
+    const parsedDue = !isPaidNow && invDue.trim() ? parseIsoDate(invDue.trim()) : 0;
     if (!client) {
       onError("Enter a client, customer, or patient name for the invoice.");
       return;
@@ -349,8 +352,8 @@ export const HubView = React.memo(function HubView({
       onError("Add at least one line item with a positive unit rate.");
       return;
     }
-    if (!issue || !due) {
-      onError("Use YYYY-MM-DD format for Issue and Due dates.");
+    if (!isPaidNow && invDue.trim() && !parsedDue) {
+      onError("Use YYYY-MM-DD format for Due Date (or leave it blank).");
       return;
     }
 
@@ -362,6 +365,10 @@ export const HubView = React.memo(function HubView({
       existing?.invoice_number ||
       `INV-${year}-${String(state.invoices.length + 1).padStart(3, "0")}`;
 
+    const effectiveTerms =
+      invTerms.trim() ||
+      (isPaidNow ? `Paid via ${invPayMethod}` : "Payment due via Bank Transfer / UPI.");
+
     await onUpsertInvoice({
       id: existing?.id ?? crypto.randomUUID(),
       invoice_number: invNum,
@@ -371,14 +378,14 @@ export const HubView = React.memo(function HubView({
       project: invProject.trim(),
       amount: draftTotals.grandTotal,
       issue_date: issue,
-      due_date: due,
-      status: existing?.status === "Paid" ? "Paid" : invStatus,
+      due_date: isPaidNow ? 0 : parsedDue || 0,
+      status: invStatus,
       notes: invNotes.trim(),
       linked_expense_id: existing?.linked_expense_id ?? null,
       items: draftTotals.parsedItems,
       tax_pct: draftTotals.taxPct,
       discount_pct: draftTotals.discPct,
-      payment_terms: invTerms.trim(),
+      payment_terms: effectiveTerms,
     });
     resetInvoiceForm();
   };
@@ -626,15 +633,15 @@ export const HubView = React.memo(function HubView({
             )}
           </div>
 
-          {/* Full Pro Multi-Line Invoice Builder */}
-          <form onSubmit={handleSaveInvoice} className="m-card p-5 space-y-4">
+          {/* Full Pro Multi-Line Invoice & Receipt Builder */}
+          <form onSubmit={handleSaveInvoice} className="m-card p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
                 <h3 className="text-[15.5px] font-bold">
-                  {editingInvId ? "Edit Invoice" : "Create Professional Invoice"}
+                  {editingInvId ? "Edit Invoice" : "Create Invoice / Paid Receipt"}
                 </h3>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Itemized multi-line billing with GST/Tax, Discount, Payment Terms &amp; Printable PDF export
+                  Itemized tax invoice or paid receipt with GST, discount &amp; direct PDF download
                 </p>
               </div>
               {editingInvId && (
@@ -646,83 +653,135 @@ export const HubView = React.memo(function HubView({
 
             {/* Client & Meta Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <input
-                type="text"
-                value={invClient}
-                onChange={(e) => setInvClient(e.target.value)}
-                placeholder="Client / Customer / Patient *"
-                className="m-input"
-              />
-              <input
-                type="text"
-                value={invClientEmail}
-                onChange={(e) => setInvClientEmail(e.target.value)}
-                placeholder="Client Email / Phone (opt)"
-                className="m-input"
-              />
-              <input
-                type="text"
-                value={invProject}
-                onChange={(e) => setInvProject(e.target.value)}
-                placeholder="Project / Order Ref (opt)"
-                className="m-input"
-              />
-              <input
-                type="text"
-                value={invNumInput}
-                onChange={(e) => setInvNumInput(e.target.value)}
-                placeholder={`Invoice # (auto INV-${year}-...)`}
-                className="m-input"
-              />
+              <div>
+                <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                  Customer / Client *
+                </label>
+                <input
+                  type="text"
+                  value={invClient}
+                  onChange={(e) => setInvClient(e.target.value)}
+                  placeholder="Customer, client, or patient..."
+                  className="m-input w-full"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                  Email / Phone
+                </label>
+                <input
+                  type="text"
+                  value={invClientEmail}
+                  onChange={(e) => setInvClientEmail(e.target.value)}
+                  placeholder="Optional contact..."
+                  className="m-input w-full"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                  Order / Project Ref
+                </label>
+                <input
+                  type="text"
+                  value={invProject}
+                  onChange={(e) => setInvProject(e.target.value)}
+                  placeholder="Order ID or project..."
+                  className="m-input w-full"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                  Invoice #
+                </label>
+                <input
+                  type="text"
+                  value={invNumInput}
+                  onChange={(e) => setInvNumInput(e.target.value)}
+                  placeholder={`Auto (INV-${year}-...)`}
+                  className="m-input w-full"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <input
-                type="text"
-                value={invClientAddr}
-                onChange={(e) => setInvClientAddr(e.target.value)}
-                placeholder="Billing Address (opt)"
-                className="m-input"
-              />
               <div>
+                <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                  Billing Address
+                </label>
+                <input
+                  type="text"
+                  value={invClientAddr}
+                  onChange={(e) => setInvClientAddr(e.target.value)}
+                  placeholder="Optional address..."
+                  className="m-input w-full"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                  Invoice Date
+                </label>
                 <input
                   type="text"
                   value={invIssue}
                   onChange={(e) => setInvIssue(e.target.value)}
-                  placeholder="Issue YYYY-MM-DD"
-                  title="Issue Date (YYYY-MM-DD)"
+                  placeholder="YYYY-MM-DD"
                   className="m-input w-full"
                 />
               </div>
               <div>
-                <input
-                  type="text"
-                  value={invDue}
-                  onChange={(e) => setInvDue(e.target.value)}
-                  placeholder="Due YYYY-MM-DD"
-                  title="Due Date (YYYY-MM-DD)"
-                  className="m-input w-full"
+                <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                  Status
+                </label>
+                <GlassSelect
+                  value={invStatus}
+                  onChange={(val) => setInvStatus(val as InvoiceStatus)}
+                  className="w-full"
+                  options={[
+                    { value: "Paid", label: "Paid (Receipt)", dotColor: "#2DD4BF" },
+                    { value: "Sent", label: "Sent (Unpaid)", dotColor: "#A78BFA" },
+                    { value: "Draft", label: "Draft", dotColor: "#94A3B8" },
+                    { value: "Overdue", label: "Overdue", dotColor: "#FB7185" },
+                  ]}
                 />
               </div>
-              <select
-                value={invStatus}
-                onChange={(e) => setInvStatus(e.target.value as InvoiceStatus)}
-                className="m-input cursor-pointer"
-              >
-                <option value="Draft" className="bg-[#111216] text-white">
-                  Draft
-                </option>
-                <option value="Sent" className="bg-[#111216] text-white">
-                  Sent
-                </option>
-                <option value="Overdue" className="bg-[#111216] text-white">
-                  Overdue
-                </option>
-              </select>
+              <div>
+                {invStatus === "Paid" ? (
+                  <>
+                    <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                      Payment Method
+                    </label>
+                    <GlassSelect
+                      value={invPayMethod}
+                      onChange={setInvPayMethod}
+                      className="w-full"
+                      options={[
+                        { value: "UPI", label: "UPI" },
+                        { value: "Card", label: "Debit / Credit Card" },
+                        { value: "Cash", label: "Cash" },
+                        { value: "Bank Transfer", label: "Bank Transfer" },
+                        { value: "Online / Wallet", label: "Online / Wallet" },
+                      ]}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                      Due Date <span className="opacity-65">(Optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={invDue}
+                      onChange={(e) => setInvDue(e.target.value)}
+                      placeholder="Optional (YYYY-MM-DD)"
+                      className="m-input w-full"
+                    />
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Dynamic Line Items Table */}
-            <div className="m-elevated p-3.5 space-y-2.5">
+            <div className="m-elevated p-3 sm:p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
                   Line Items
@@ -737,7 +796,7 @@ export const HubView = React.memo(function HubView({
                 </button>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {invLines.map((line, idx) => {
                   const qty = Math.max(0, Number(line.qty) || 0);
                   const unit = Math.max(0, parseMoneyInput(line.unitPrice) ?? 0);
@@ -745,7 +804,7 @@ export const HubView = React.memo(function HubView({
                   return (
                     <div
                       key={line.id}
-                      className="grid grid-cols-[1fr_1fr_auto_auto] md:grid-cols-[1fr_80px_130px_120px_34px] gap-2 items-center"
+                      className="grid grid-cols-[64px_1fr_auto_auto] md:grid-cols-[1fr_76px_130px_110px_34px] gap-2 items-center"
                     >
                       <input
                         type="text"
@@ -757,8 +816,8 @@ export const HubView = React.memo(function HubView({
                             )
                           )
                         }
-                        placeholder="Service, product, consultation..."
-                        className="m-input !h-[35px] col-span-4 md:col-span-1 w-full"
+                        placeholder="Item, dish, service, product..."
+                        className="m-input !h-[36px] col-span-4 md:col-span-1 w-full"
                       />
                       <input
                         type="number"
@@ -771,7 +830,7 @@ export const HubView = React.memo(function HubView({
                           )
                         }
                         placeholder="Qty"
-                        className="m-input !h-[35px] text-center w-full"
+                        className="m-input !h-[36px] !px-2 text-center w-full"
                       />
                       <input
                         type="text"
@@ -783,10 +842,10 @@ export const HubView = React.memo(function HubView({
                             )
                           )
                         }
-                        placeholder="Unit Rate"
-                        className="m-input !h-[35px] w-full"
+                        placeholder="Rate"
+                        className="m-input !h-[36px] w-full"
                       />
-                      <div className="text-right text-xs font-bold text-[var(--text-primary)] pr-1 whitespace-nowrap">
+                      <div className="text-right text-xs font-bold text-[var(--text-primary)] px-1 whitespace-nowrap">
                         {formatMoney(rowTotal, state.currency, state.privacy_mode)}
                       </div>
                       <button
@@ -811,7 +870,7 @@ export const HubView = React.memo(function HubView({
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                    <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
                       Tax / GST %
                     </label>
                     <input
@@ -821,11 +880,11 @@ export const HubView = React.memo(function HubView({
                       step="0.5"
                       value={invTaxPct}
                       onChange={(e) => setInvTaxPct(e.target.value)}
-                      className="m-input w-full !h-[35px]"
+                      className="m-input w-full !h-[36px]"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                    <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
                       Discount %
                     </label>
                     <input
@@ -835,7 +894,7 @@ export const HubView = React.memo(function HubView({
                       step="0.5"
                       value={invDiscPct}
                       onChange={(e) => setInvDiscPct(e.target.value)}
-                      className="m-input w-full !h-[35px]"
+                      className="m-input w-full !h-[36px]"
                     />
                   </div>
                 </div>
@@ -843,15 +902,19 @@ export const HubView = React.memo(function HubView({
                   type="text"
                   value={invTerms}
                   onChange={(e) => setInvTerms(e.target.value)}
-                  placeholder="Payment terms, UPI ID, or Bank IBAN/IFSC..."
-                  className="m-input w-full !h-[35px]"
+                  placeholder={
+                    invStatus === "Paid"
+                      ? `Payment note (default: Paid via ${invPayMethod})`
+                      : "Payment terms, UPI ID, or Bank details (optional)..."
+                  }
+                  className="m-input w-full !h-[36px]"
                 />
                 <input
                   type="text"
                   value={invNotes}
                   onChange={(e) => setInvNotes(e.target.value)}
                   placeholder="Optional invoice notes..."
-                  className="m-input w-full !h-[35px]"
+                  className="m-input w-full !h-[36px]"
                 />
               </div>
 
@@ -877,14 +940,20 @@ export const HubView = React.memo(function HubView({
                   </div>
                 )}
                 <div className="flex justify-between items-center pt-2 border-t border-[var(--border-subtle)] text-[16px] font-bold text-[var(--text-primary)]">
-                  <span>Grand Total</span>
+                  <span>{invStatus === "Paid" ? "Total Paid" : "Grand Total"}</span>
                   <span>
                     {formatMoney(draftTotals.grandTotal, state.currency, state.privacy_mode)}
                   </span>
                 </div>
                 <button type="submit" className="m-btn-primary w-full mt-2">
                   {editingInvId ? <Check size={15} /> : <Plus size={15} />}
-                  <span>{editingInvId ? "Update Invoice" : "Save Invoice"}</span>
+                  <span>
+                    {editingInvId
+                      ? "Update Invoice"
+                      : invStatus === "Paid"
+                      ? "Save Paid Receipt"
+                      : "Save Invoice"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -892,13 +961,13 @@ export const HubView = React.memo(function HubView({
 
           {/* Saved Invoices Filter & List */}
           <div className="space-y-2.5">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {(["All", "Draft", "Sent", "Paid", "Overdue"] as const).map((st) => (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
+              {(["All", "Paid", "Sent", "Draft", "Overdue"] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => setInvFilter(st)}
-                  className={`h-[30px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                  className={`h-[31px] px-3.5 rounded-full sm:rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     invFilter === st
                       ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                       : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -911,96 +980,108 @@ export const HubView = React.memo(function HubView({
 
             {filteredInvoices.length === 0 ? (
               <div className="m-card p-8 text-center text-sm text-[var(--text-muted)]">
-                No invoices match this filter. Create one above and export a print-ready PDF invoice in 1 click.
+                No invoices match this filter. Create one above and download a clean PDF invoice in 1 click.
               </div>
             ) : (
               filteredInvoices.map((inv) => {
                 const paid = inv.status === "Paid";
+                const showDue = !paid && Number(inv.due_date || 0) > 0;
                 return (
                   <div
                     key={inv.id}
-                    className="m-card px-4 py-3.5 flex items-center justify-between gap-4 hover:border-[var(--border-strong)] transition-colors"
+                    className="m-card p-3.5 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-[var(--border-strong)] transition-colors"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border shrink-0 ${
-                          paid
-                            ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
-                            : inv.status === "Overdue"
-                            ? "bg-[var(--red-soft)] border-[var(--red)]/40 text-[var(--red)]"
-                            : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                        }`}
-                      >
-                        {inv.status}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-[14px] font-semibold truncate">
-                          {inv.invoice_number} — {inv.client_name}
-                        </div>
-                        <div className="text-[11.5px] text-[var(--text-muted)] truncate">
-                          {[
-                            inv.project,
-                            inv.items && inv.items.length > 0
-                              ? `${inv.items.length} item(s)`
-                              : "",
-                            inv.tax_pct ? `Tax ${inv.tax_pct}%` : "",
-                            `Due ${formatIntDatePretty(inv.due_date)}`,
-                          ]
-                            .filter(Boolean)
-                            .join("  •  ")}
+                    {/* Top / Left Info Row (Zero overlap on narrow mobile screens!) */}
+                    <div className="flex items-start justify-between gap-3 min-w-0 flex-1">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <span
+                          className={`mt-0.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border shrink-0 ${
+                            paid
+                              ? "bg-[var(--green-soft)] border-[var(--green)]/35 text-[var(--green)]"
+                              : inv.status === "Overdue"
+                              ? "bg-[var(--red-soft)] border-[var(--red)]/40 text-[var(--red)]"
+                              : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                          }`}
+                        >
+                          {inv.status}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                            {inv.invoice_number} — {inv.client_name}
+                          </div>
+                          <div className="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
+                            {[
+                              inv.project,
+                              inv.items && inv.items.length > 0
+                                ? `${inv.items.length} item(s)`
+                                : "",
+                              inv.tax_pct ? `GST ${inv.tax_pct}%` : "",
+                              inv.issue_date ? formatIntDatePretty(inv.issue_date) : "",
+                              showDue ? `Due ${formatIntDatePretty(inv.due_date)}` : "",
+                            ]
+                              .filter(Boolean)
+                              .join("  •  ")}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[15px] font-bold mr-2">
+                      <span className="text-[15px] font-bold text-[var(--text-primary)] shrink-0 sm:hidden">
                         {formatMoney(inv.amount, state.currency, state.privacy_mode)}
                       </span>
-                      {!paid ? (
+                    </div>
+
+                    {/* Right / Bottom Action Bar */}
+                    <div className="flex items-center justify-between sm:justify-end gap-1.5 pt-2 sm:pt-0 border-t border-[var(--border-subtle)] sm:border-t-0 shrink-0">
+                      <span className="hidden sm:inline text-[15px] font-bold mr-2">
+                        {formatMoney(inv.amount, state.currency, state.privacy_mode)}
+                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap flex-1 sm:flex-none justify-end">
+                        {!paid ? (
+                          <button
+                            type="button"
+                            onClick={() => onMarkInvoicePaid(inv.id)}
+                            className="m-btn-primary !h-[33px] !px-3 !text-xs flex-1 sm:flex-none"
+                            title="Mark paid & auto-log Credit transaction"
+                          >
+                            <Check size={13.5} />
+                            <span>Mark Paid</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onUnmarkInvoicePaid(inv.id)}
+                            title="Revert to Sent & remove linked Credit"
+                            className="m-icon-btn !w-[33px] !h-[33px]"
+                          >
+                            <Undo2 size={14} />
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => onMarkInvoicePaid(inv.id)}
-                          className="m-btn-primary !h-[34px] !px-3 !text-xs"
-                          title="Mark paid & auto-log Credit transaction"
+                          onClick={() => onExportInvoiceHtml(inv.id)}
+                          title="Download Invoice PDF"
+                          className="m-btn-secondary !h-[33px] !px-3 !text-xs flex-1 sm:flex-none"
                         >
-                          <Check size={14} />
-                          <span>Mark Paid</span>
+                          <Download size={13.5} />
+                          <span>PDF</span>
                         </button>
-                      ) : (
                         <button
                           type="button"
-                          onClick={() => onUnmarkInvoicePaid(inv.id)}
-                          title="Revert to Sent & remove linked Credit"
-                          className="m-icon-btn"
+                          onClick={() => loadInvoiceForEdit(inv)}
+                          title="Edit invoice"
+                          className="m-icon-btn !w-[33px] !h-[33px]"
                         >
-                          <Undo2 size={15} />
+                          <Pencil size={14} />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => loadInvoiceForEdit(inv)}
-                        title="Edit invoice"
-                        className="m-icon-btn"
-                      >
-                        <Pencil size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onExportInvoiceHtml(inv.id)}
-                        title="Export & Open Printable PDF Invoice"
-                        className="m-btn-secondary !h-[34px] !px-3 !text-xs"
-                      >
-                        <Printer size={14} />
-                        <span>PDF / Print</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteInvoice(inv.id)}
-                        title="Delete invoice"
-                        className="m-icon-btn hover:!text-[var(--red)]"
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteInvoice(inv.id)}
+                          title="Delete invoice"
+                          className="m-icon-btn !w-[33px] !h-[33px] hover:!text-[var(--red)]"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1242,40 +1323,35 @@ export const HubView = React.memo(function HubView({
               ))}
             </div>
 
-            <form onSubmit={handleSaveAccount} className="flex items-center gap-2.5 flex-wrap pt-1">
+            <form onSubmit={handleSaveAccount} className="grid grid-cols-2 sm:flex items-center gap-2.5 flex-wrap pt-1">
               <input
                 type="text"
                 value={accName}
                 onChange={(e) => setAccName(e.target.value)}
-                placeholder="Account name (Business Card, Petty Cash, Savings...)"
-                className="m-input flex-1 min-w-[200px]"
+                placeholder="Account name (Business Card, Petty Cash...)"
+                className="m-input col-span-2 sm:flex-1 sm:min-w-[200px]"
               />
-              <select
+              <GlassSelect
                 value={accType}
-                onChange={(e) => setAccType(e.target.value as AccountType)}
-                className="m-input w-[135px]"
-              >
-                {(["Bank", "Card", "Cash", "Savings", "Business", "Investment"] as AccountType[]).map(
-                  (t) => (
-                    <option key={t} value={t} className="bg-[#111216] text-white">
-                      {t}
-                    </option>
-                  )
-                )}
-              </select>
+                onChange={(val) => setAccType(val as AccountType)}
+                className="w-full sm:w-[140px]"
+                options={(
+                  ["Bank", "Card", "Cash", "Savings", "Business", "Investment"] as AccountType[]
+                ).map((t) => ({ value: t, label: t }))}
+              />
               <input
                 type="text"
                 value={accBal}
                 onChange={(e) => setAccBal(e.target.value)}
                 placeholder="Opening balance"
-                className="m-input w-[135px]"
+                className="m-input w-full sm:w-[135px]"
               />
               {editingAccId && (
-                <button type="button" onClick={resetAccForm} className="m-btn-secondary">
+                <button type="button" onClick={resetAccForm} className="m-btn-secondary col-span-2 sm:col-span-1">
                   Cancel
                 </button>
               )}
-              <button type="submit" className="m-btn-primary shrink-0">
+              <button type="submit" className="m-btn-primary col-span-2 sm:col-span-1 shrink-0">
                 {editingAccId ? <Check size={15} /> : <Plus size={15} />}
                 <span>{editingAccId ? "Save Wallet" : "Add Wallet"}</span>
               </button>
@@ -1299,49 +1375,45 @@ export const HubView = React.memo(function HubView({
                   setTxAmt("");
                   setTxNote("");
                 }}
-                className="m-elevated p-3 flex items-center gap-2 flex-wrap"
+                className="m-elevated p-3 grid grid-cols-2 sm:flex items-center gap-2 flex-wrap"
               >
-                <span className="text-xs font-bold text-[var(--text-secondary)] inline-flex items-center gap-1.5 pr-1">
+                <span className="col-span-2 sm:col-span-1 text-xs font-bold text-[var(--text-secondary)] inline-flex items-center gap-1.5 pr-1">
                   <ArrowLeftRight size={14} />
                   <span>Transfer</span>
                 </span>
-                <select
+                <GlassSelect
                   value={txFrom}
-                  onChange={(e) => setTxFrom(e.target.value)}
-                  className="m-input !h-[34px] w-[140px]"
-                >
-                  {state.accounts.map((a) => (
-                    <option key={a.id} value={a.id} className="bg-[#111216] text-white">
-                      From: {a.name}
-                    </option>
-                  ))}
-                </select>
-                <select
+                  onChange={setTxFrom}
+                  className="!h-[34px] w-full sm:w-[155px] !text-xs"
+                  options={state.accounts.map((a) => ({
+                    value: a.id,
+                    label: `From: ${a.name}`,
+                  }))}
+                />
+                <GlassSelect
                   value={txTo}
-                  onChange={(e) => setTxTo(e.target.value)}
-                  className="m-input !h-[34px] w-[140px]"
-                >
-                  {state.accounts.map((a) => (
-                    <option key={a.id} value={a.id} className="bg-[#111216] text-white">
-                      To: {a.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTxTo}
+                  className="!h-[34px] w-full sm:w-[155px] !text-xs"
+                  options={state.accounts.map((a) => ({
+                    value: a.id,
+                    label: `To: ${a.name}`,
+                  }))}
+                />
                 <input
                   type="text"
                   value={txAmt}
                   onChange={(e) => setTxAmt(e.target.value)}
                   placeholder="Amount"
-                  className="m-input !h-[34px] w-[110px]"
+                  className="m-input !h-[34px] w-full sm:w-[110px]"
                 />
                 <input
                   type="text"
                   value={txNote}
                   onChange={(e) => setTxNote(e.target.value)}
                   placeholder="Note (opt)"
-                  className="m-input !h-[34px] flex-1 min-w-[120px]"
+                  className="m-input !h-[34px] w-full sm:flex-1 sm:min-w-[120px]"
                 />
-                <button type="submit" className="m-btn-secondary !h-[34px] !text-xs">
+                <button type="submit" className="m-btn-secondary !h-[34px] !text-xs col-span-2 sm:col-span-1">
                   <Check size={13} />
                   <span>Transfer</span>
                 </button>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import { GlassSelect } from "./GlassSelect";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -452,31 +453,29 @@ export function ReceiptScannerModal({
               </div>
               <div>
                 <label className="text-xs text-[var(--text-secondary)] block mb-1">Category</label>
-                <select
+                <GlassSelect
                   value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className="m-input w-full cursor-pointer"
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id} className="bg-[#111216] text-white">
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCategoryId}
+                  className="w-full"
+                  options={categories.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                    dotColor: c.color,
+                  }))}
+                />
               </div>
               <div>
                 <label className="text-xs text-[var(--text-secondary)] block mb-1">Wallet</label>
-                <select
+                <GlassSelect
                   value={accountId}
-                  onChange={(e) => setAccountId(e.target.value)}
-                  className="m-input w-full cursor-pointer"
-                >
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id} className="bg-[#111216] text-white">
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setAccountId}
+                  className="w-full"
+                  options={accounts.map((a) => ({
+                    value: a.id,
+                    label: a.name,
+                    sublabel: a.account_type,
+                  }))}
+                />
               </div>
             </div>
 
@@ -679,22 +678,21 @@ export function SmartImportModal({
                         )}
                       </div>
                     </div>
-                    <select
+                    <GlassSelect
                       value={row.category_id}
-                      onChange={(e) => {
-                        const val = e.target.value;
+                      onChange={(val) => {
                         setRows((prev) =>
                           prev.map((r) => (r.id === row.id ? { ...r, category_id: val } : r))
                         );
                       }}
-                      className="m-input !h-[28px] !text-[11px] !px-2 w-[130px] shrink-0 cursor-pointer"
-                    >
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id} className="bg-[#111216] text-white">
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
+                      align="right"
+                      className="!h-[28px] !text-[11px] !px-2 w-[135px] shrink-0"
+                      options={categories.map((c) => ({
+                        value: c.id,
+                        label: c.name,
+                        dotColor: c.color,
+                      }))}
+                    />
                     <button
                       type="button"
                       title="Click to switch between Debit and Credit"

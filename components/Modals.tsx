@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { GlassSelect } from "./GlassSelect";
 import { motion, AnimatePresence } from "framer-motion";
 import { Check, X, Plus, AlertTriangle, Download, ExternalLink, ArrowUpCircle } from "lucide-react";
 import {
@@ -270,20 +271,18 @@ export function TransactionModal({
           </div>
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">Currency</label>
-            <select
+            <GlassSelect
               value={entryCurrencyCode}
-              onChange={(e) => setEntryCurrencyCode(e.target.value)}
-              className="m-input w-full !px-2 cursor-pointer text-xs"
-            >
-              <option value="HOME" className="bg-[#111216] text-white">
-                {homeCode}
-              </option>
-              {GLOBAL_CURRENCIES.filter((c) => c.code !== homeCode).map((c) => (
-                <option key={c.code} value={c.code} className="bg-[#111216] text-white">
-                  {c.code}
-                </option>
-              ))}
-            </select>
+              onChange={setEntryCurrencyCode}
+              className="w-full !px-2.5 !text-xs"
+              options={[
+                { value: "HOME", label: homeCode },
+                ...GLOBAL_CURRENCIES.filter((c) => c.code !== homeCode).map((c) => ({
+                  value: c.code,
+                  label: `${c.code} (${c.symbol.trim()})`,
+                })),
+              ]}
+            />
           </div>
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">
@@ -311,33 +310,31 @@ export function TransactionModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">Category</label>
-            <select
+            <GlassSelect
               value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              className="m-input w-full cursor-pointer"
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id} className="bg-[#111216] text-white">
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={setCategoryId}
+              className="w-full"
+              options={categories.map((c) => ({
+                value: c.id,
+                label: c.name,
+                dotColor: c.color,
+              }))}
+            />
           </div>
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">
               Account / Wallet
             </label>
-            <select
+            <GlassSelect
               value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              className="m-input w-full cursor-pointer"
-            >
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id} className="bg-[#111216] text-white">
-                  {a.name}
-                </option>
-              ))}
-            </select>
+              onChange={setAccountId}
+              className="w-full"
+              options={accounts.map((a) => ({
+                value: a.id,
+                label: a.name,
+                sublabel: a.account_type,
+              }))}
+            />
           </div>
         </div>
 
@@ -685,17 +682,16 @@ export function CollectionModal({
           </div>
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">Category</label>
-            <select
+            <GlassSelect
               value={catId}
-              onChange={(e) => setCatId(e.target.value)}
-              className="m-input w-full cursor-pointer"
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id} className="bg-[#111216] text-white">
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={setCatId}
+              className="w-full"
+              options={categories.map((c) => ({
+                value: c.id,
+                label: c.name,
+                dotColor: c.color,
+              }))}
+            />
           </div>
         </div>
 
@@ -1088,17 +1084,16 @@ export function SubModal({
         </div>
         <div>
           <label className="text-xs text-[var(--text-secondary)] block mb-1">Category</label>
-          <select
+          <GlassSelect
             value={catId}
-            onChange={(e) => setCatId(e.target.value)}
-            className="m-input w-full cursor-pointer"
-          >
-            {categories.map((c) => (
-              <option key={c.id} value={c.id} className="bg-[#111216] text-white">
-                {c.name}
-              </option>
-            ))}
-          </select>
+            onChange={setCatId}
+            className="w-full"
+            options={categories.map((c) => ({
+              value: c.id,
+              label: c.name,
+              dotColor: c.color,
+            }))}
+          />
         </div>
         <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none pt-1">
           <input

@@ -1,7 +1,7 @@
 {
-  "version": "0.00.17",
-  "notes": "v0.00.17: Dual-platform .exe/.apk landing page, QR-only Windows Desktop gate (no Google Sign-In), and real-time Desktop-to-Phone unlink sync.",
+  "version": "0.00.18",
+  "notes": "v0.00.18: Custom Liquid Glass dropdowns everywhere, PDF-only Tax Invoice & Paid Receipt export (no required due date!), and fixed Hub/Lists mobile UI overlaps.",
   "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz",
-  "sizeBytes": 897077,
-  "publishedAt": "2026-11-28T17:16:44.340Z"
+  "sizeBytes": 902311,
+  "publishedAt": "2026-11-28T17:35:49.888Z"
 }

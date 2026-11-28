@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.17";
+const APP_DISPLAY_VERSION = "0.00.18";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 function getActiveDisplayVersion() {
@@ -988,8 +988,8 @@ class SpendTraceDb {
         inv.client_address || "",
         inv.project || "",
         Math.trunc(inv.amount),
-        Math.trunc(inv.issue_date || todayIntDate()),
-        Math.trunc(inv.due_date),
+        inv.issue_date ? Math.trunc(inv.issue_date) : todayIntDate(),
+        inv.due_date ? Math.trunc(inv.due_date) : 0,
         inv.status || "Draft",
         inv.notes || "",
         inv.linked_expense_id ?? null,

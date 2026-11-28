@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { GlassSelect } from "./GlassSelect";
 import {
   Search,
   Briefcase,
@@ -239,20 +240,15 @@ export const TransactionsView = React.memo(function TransactionsView({
           </div>
 
           {state.accounts.length > 1 && (
-            <select
+            <GlassSelect
               value={filterAcc}
-              onChange={(e) => setFilterAcc(e.target.value)}
-              className="m-input !h-[36px] w-[128px] sm:w-[150px] shrink-0 cursor-pointer !text-xs"
-            >
-              <option value="all" className="bg-[#111216] text-white">
-                All Wallets
-              </option>
-              {state.accounts.map((a) => (
-                <option key={a.id} value={a.id} className="bg-[#111216] text-white">
-                  {a.name}
-                </option>
-              ))}
-            </select>
+              onChange={setFilterAcc}
+              className="!h-[36px] w-[132px] sm:w-[155px] shrink-0 !text-xs"
+              options={[
+                { value: "all", label: "All Wallets" },
+                ...state.accounts.map((a) => ({ value: a.id, label: a.name })),
+              ]}
+            />
           )}
 
           {ledgerSide === "debits" && (

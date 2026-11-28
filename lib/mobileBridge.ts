@@ -28,7 +28,7 @@ const PIN_HASH_KEY = "spendtrace_mobile_pin_hash_v1";
 const GDRIVE_TOKEN_KEY = "spendtrace_mobile_gdrive_tokens_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.17";
+const APP_VERSION = "0.00.18";
 
 type OtaProgressCb = (data: { percent: number; receivedBytes: number; totalBytes: number }) => void;
 const otaProgressListeners = new Set<OtaProgressCb>();
@@ -955,14 +955,71 @@ export const mobileBridge = {
     const s = await loadState();
     const inv = s.invoices.find((x) => x.id === invoiceId);
     if (!inv) return false;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${inv.invoice_number}</title><style>body{font-family:sans-serif;padding:28px;color:#0f172a;max-width:740px;margin:auto;}h1{color:#7c3aed;margin-bottom:6px;}.box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-top:16px;}</style></head><body><h1>Invoice ${inv.invoice_number}</h1><p><strong>Client:</strong> ${inv.client_name}</p><div class="box"><p><strong>Total:</strong> ${s.currency}${(inv.amount / 100).toFixed(2)}</p><p><strong>Status:</strong> ${inv.status}</p><p>${inv.notes || ""}</p></div></body></html>`;
+    const esc = (v: string) =>
+      String(v || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    const fmt = (cents: number) =>
+      `${s.currency}${(Math.abs(cents) / 100).toLocaleString(s.currency === "₹" ? "en-IN" : "en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
+    const fmtDate = (d: number) => {
+      const y = Math.floor(d / 10000);
+      const m = Math.floor((d % 10000) / 100);
+      const day = d % 100;
+      return `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    };
+
+    const biz = s.business_profile || { name: "", email: "", tax_id: "", address: "" };
+    const bizName = biz.name || "SpendTrace";
+    const isPaid = inv.status === "Paid";
+    const hasDueDate = !isPaid && Number(inv.due_date || 0) > 0;
+    const lineItems =
+      Array.isArray(inv.items) && inv.items.length > 0
+        ? inv.items
+        : [{ description: inv.project || "Item / Service", qty: 1, unit_price: inv.amount }];
+    const subtotal = lineItems.reduce(
+      (acc, it) => acc + Math.round(Number(it.qty || 1) * Number(it.unit_price || 0)),
+      0
+    );
+    const discountCents = Math.round(subtotal * (Number(inv.discount_pct || 0) / 100));
+    const afterDisc = Math.max(0, subtotal - discountCents);
+    const taxCents = Math.round(afterDisc * (Number(inv.tax_pct || 0) / 100));
+    const grandTotal = inv.amount || afterDisc + taxCents;
+
+    const rowsHtml = lineItems
+      .map((it, idx) => {
+        const qty = Number(it.qty || 1);
+        const unit = Number(it.unit_price || 0);
+        const total = Math.round(qty * unit);
+        return `<tr><td style="color:#64748b">${idx + 1}</td><td><strong>${esc(it.description)}</strong></td><td style="text-align:center">${qty}</td><td style="text-align:right">${fmt(unit)}</td><td style="text-align:right;font-weight:700">${fmt(total)}</td></tr>`;
+      })
+      .join("");
+
+    const badgeBg = isPaid ? "#dcfce7" : inv.status === "Overdue" ? "#fee2e2" : "#ede9fe";
+    const badgeFg = isPaid ? "#15803d" : inv.status === "Overdue" ? "#b91c1c" : "#6d28d9";
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${esc(inv.invoice_number)}</title><style>body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;padding:24px;color:#0f172a;background:#fff;margin:0;}.bar{height:5px;border-radius:99px;background:linear-gradient(90deg,#7c3aed,#4f46e5,#0d9488);margin-bottom:20px;}.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.5px solid #e2e8f0;padding-bottom:16px;gap:14px;}.brand{font-size:22px;font-weight:800;}.muted{color:#64748b;font-size:12px;line-height:1.5;margin-top:4px;}.badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:10.5px;font-weight:800;background:${badgeBg};color:${badgeFg};text-transform:uppercase;letter-spacing:.07em;margin-top:6px;}.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin:18px 0;}.box{padding:12px 14px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;}.lbl{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:#64748b;font-weight:700;margin-bottom:4px;}.val{font-size:14px;font-weight:700;}table{width:100%;border-collapse:collapse;margin-top:14px;font-size:12.5px;}th,td{padding:10px 8px;border-bottom:1px solid #e2e8f0;text-align:left;}th{background:#f1f5f9;font-size:10px;text-transform:uppercase;color:#475569;}.sumwrap{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-top:18px;}.stamp{padding:9px 14px;border-radius:10px;border:2px dashed #16a34a;color:#15803d;background:#f0fdf4;}.stamp strong{display:block;font-size:13px;letter-spacing:.1em;}.stamp span{font-size:10.5px;color:#166534;}.sum{margin-left:auto;min-width:230px;font-size:12.5px;}.srow{display:flex;justify-content:space-between;padding:5px 0;color:#475569;}.stotal{display:flex;justify-content:space-between;padding:10px 0 0;margin-top:6px;border-top:2px solid #0f172a;font-size:17px;font-weight:800;}.bal{display:flex;justify-content:space-between;padding-top:5px;font-size:12px;font-weight:700;color:#15803d;}.notes{margin-top:20px;padding:12px 14px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:11.5px;color:#334155;}.foot{margin-top:24px;font-size:10.5px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:10px;display:flex;justify-content:space-between;}</style></head><body><div class="bar"></div><div class="top"><div><div class="brand">${esc(bizName)}</div><div class="muted">${biz.address ? `${esc(biz.address)}<br/>` : ""}${biz.email ? esc(biz.email) : ""}${biz.email && biz.tax_id ? " &bull; " : ""}${biz.tax_id ? `GST/Tax ID: ${esc(biz.tax_id)}` : ""}</div></div><div style="text-align:right"><div style="font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#64748b;font-weight:700">${isPaid ? "Tax Invoice / Paid Receipt" : "Tax Invoice"}</div><div style="font-size:19px;font-weight:800;margin-top:2px">${esc(inv.invoice_number)}</div><div class="badge">${isPaid ? "PAID IN FULL" : esc(inv.status)}</div></div></div><div class="grid"><div class="box"><div class="lbl">Billed To</div><div class="val">${esc(inv.client_name)}</div><div class="muted">${inv.client_email ? `${esc(inv.client_email)}<br/>` : ""}${inv.client_address ? esc(inv.client_address) : ""}</div></div><div class="box" style="text-align:right"><div class="lbl">Invoice Details</div><div class="muted" style="color:#0f172a"><strong>Invoice Date:</strong> ${fmtDate(inv.issue_date || inv.due_date || todayIntDate())}<br/>${hasDueDate ? `<strong>Due Date:</strong> ${fmtDate(inv.due_date)}<br/>` : ""}${inv.project ? `<strong>Order / Ref:</strong> ${esc(inv.project)}` : ""}</div></div></div><table><thead><tr><th>#</th><th>Item / Description</th><th style="text-align:center">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><div class="sumwrap">${isPaid ? `<div class="stamp"><strong>PAID</strong><span>${esc(inv.payment_terms || "Payment received in full")}</span></div>` : "<div></div>"}<div class="sum"><div class="srow"><span>Subtotal</span><span>${fmt(subtotal)}</span></div>${discountCents > 0 ? `<div class="srow"><span>Discount (${inv.discount_pct}%)</span><span>-${fmt(discountCents)}</span></div>` : ""}${taxCents > 0 ? `<div class="srow"><span>Tax / GST (${inv.tax_pct}%)</span><span>+${fmt(taxCents)}</span></div>` : ""}<div class="stotal"><span>${isPaid ? "Total Paid" : "Grand Total"}</span><span>${fmt(grandTotal)}</span></div>${isPaid ? `<div class="bal"><span>Balance Due</span><span>${fmt(0)}</span></div>` : ""}</div></div>${(inv.payment_terms || inv.notes) ? `<div class="notes">${!isPaid && inv.payment_terms ? `<strong>Payment Terms:</strong> ${esc(inv.payment_terms)}<br/>` : ""}${inv.notes ? `<strong>Notes:</strong> ${esc(inv.notes)}` : ""}</div>` : ""}<div class="foot"><span>Generated by SpendTrace v${APP_VERSION}</span><span>Thank you for your business!</span></div></body></html>`;
+
     const native = getNativeHelperPlugin();
     if (native) {
-      await native.printHtmlToPdf({ html, jobName: `SpendTrace-${inv.invoice_number || "Invoice"}` });
+      await native.printHtmlToPdf({ html, jobName: `Invoice-${inv.invoice_number || "SpendTrace"}` });
       return true;
     }
-    await downloadBlobFile(`${inv.invoice_number || "invoice"}.html`, html, "text/html");
-    return true;
+    if (typeof window !== "undefined") {
+      const w = window.open("", "_blank");
+      if (w) {
+        w.document.write(html);
+        w.document.close();
+        w.focus();
+        setTimeout(() => w.print(), 250);
+        return true;
+      }
+    }
+    return false;
   },
 
   exportTaxReportCsv: async (year: number) => {

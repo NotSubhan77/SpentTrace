@@ -378,7 +378,7 @@ function registerIpc() {
   ipcMain.handle("export_invoice_html", async (_e, { invoiceId }) => {
     const inv = db.getInvoices().find((i) => i.id === invoiceId);
     if (!inv) throw new Error("Invoice not found");
-    const currency = db.getPref("currency") || "$";
+    const currency = db.getPref("currency") || "₹";
     const locale = currency === "₹" ? "en-IN" : "en-US";
     const fmt = (cents) =>
       `${currency}${(Math.abs(cents) / 100).toLocaleString(locale, {
@@ -393,8 +393,9 @@ function registerIpc() {
         .replace(/"/g, "&quot;");
 
     const res = await dialog.showSaveDialog(mainWindow, {
-      defaultPath: `Invoice-${inv.invoice_number}.html`,
-      filters: [{ name: "Printable Invoice (HTML / Print to PDF)", extensions: ["html"] }],
+      title: `Save Invoice ${inv.invoice_number} as PDF`,
+      defaultPath: `Invoice-${inv.invoice_number}.pdf`,
+      filters: [{ name: "PDF Invoice", extensions: ["pdf"] }],
     });
     if (res.canceled || !res.filePath) return false;
 
@@ -402,13 +403,15 @@ function registerIpc() {
     const bizEmail = db.getPref("business_email") || "";
     const bizTax = db.getPref("business_tax_id") || "";
     const bizAddr = db.getPref("business_address") || "";
+    const isPaid = inv.status === "Paid";
+    const hasDueDate = !isPaid && Number(inv.due_date || 0) > 0;
 
     const lineItems =
       Array.isArray(inv.items) && inv.items.length > 0
         ? inv.items
         : [
             {
-              description: inv.project || "Professional Services",
+              description: inv.project || "Item / Service",
               qty: 1,
               unit_price: inv.amount,
             },
@@ -423,11 +426,12 @@ function registerIpc() {
     const grandTotal = inv.amount || afterDisc + taxCents;
 
     const rowsHtml = lineItems
-      .map((it) => {
+      .map((it, i) => {
         const qty = Number(it.qty || 1);
         const unit = Number(it.unit_price || 0);
         const total = Math.round(qty * unit);
         return `<tr>
+          <td style="color:#64748b;width:36px">${i + 1}</td>
           <td><strong>${esc(it.description)}</strong></td>
           <td style="text-align:center">${qty}</td>
           <td style="text-align:right">${fmt(unit)}</td>
@@ -436,47 +440,57 @@ function registerIpc() {
       })
       .join("");
 
+    const badgeBg = isPaid ? "#dcfce7" : inv.status === "Overdue" ? "#fee2e2" : "#ede9fe";
+    const badgeFg = isPaid ? "#15803d" : inv.status === "Overdue" ? "#b91c1c" : "#6d28d9";
+
     const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Invoice ${esc(inv.invoice_number)}</title>
 <style>
-  *{box-sizing:border-box}
-  body{font-family:-apple-system,Segoe UI,Inter,sans-serif;max-width:820px;margin:36px auto;padding:44px;color:#0f172a;background:#fff;border:1px solid #e2e8f0;border-radius:16px}
-  .print-bar{display:flex;justify-content:flex-end;margin-bottom:20px}
-  .print-btn{background:#0f172a;color:#fff;border:none;padding:9px 16px;border-radius:9px;font-weight:600;font-size:13px;cursor:pointer}
-  .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:22px;gap:20px}
-  .brand{font-size:26px;font-weight:800;letter-spacing:-0.03em}
-  .muted{color:#64748b;font-size:12.5px;line-height:1.5;margin-top:4px}
-  .badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:11.5px;font-weight:700;background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1;text-transform:uppercase;letter-spacing:0.05em}
-  .grid{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:26px 0}
-  .label{font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:#64748b;font-weight:700;margin-bottom:5px}
-  .val{font-size:15px;font-weight:700}
-  table{width:100%;border-collapse:collapse;margin-top:20px}
-  th,td{padding:13px 12px;text-align:left;border-bottom:1px solid #e2e8f0;font-size:13.5px}
-  th{font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:#64748b;background:#f8fafc}
-  .summary{margin-top:24px;margin-left:auto;max-width:300px;font-size:13.5px}
-  .srow{display:flex;justify-content:space-between;padding:6px 0;color:#475569}
-  .stotal{display:flex;justify-content:space-between;padding:12px 0 0;margin-top:8px;border-top:2px solid #0f172a;font-size:20px;font-weight:800;color:#0f172a}
-  .notes{margin-top:30px;padding:16px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;color:#334155;line-height:1.6}
-  .foot{margin-top:34px;font-size:11.5px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:14px;display:flex;justify-content:space-between}
-  @media print{.print-bar{display:none}body{border:none;margin:0;padding:24px}}
+  @page { size: A4; margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; margin: 0; padding: 28px 34px; color: #0f172a; background: #fff; }
+  .accent-bar { height: 6px; border-radius: 99px; background: linear-gradient(90deg, #7c3aed, #4f46e5, #0d9488); margin-bottom: 24px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 20px; gap: 20px; }
+  .brand { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; color: #0f172a; }
+  .muted { color: #64748b; font-size: 12.5px; line-height: 1.55; margin-top: 4px; }
+  .doc-type { font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: #64748b; font-weight: 700; }
+  .inv-no { font-size: 22px; font-weight: 800; margin-top: 2px; color: #0f172a; }
+  .badge { display: inline-block; padding: 5px 14px; border-radius: 999px; font-size: 11px; font-weight: 800; background: ${badgeBg}; color: ${badgeFg}; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 8px; }
+  .grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; margin: 22px 0; }
+  .box { padding: 14px 16px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0; }
+  .label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.09em; color: #64748b; font-weight: 700; margin-bottom: 5px; }
+  .val { font-size: 15px; font-weight: 700; color: #0f172a; }
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; }
+  th, td { padding: 12px 10px; text-align: left; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
+  th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #475569; background: #f1f5f9; }
+  .summary-wrap { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: 22px; }
+  .paid-stamp { display: inline-flex; flex-direction: column; padding: 10px 18px; border-radius: 12px; border: 2px dashed #16a34a; color: #15803d; background: #f0fdf4; }
+  .paid-stamp strong { font-size: 15px; letter-spacing: 0.1em; }
+  .paid-stamp span { font-size: 11px; margin-top: 2px; color: #166534; }
+  .summary { margin-left: auto; min-width: 280px; font-size: 13px; }
+  .srow { display: flex; justify-content: space-between; padding: 6px 0; color: #475569; }
+  .stotal { display: flex; justify-content: space-between; padding: 12px 0 0; margin-top: 8px; border-top: 2px solid #0f172a; font-size: 19px; font-weight: 800; color: #0f172a; }
+  .balance { display: flex; justify-content: space-between; padding-top: 6px; font-size: 12.5px; font-weight: 700; color: #15803d; }
+  .notes { margin-top: 26px; padding: 14px 16px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 12px; color: #334155; line-height: 1.6; }
+  .foot { margin-top: 30px; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 12px; display: flex; justify-content: space-between; }
 </style></head><body>
-  <div class="print-bar"><button class="print-btn" onclick="window.print()">Print / Save as PDF</button></div>
+  <div class="accent-bar"></div>
   <div class="top">
     <div>
       <div class="brand">${esc(bizName)}</div>
       <div class="muted">
         ${bizAddr ? `${esc(bizAddr)}<br/>` : ""}
-        ${bizEmail ? `${esc(bizEmail)}` : ""}${bizEmail && bizTax ? " • " : ""}${bizTax ? `Tax/GST ID: ${esc(bizTax)}` : ""}
+        ${bizEmail ? `${esc(bizEmail)}` : ""}${bizEmail && bizTax ? " • " : ""}${bizTax ? `GST / Tax ID: ${esc(bizTax)}` : ""}
       </div>
     </div>
     <div style="text-align:right">
-      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.09em;color:#64748b;font-weight:700">Invoice</div>
-      <div style="font-size:22px;font-weight:800;margin-top:2px">${esc(inv.invoice_number)}</div>
-      <div class="badge" style="margin-top:8px">${esc(inv.status)}</div>
+      <div class="doc-type">${isPaid ? "Tax Invoice / Paid Receipt" : "Tax Invoice"}</div>
+      <div class="inv-no">${esc(inv.invoice_number)}</div>
+      <div class="badge">${isPaid ? "PAID IN FULL" : esc(inv.status)}</div>
     </div>
   </div>
   <div class="grid">
-    <div>
+    <div class="box">
       <div class="label">Billed To</div>
       <div class="val">${esc(inv.client_name)}</div>
       <div class="muted">
@@ -484,29 +498,50 @@ function registerIpc() {
         ${inv.client_address ? `${esc(inv.client_address)}` : ""}
       </div>
     </div>
-    <div style="text-align:right">
-      <div class="label">Dates &amp; Reference</div>
-      <div class="muted" style="color:#0f172a;font-size:13px">
-        <strong>Issued:</strong> ${fmtIso(inv.issue_date || inv.due_date)}<br/>
-        <strong>Due:</strong> ${fmtIso(inv.due_date)}<br/>
-        ${inv.project ? `<strong>Project:</strong> ${esc(inv.project)}` : ""}
+    <div class="box" style="text-align:right">
+      <div class="label">Invoice Details</div>
+      <div class="muted" style="color:#0f172a;font-size:12.5px">
+        <strong>Invoice Date:</strong> ${fmtIso(inv.issue_date || inv.due_date || todayIntDate())}<br/>
+        ${hasDueDate ? `<strong>Due Date:</strong> ${fmtIso(inv.due_date)}<br/>` : ""}
+        ${inv.project ? `<strong>Order / Ref:</strong> ${esc(inv.project)}` : ""}
       </div>
     </div>
   </div>
   <table>
-    <thead><tr><th>Item / Description</th><th style="text-align:center;width:72px">Qty</th><th style="text-align:right;width:130px">Rate</th><th style="text-align:right;width:140px">Amount</th></tr></thead>
+    <thead><tr><th>#</th><th>Item / Description</th><th style="text-align:center;width:64px">Qty</th><th style="text-align:right;width:120px">Rate</th><th style="text-align:right;width:130px">Amount</th></tr></thead>
     <tbody>${rowsHtml}</tbody>
   </table>
-  <div class="summary">
-    <div class="srow"><span>Subtotal</span><span>${fmt(subtotal)}</span></div>
-    ${discountCents > 0 ? `<div class="srow"><span>Discount (${inv.discount_pct}%)</span><span>-${fmt(discountCents)}</span></div>` : ""}
-    ${taxCents > 0 ? `<div class="srow"><span>Tax / GST (${inv.tax_pct}%)</span><span>+${fmt(taxCents)}</span></div>` : ""}
-    <div class="stotal"><span>Total Due</span><span>${fmt(grandTotal)}</span></div>
+  <div class="summary-wrap">
+    ${isPaid ? `<div class="paid-stamp"><strong>PAID</strong><span>${esc(inv.payment_terms || "Payment received in full")}</span></div>` : `<div></div>`}
+    <div class="summary">
+      <div class="srow"><span>Subtotal</span><span>${fmt(subtotal)}</span></div>
+      ${discountCents > 0 ? `<div class="srow"><span>Discount (${inv.discount_pct}%)</span><span>-${fmt(discountCents)}</span></div>` : ""}
+      ${taxCents > 0 ? `<div class="srow"><span>Tax / GST (${inv.tax_pct}%)</span><span>+${fmt(taxCents)}</span></div>` : ""}
+      <div class="stotal"><span>${isPaid ? "Total Paid" : "Grand Total"}</span><span>${fmt(grandTotal)}</span></div>
+      ${isPaid ? `<div class="balance"><span>Balance Due</span><span>${fmt(0)}</span></div>` : ""}
+    </div>
   </div>
-  ${(inv.payment_terms || inv.notes) ? `<div class="notes">${inv.payment_terms ? `<strong>Payment Details / Terms:</strong> ${esc(inv.payment_terms)}<br/>` : ""}${inv.notes ? `<strong>Notes:</strong> ${esc(inv.notes)}` : ""}</div>` : ""}
-  <div class="foot"><span>Generated by SpendTrace v${APP_DISPLAY_VERSION}</span><span>Thank you for your business</span></div>
+  ${(inv.payment_terms || inv.notes) ? `<div class="notes">${!isPaid && inv.payment_terms ? `<strong>Payment Terms:</strong> ${esc(inv.payment_terms)}<br/>` : ""}${inv.notes ? `<strong>Notes:</strong> ${esc(inv.notes)}` : ""}</div>` : ""}
+  <div class="foot"><span>Generated by SpendTrace v${APP_DISPLAY_VERSION}</span><span>Thank you for your business!</span></div>
 </body></html>`;
-    fs.writeFileSync(res.filePath, html, "utf8");
+
+    const pdfWin = new BrowserWindow({
+      show: false,
+      width: 860,
+      height: 1120,
+      webPreferences: { offscreen: true },
+    });
+    try {
+      await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      const pdfBuf = await pdfWin.webContents.printToPDF({
+        printBackground: true,
+        pageSize: "A4",
+        margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      });
+      fs.writeFileSync(res.filePath, pdfBuf);
+    } finally {
+      if (!pdfWin.isDestroyed()) pdfWin.close();
+    }
     await shell.openPath(res.filePath);
     return true;
   });
