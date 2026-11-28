@@ -3,40 +3,50 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SpendTrace — Universal Personal &amp; Business Finance Desktop App</title>
-  <meta name="description" content="SpendTrace v0.00.16 — Sleek monochrome personal & business finance desktop app with local SQLite, Google Drive auto-backup, 9 industry presets, and SpendTrace AI." />
+  <title>SpendTrace — Universal Finance Suite for Windows (.exe) &amp; Android (.apk)</title>
+  <meta name="description" content="SpendTrace v0.00.17 — Liquid Glass personal & business finance suite for Windows (.exe) and Android (.apk) with Phone-First QR Wi-Fi sync, camera receipt scanner, Google Drive backup, 9 industry presets, and SpendTrace AI." />
   <style>
     :root {
-      --bg: #ffffff;
-      --bg-subtle: #f8fafc;
-      --bg-card: #ffffff;
-      --bg-elevated: #f1f5f9;
+      --bg: #f8f9fc;
+      --bg-subtle: #f1f4f9;
+      --bg-card: rgba(255, 255, 255, 0.86);
+      --bg-elevated: rgba(241, 245, 249, 0.9);
       --text: #090a0d;
-      --text-secondary: #475569;
+      --text-secondary: #334155;
       --text-muted: #64748b;
-      --border: #e2e8f0;
-      --border-strong: #cbd5e1;
+      --border: rgba(15, 23, 42, 0.1);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --accent: #7c3aed;
+      --accent-soft: rgba(124, 58, 237, 0.12);
+      --accent-glow: rgba(124, 58, 237, 0.25);
+      --green: #0d9488;
+      --green-soft: rgba(13, 148, 136, 0.12);
       --btn-bg: #0f172a;
       --btn-fg: #ffffff;
       --btn-hover: #1e293b;
-      --grid-line: rgba(15, 23, 42, 0.05);
-      --glow: rgba(15, 23, 42, 0.12);
+      --grid-line: rgba(15, 23, 42, 0.045);
+      --glow: rgba(124, 58, 237, 0.18);
     }
     html.dark {
-      --bg: #07080a;
-      --bg-subtle: #0c0e12;
-      --bg-card: #111318;
-      --bg-elevated: #171a21;
+      --bg: #06070a;
+      --bg-subtle: #0b0d13;
+      --bg-card: rgba(17, 19, 27, 0.82);
+      --bg-elevated: rgba(25, 28, 39, 0.88);
       --text: #f8fafc;
       --text-secondary: #cbd5e1;
       --text-muted: #94a3b8;
       --border: rgba(248, 250, 252, 0.09);
-      --border-strong: rgba(248, 250, 252, 0.2);
+      --border-strong: rgba(248, 250, 252, 0.18);
+      --accent: #a78bfa;
+      --accent-soft: rgba(167, 139, 250, 0.15);
+      --accent-glow: rgba(139, 92, 246, 0.32);
+      --green: #2dd4bf;
+      --green-soft: rgba(45, 212, 191, 0.14);
       --btn-bg: #f8fafc;
       --btn-fg: #090a0d;
       --btn-hover: #e2e8f0;
-      --grid-line: rgba(248, 250, 252, 0.04);
-      --glow: rgba(248, 250, 252, 0.14);
+      --grid-line: rgba(248, 250, 252, 0.035);
+      --glow: rgba(139, 92, 246, 0.24);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
@@ -44,9 +54,10 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
       background-color: var(--bg);
       background-image:
+        radial-gradient(ellipse 70% 45% at 50% -10%, var(--accent-soft), transparent 70%),
         linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
         linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-      background-size: 36px 36px;
+      background-size: 100% 100%, 36px 36px, 36px 36px;
       color: var(--text);
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
@@ -57,8 +68,9 @@
       position: sticky;
       top: 0;
       z-index: 40;
-      backdrop-filter: blur(16px);
-      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: color-mix(in srgb, var(--bg) 78%, transparent);
       border-bottom: 1px solid var(--border);
     }
     .nav-inner {
@@ -66,7 +78,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 20px;
+      gap: 16px;
     }
     .brand {
       display: flex;
@@ -79,22 +91,22 @@
       width: 36px;
       height: 36px;
       border-radius: 11px;
-      background: var(--btn-bg);
-      color: var(--btn-fg);
+      background: linear-gradient(135deg, #7c3aed, #4f46e5);
+      color: #ffffff;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 4px 16px var(--glow);
+      box-shadow: 0 6px 20px var(--accent-glow);
     }
     .brand-name { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
     .version-pill {
       font-size: 11px;
       font-weight: 700;
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-strong);
-      color: var(--text-secondary);
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+      color: var(--accent);
     }
     .nav-links { display: flex; align-items: center; gap: 24px; }
     .nav-links a {
@@ -107,16 +119,16 @@
     .nav-links a:hover { color: var(--text); }
     .nav-actions { display: flex; align-items: center; gap: 10px; }
 
-    .btn-primary, .btn-secondary {
-      height: 42px;
-      padding: 0 18px;
-      border-radius: 11px;
+    .btn-primary, .btn-android, .btn-secondary {
+      height: 44px;
+      padding: 0 20px;
+      border-radius: 12px;
       font-size: 13.5px;
       font-weight: 600;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: 9px;
       text-decoration: none;
       cursor: pointer;
       transition: all 0.16s ease;
@@ -125,15 +137,23 @@
       background: var(--btn-bg);
       color: var(--btn-fg);
       border: 1px solid var(--border-strong);
-      box-shadow: 0 8px 24px var(--glow);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
     }
     .btn-primary:hover { background: var(--btn-hover); transform: translateY(-1px); }
+    .btn-android {
+      background: linear-gradient(135deg, #7c3aed, #4f46e5);
+      color: #ffffff;
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      box-shadow: 0 10px 28px var(--accent-glow);
+    }
+    .btn-android:hover { filter: brightness(1.08); transform: translateY(-1px); }
     .btn-secondary {
       background: var(--bg-card);
       color: var(--text);
       border: 1px solid var(--border-strong);
+      backdrop-filter: blur(12px);
     }
-    .btn-secondary:hover { background: var(--bg-elevated); }
+    .btn-secondary:hover { background: var(--bg-elevated); transform: translateY(-1px); }
     .btn-icon {
       width: 38px;
       height: 38px;
@@ -148,7 +168,7 @@
     }
     .btn-icon:hover { border-color: var(--border-strong); }
 
-    .hero { padding: 84px 0 56px; text-align: center; }
+    .hero { padding: 76px 0 52px; text-align: center; }
     .eyebrow {
       display: inline-flex;
       align-items: center;
@@ -161,27 +181,34 @@
       font-weight: 600;
       color: var(--text-secondary);
       margin-bottom: 24px;
+      backdrop-filter: blur(12px);
     }
     .pulse-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: var(--text);
-      box-shadow: 0 0 12px var(--text);
+      background: var(--green);
+      box-shadow: 0 0 12px var(--green);
     }
     h1 {
-      font-size: clamp(36px, 5.6vw, 64px);
+      font-size: clamp(34px, 5.4vw, 62px);
       font-weight: 800;
       letter-spacing: -0.04em;
       line-height: 1.08;
-      max-width: 820px;
-      margin: 0 auto 20px;
+      max-width: 860px;
+      margin: 0 auto 18px;
+    }
+    .grad-text {
+      background: linear-gradient(135deg, var(--accent), #ec4899 65%, #2dd4bf);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
     }
     .hero-sub {
-      font-size: clamp(15px, 2vw, 18px);
+      font-size: clamp(15px, 2vw, 17.5px);
       color: var(--text-muted);
-      max-width: 650px;
-      margin: 0 auto 32px;
+      max-width: 680px;
+      margin: 0 auto 30px;
     }
     .hero-cta {
       display: flex;
@@ -192,28 +219,36 @@
     }
     .hero-meta {
       margin-top: 16px;
-      font-size: 12px;
+      font-size: 12.5px;
       color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
     }
 
     .mockup-wrap {
-      margin: 56px auto 0;
+      margin: 52px auto 0;
       max-width: 980px;
-      border-radius: 20px;
+      border-radius: 22px;
       background: var(--bg-card);
       border: 1px solid var(--border-strong);
       box-shadow: 0 28px 80px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(18px);
       overflow: hidden;
       text-align: left;
     }
     .mockup-topbar {
-      height: 42px;
-      padding: 0 16px;
+      min-height: 44px;
+      padding: 8px 16px;
       background: var(--bg-elevated);
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
     }
     .dots { display: flex; gap: 7px; }
     .dots span {
@@ -222,16 +257,17 @@
       border-radius: 50%;
       background: var(--border-strong);
     }
-    .mockup-tabs { display: flex; gap: 6px; }
+    .mockup-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .mockup-tab {
       font-size: 11.5px;
       font-weight: 600;
-      padding: 4px 10px;
-      border-radius: 7px;
+      padding: 5px 11px;
+      border-radius: 8px;
       border: 1px solid transparent;
       background: transparent;
       color: var(--text-muted);
       cursor: pointer;
+      transition: all 0.15s;
     }
     .mockup-tab.active {
       background: var(--btn-bg);
@@ -239,7 +275,7 @@
     }
     .mockup-body {
       display: grid;
-      grid-template-columns: 200px 1fr;
+      grid-template-columns: 204px 1fr;
       min-height: 360px;
     }
     .mockup-sidebar {
@@ -248,7 +284,7 @@
       background: var(--bg-subtle);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
     .side-item {
       padding: 8px 10px;
@@ -258,8 +294,8 @@
       color: var(--text-muted);
     }
     .side-item.active {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-strong);
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
       color: var(--text);
       font-weight: 600;
     }
@@ -272,7 +308,7 @@
     }
     .kpi-card {
       padding: 14px;
-      border-radius: 12px;
+      border-radius: 13px;
       background: var(--bg-elevated);
       border: 1px solid var(--border);
     }
@@ -281,12 +317,13 @@
     .row-list { display: flex; flex-direction: column; gap: 8px; }
     .tx-row {
       padding: 11px 14px;
-      border-radius: 10px;
+      border-radius: 11px;
       background: var(--bg-elevated);
       border: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 12px;
       font-size: 12.5px;
     }
     .tag {
@@ -294,14 +331,14 @@
       font-weight: 600;
       padding: 2px 8px;
       border-radius: 6px;
-      background: var(--bg-card);
-      border: 1px solid var(--border-strong);
-      color: var(--text-secondary);
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+      color: var(--accent);
       margin-right: 8px;
     }
 
-    section { padding: 68px 0; }
-    .section-head { text-align: center; max-width: 680px; margin: 0 auto 44px; }
+    section { padding: 66px 0; }
+    .section-head { text-align: center; max-width: 700px; margin: 0 auto 42px; }
     .section-head h2 {
       font-size: clamp(26px, 3.6vw, 38px);
       font-weight: 800;
@@ -317,9 +354,10 @@
     }
     .card {
       padding: 24px;
-      border-radius: 16px;
+      border-radius: 18px;
       background: var(--bg-card);
       border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
       transition: border-color 0.16s, transform 0.16s;
     }
     .card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
@@ -327,11 +365,11 @@
       display: inline-block;
       font-size: 11px;
       font-weight: 700;
-      padding: 3px 9px;
+      padding: 3px 10px;
       border-radius: 999px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      color: var(--text-secondary);
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+      color: var(--accent);
       margin-bottom: 12px;
     }
     .card h3 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
@@ -342,7 +380,7 @@
       flex-wrap: wrap;
       justify-content: center;
       gap: 10px;
-      max-width: 860px;
+      max-width: 880px;
       margin: 0 auto;
     }
     .sector-pill {
@@ -355,23 +393,74 @@
       color: var(--text);
     }
 
-    .release-box {
-      border-radius: 20px;
-      padding: 36px;
+    .download-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 20px;
+    }
+    .platform-card {
+      border-radius: 22px;
+      padding: 30px;
       background: var(--bg-card);
       border: 1px solid var(--border-strong);
-      display: grid;
-      grid-template-columns: 1.3fr 1fr;
-      gap: 32px;
-      align-items: center;
+      backdrop-filter: blur(16px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 22px;
     }
-    .changelog-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
-    .changelog-list li {
+    .platform-card.featured {
+      border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+      box-shadow: 0 18px 50px var(--glow);
+    }
+    .platform-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .platform-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .platform-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .platform-card h3 { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+    .platform-sub { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+    .spec-list { list-style: none; display: flex; flex-direction: column; gap: 9px; }
+    .spec-list li {
       font-size: 13.5px;
       color: var(--text-secondary);
       display: flex;
       align-items: flex-start;
-      gap: 8px;
+      gap: 9px;
+    }
+    .spec-check { color: var(--green); font-weight: 800; flex-shrink: 0; }
+    .platform-actions { display: flex; flex-direction: column; gap: 10px; }
+    .platform-note { font-size: 11.5px; color: var(--text-muted); text-align: center; }
+
+    .sync-banner {
+      margin-top: 22px;
+      border-radius: 18px;
+      padding: 22px 26px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
     }
 
     footer {
@@ -387,13 +476,16 @@
       flex-wrap: wrap;
       gap: 14px;
     }
+    .footer-links { display: flex; gap: 18px; flex-wrap: wrap; }
+    .footer-links a { color: var(--text-secondary); text-decoration: none; font-weight: 500; }
+    .footer-links a:hover { color: var(--text); }
 
     @media (max-width: 880px) {
       .features-grid { grid-template-columns: 1fr; }
+      .download-grid { grid-template-columns: 1fr; }
       .mockup-body { grid-template-columns: 1fr; }
       .mockup-sidebar { display: none; }
       .kpi-grid { grid-template-columns: 1fr; }
-      .release-box { grid-template-columns: 1fr; }
       .nav-links { display: none; }
     }
   </style>
@@ -409,24 +501,23 @@
           </svg>
         </span>
         <span class="brand-name">SpendTrace</span>
-        <span class="version-pill">v0.00.16</span>
+        <span class="version-pill">v0.00.17</span>
       </a>
 
       <nav class="nav-links">
         <a href="#features">Features</a>
         <a href="#industries">Industries</a>
-        <a href="#backup">Backup &amp; Privacy</a>
-        <a href="#download">Download</a>
+        <a href="#download">Windows &amp; Android</a>
       </nav>
 
       <div class="nav-actions">
-        <button id="themeToggle" class="btn-icon" title="Switch Obsidian Black / Alabaster White" aria-label="Toggle theme">
+        <button id="themeToggle" class="btn-icon" title="Switch Obsidian Glass / Alabaster Glass" aria-label="Toggle theme">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="4"></circle>
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
           </svg>
         </button>
-        <a class="btn-primary" href="#download" style="height:38px;padding:0 15px;">Download v0.00.16</a>
+        <a class="btn-android" href="#download" style="height:38px;padding:0 15px;">Download</a>
       </div>
     </div>
   </header>
@@ -436,34 +527,45 @@
       <div class="container">
         <div class="eyebrow">
           <span class="pulse-dot"></span>
-          <span>v0.00.16 Initial Release &bull; Windows Installer + In-App Auto-Updater</span>
+          <span>v0.00.17 &bull; Windows (.exe) + Android (.apk) &bull; Phone-First QR Link &amp; Live OTA</span>
         </div>
 
-        <h1>Universal finance, engineered in monochrome clarity.</h1>
+        <h1>Universal finance, crafted in <span class="grad-text">Liquid Glass</span> for Android &amp; Windows.</h1>
         <p class="hero-sub">
-          Track debits &amp; credits, manage AI-tailored collections across any industry, generate invoices, estimate taxes, and auto-backup your local SQLite vault to Google Drive — all in one fast desktop app.
+          Your Android phone is your primary offline vault — scan receipts with your camera, back up to Google Drive, and scan the QR code on SpendTrace Windows to unlock your desktop workspace and sync privately over Wi-Fi.
         </p>
 
         <div class="hero-cta">
-          <a class="btn-primary" href="https://github.com/NotSubhan77/SpentTrace/releases/latest" target="_blank" rel="noreferrer">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <a class="btn-android" href="./downloads/SpendTrace-Android.apk" download="SpendTrace-Android-v0.00.17.apk">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            <span>Download Android App (.apk)</span>
+          </a>
+          <a class="btn-primary" href="https://github.com/NotSubhan77/SpentTrace/releases" target="_blank" rel="noreferrer">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
             <span>Download Windows Installer (.exe)</span>
           </a>
           <a class="btn-secondary" href="https://github.com/NotSubhan77/SpentTrace" target="_blank" rel="noreferrer">
-            <span>View on GitHub (SpentTrace)</span>
+            <span>GitHub Repo</span>
           </a>
         </div>
-        <div class="hero-meta">Windows 10 / 11 (64-bit) &bull; Local SQLite WAL &bull; 14 Global Currencies (INR, USD, EUR &amp; more)</div>
+
+        <div class="hero-meta">
+          <span>Android 8+ (.apk)</span> &bull;
+          <span>Windows 10/11 64-bit (.exe)</span> &bull;
+          <span>Local-First SQLite + Wi-Fi QR Sync</span> &bull;
+          <span>In-App Live OTA Updates</span>
+        </div>
 
         <div class="mockup-wrap">
           <div class="mockup-topbar">
             <div class="dots"><span></span><span></span><span></span></div>
             <div class="mockup-tabs">
               <button class="mockup-tab active" data-pane="ledger">Debits &amp; Credits</button>
+              <button class="mockup-tab" data-pane="qrlink">Phone &harr; PC QR Sync</button>
               <button class="mockup-tab" data-pane="collections">AI Collections</button>
               <button class="mockup-tab" data-pane="hub">Finance Hub</button>
             </div>
-            <span style="font-size:11px;color:var(--text-muted);font-weight:600;">SpendTrace v0.00.16</span>
+            <span style="font-size:11px;color:var(--text-muted);font-weight:600;">SpendTrace v0.00.17</span>
           </div>
 
           <div class="mockup-body">
@@ -474,6 +576,7 @@
               <div class="side-item">Analytics</div>
               <div class="side-item">Finance Hub</div>
               <div class="side-item">SpendTrace AI</div>
+              <div class="side-item">Linked Devices</div>
             </div>
 
             <div class="mockup-main" id="mockupPane">
@@ -484,7 +587,7 @@
                 </div>
                 <div class="kpi-card">
                   <div class="kpi-label">Credits (Income)</div>
-                  <div class="kpi-val">&#8377;1,15,000.00</div>
+                  <div class="kpi-val" style="color:var(--green)">+&#8377;1,15,000.00</div>
                 </div>
                 <div class="kpi-card">
                   <div class="kpi-label">Remaining Budget</div>
@@ -493,12 +596,12 @@
               </div>
               <div class="row-list">
                 <div class="tx-row">
-                  <div><span class="tag">Games</span><strong>Red Dead Redemption 2</strong></div>
-                  <strong>-&#8377;2,499.00</strong>
+                  <div><span class="tag">Camera Scan</span><strong>Coffee &amp; Bakery Receipt (AI Parsed)</strong></div>
+                  <strong>-&#8377;480.00</strong>
                 </div>
                 <div class="tx-row">
                   <div><span class="tag">Client Income</span><strong>UI Design Milestone #2</strong></div>
-                  <strong>+&#8377;45,000.00</strong>
+                  <strong style="color:var(--green)">+&#8377;45,000.00</strong>
                 </div>
                 <div class="tx-row">
                   <div><span class="tag">Studio Gear</span><strong>USB-C Audio Interface (Tax-Deductible)</strong></div>
@@ -514,40 +617,40 @@
     <section id="features">
       <div class="container">
         <div class="section-head">
-          <h2>Everything personal &amp; business finance needs</h2>
-          <p>Zero clutter, pure Black / Grey / Slate / White craftsmanship, and real local-first power.</p>
+          <h2>Built together for Phone &amp; Desktop</h2>
+          <p>One unified Liquid Glass design language — fast, private, offline-first, and seamlessly linked over your Wi-Fi.</p>
         </div>
 
         <div class="features-grid">
           <div class="card">
-            <span class="card-badge">Ledger</span>
-            <h3>Split Debits &amp; Credits</h3>
-            <p>Dedicated Debits (default) and Credits tabs with instant wallet, category, search, tax-deductible, and CSV import/export support.</p>
+            <span class="card-badge">Phone-First QR Gate</span>
+            <h3>Zovio-Style Windows Companion</h3>
+            <p>No password or Google Sign-In on Windows. Open SpendTrace on PC to display a live QR code, scan with your Android phone to unlock &amp; sync over LAN, and unlink in real time from either device.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Android Native</span>
+            <h3>Camera Receipt &amp; QR Scanner</h3>
+            <p>Snap physical receipts or UPI screenshots with your phone camera for instant SpendTrace AI parsing, plus a crisp full-screen QR scanner and floating Liquid Glass slider bottom dock.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Ledger &amp; PDF</span>
+            <h3>Split Debits, Credits &amp; Executive PDF</h3>
+            <p>Dedicated Debits &amp; Credits ledgers with wallet filters, tax-deductible flags, CSV smart import, and one-tap Executive PDF report generation on both Windows and Android.</p>
           </div>
           <div class="card">
             <span class="card-badge">SpendTrace AI</span>
-            <h3>AI-Tailored Collection Statuses</h3>
-            <p>Every collection adapts to its sector — Wishlist, Owned, Purchased, Gifted, Refunded, Pre-Ordered, or custom AI-generated lifecycles.</p>
+            <h3>Natural Language Log &amp; Advisor</h3>
+            <p>Log expenses in plain English, generate custom industry collection lifecycles, get monthly AI spending conclusions, and chat live with your financial vault.</p>
           </div>
           <div class="card">
-            <span class="card-badge">Finance Hub</span>
-            <h3>Invoices, P&amp;L &amp; Multi-Wallets</h3>
-            <p>Create &amp; export printable HTML invoices, track real-time P&amp;L &amp; tax reserves with Month/Year scope, manage wallets, and run margin calculators.</p>
+            <span class="card-badge">Cloud Vault</span>
+            <h3>Native Google Drive Backup &amp; Restore</h3>
+            <p>RFC-8252 PKCE Google Sign-In on Android with animated one-tap Google Drive backup &amp; restore, plus scheduled local SQLite WAL backups on Windows.</p>
           </div>
           <div class="card">
-            <span class="card-badge">Analytics</span>
-            <h3>Smart Category Limits &amp; Goals</h3>
-            <p>Every category—including newly created ones—appears instantly in Category Limits vs. Actual with inline editing, plus editable Savings Goals &amp; Recurring Bills.</p>
-          </div>
-          <div class="card">
-            <span class="card-badge">Global Ready</span>
-            <h3>14 Currencies + Location Detect</h3>
-            <p>Native Indian Rupee (&#8377; INR) formatting alongside USD, EUR, GBP, AED, JPY, CAD, AUD, SGD, and automatic region currency detection.</p>
-          </div>
-          <div class="card">
-            <span class="card-badge">Desktop Native</span>
-            <h3>In-App Updates &amp; Control Panel Setup</h3>
-            <p>Installed cleanly via Windows NSIS installer with Control Panel registration and a built-in GitHub Release update checker inside Settings.</p>
+            <span class="card-badge">Live OTA</span>
+            <h3>Zero-Friction In-App Updates</h3>
+            <p>Both Android (.apk) and Windows (.exe) support instant Live Over-The-Air updates straight inside Settings — pulling the latest UI &amp; logic in seconds without reinstalling.</p>
           </div>
         </div>
       </div>
@@ -557,7 +660,7 @@
       <div class="container">
         <div class="section-head">
           <h2>9 Combinable Industry Presets</h2>
-          <p>Mix and match sector packs without overwriting your previous workspace or injecting fake demo items.</p>
+          <p>Mix and match sector packs without overwriting your workspace or injecting fake demo data.</p>
         </div>
         <div class="pills-wrap">
           <span class="sector-pill">Personal &amp; Gamer</span>
@@ -573,42 +676,91 @@
       </div>
     </section>
 
-    <section id="backup">
+    <section id="download">
       <div class="container">
-        <div class="release-box">
-          <div>
-            <span class="card-badge">Local-First SQLite + Cloud Sync</span>
-            <h2 style="font-size:28px;font-weight:800;letter-spacing:-0.03em;margin-bottom:10px;">
-              Your financial vault stays yours.
-            </h2>
-            <p style="font-size:14.5px;color:var(--text-muted);">
-              SpendTrace stores all data locally in SQLite WAL mode. Schedule automatic backups every <strong>1, 7, 14, or 30 days</strong> to your Google Drive sync folder, or upload directly to Google Drive in one click. Destructive resets are locked behind typing <strong>SpendTrace</strong>.
-            </p>
-            <ul class="changelog-list">
-              <li>&#10003; Built-in 1 / 7 / 14 / 30-day automatic SQLite backup scheduler</li>
-              <li>&#10003; Automatic Google Drive Desktop folder detection + direct Drive API upload</li>
-              <li>&#10003; Typed "SpendTrace" confirmation guard for Start Fresh Blank</li>
-              <li>&#10003; Instant Privacy Mode toggle to blur all amounts on screen</li>
-            </ul>
+        <div class="section-head">
+          <h2>Download SpendTrace v0.00.17</h2>
+          <p>Install the Android APK as your primary mobile vault, and pair it with SpendTrace Windows via QR code.</p>
+        </div>
+
+        <div class="download-grid">
+          <!-- Android Card -->
+          <div class="platform-card featured">
+            <div style="display:flex;flex-direction:column;gap:18px;">
+              <div class="platform-head">
+                <div class="platform-title">
+                  <span class="platform-icon" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                  </span>
+                  <div>
+                    <h3>SpendTrace for Android</h3>
+                    <div class="platform-sub">Primary Vault &bull; Android 8.0+ (APK)</div>
+                  </div>
+                </div>
+                <span class="version-pill">v0.00.17</span>
+              </div>
+
+              <ul class="spec-list">
+                <li><span class="spec-check">&#10003;</span><span>Offline-first IndexedDB vault with PIN App Lock &amp; Privacy Mode</span></li>
+                <li><span class="spec-check">&#10003;</span><span>Native Camera Receipt Scanner + Laser QR Code Windows Pairing</span></li>
+                <li><span class="spec-check">&#10003;</span><span>Native Google Sign-In, Animated Google Drive Backup &amp; Save-to-PDF</span></li>
+                <li><span class="spec-check">&#10003;</span><span>Floating Liquid Glass Bottom Slider Dock &amp; In-App Live OTA Updates</span></li>
+              </ul>
+            </div>
+
+            <div class="platform-actions">
+              <a class="btn-android" href="./downloads/SpendTrace-Android.apk" download="SpendTrace-Android-v0.00.17.apk">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Download SpendTrace-Android.apk</span>
+              </a>
+              <div class="platform-note">Direct APK download (~6.6 MB) &bull; Enable &ldquo;Install unknown apps&rdquo; if prompted</div>
+            </div>
           </div>
 
-          <div id="download" style="padding:24px;border-radius:16px;background:var(--bg-elevated);border:1px solid var(--border-strong);">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-              <strong style="font-size:16px;">SpendTrace for Windows</strong>
-              <span class="version-pill">v0.00.16</span>
+          <!-- Windows Card -->
+          <div class="platform-card">
+            <div style="display:flex;flex-direction:column;gap:18px;">
+              <div class="platform-head">
+                <div class="platform-title">
+                  <span class="platform-icon" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                  </span>
+                  <div>
+                    <h3>SpendTrace for Windows</h3>
+                    <div class="platform-sub">QR-Linked Companion &bull; Windows 10/11 64-bit (.exe)</div>
+                  </div>
+                </div>
+                <span class="version-pill">v0.00.17</span>
+              </div>
+
+              <ul class="spec-list">
+                <li><span class="spec-check">&#10003;</span><span>Phone-First QR Code Gate — scan with your Android phone to unlock PC</span></li>
+                <li><span class="spec-check">&#10003;</span><span>Local SQLite WAL engine + private LAN Wi-Fi Sync &amp; Real-Time Unlink</span></li>
+                <li><span class="spec-check">&#10003;</span><span>Full multi-panel desktop workspace, Invoices, P&amp;L, Tax &amp; Charts</span></li>
+                <li><span class="spec-check">&#10003;</span><span>Official NSIS Setup Installer + Automatic In-App Live OTA Updates</span></li>
+              </ul>
             </div>
-            <p style="font-size:13px;color:var(--text-muted);margin-bottom:18px;">
-              Official Windows NSIS installer with Start Menu &amp; Desktop shortcuts, Windows Control Panel uninstaller entry, and in-app update support.
-            </p>
-            <div style="display:flex;flex-direction:column;gap:10px;">
-              <a class="btn-primary" href="https://github.com/NotSubhan77/SpentTrace/releases/latest" target="_blank" rel="noreferrer">
-                Download SpendTrace-Setup-0.0.12.exe
+
+            <div class="platform-actions">
+              <a class="btn-primary" href="https://github.com/NotSubhan77/SpentTrace/releases" target="_blank" rel="noreferrer">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Download SpendTrace-Setup-0.0.17.exe</span>
               </a>
-              <a class="btn-secondary" href="https://github.com/NotSubhan77/SpentTrace" target="_blank" rel="noreferrer">
-                Source &amp; Releases on GitHub
-              </a>
+              <div class="platform-note">Windows 10 / 11 (x64) &bull; Hosted via GitHub Releases (SpentTrace)</div>
             </div>
           </div>
+        </div>
+
+        <div class="sync-banner">
+          <div>
+            <strong style="font-size:15px;">How Phone-First QR Linking works</strong>
+            <p style="font-size:13px;color:var(--text-muted);margin-top:3px;">
+              1. Install SpendTrace on Android &amp; Windows on the same Wi-Fi &bull; 2. Open Windows to view the QR Code &bull; 3. Scan from Android <strong>Settings &rarr; Linked Devices</strong>.
+            </p>
+          </div>
+          <a class="btn-secondary" href="https://github.com/NotSubhan77/SpentTrace#readme" target="_blank" rel="noreferrer">
+            Read Full Documentation
+          </a>
         </div>
       </div>
     </section>
@@ -616,8 +768,12 @@
 
   <footer>
     <div class="container footer-inner">
-      <div><strong>SpendTrace</strong> &bull; Universal Finance Desktop App &bull; v0.00.16</div>
-      <div>Built with Next.js, React, Electron &amp; SQLite</div>
+      <div><strong>SpendTrace</strong> &bull; Universal Finance Suite for Windows (.exe) &amp; Android (.apk) &bull; v0.00.17</div>
+      <div class="footer-links">
+        <a href="./downloads/SpendTrace-Android.apk" download="SpendTrace-Android-v0.00.17.apk">Android .apk</a>
+        <a href="https://github.com/NotSubhan77/SpentTrace/releases" target="_blank" rel="noreferrer">Windows .exe</a>
+        <a href="https://github.com/NotSubhan77/SpentTrace" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
     </div>
   </footer>
 
@@ -633,13 +789,27 @@
         html: `
           <div class="kpi-grid">
             <div class="kpi-card"><div class="kpi-label">Debits (Selected Month)</div><div class="kpi-val">&#8377;24,850.00</div></div>
-            <div class="kpi-card"><div class="kpi-label">Credits (Income)</div><div class="kpi-val">&#8377;1,15,000.00</div></div>
+            <div class="kpi-card"><div class="kpi-label">Credits (Income)</div><div class="kpi-val" style="color:var(--green)">+&#8377;1,15,000.00</div></div>
             <div class="kpi-card"><div class="kpi-label">Remaining Budget</div><div class="kpi-val">&#8377;75,150.00</div></div>
           </div>
           <div class="row-list">
-            <div class="tx-row"><div><span class="tag">Games</span><strong>Red Dead Redemption 2</strong></div><strong>-&#8377;2,499.00</strong></div>
-            <div class="tx-row"><div><span class="tag">Client Income</span><strong>UI Design Milestone #2</strong></div><strong>+&#8377;45,000.00</strong></div>
+            <div class="tx-row"><div><span class="tag">Camera Scan</span><strong>Coffee &amp; Bakery Receipt (AI Parsed)</strong></div><strong>-&#8377;480.00</strong></div>
+            <div class="tx-row"><div><span class="tag">Client Income</span><strong>UI Design Milestone #2</strong></div><strong style="color:var(--green)">+&#8377;45,000.00</strong></div>
             <div class="tx-row"><div><span class="tag">Studio Gear</span><strong>USB-C Audio Interface (Tax-Deductible)</strong></div><strong>-&#8377;12,500.00</strong></div>
+          </div>`
+      },
+      qrlink: {
+        side: "Linked Devices",
+        html: `
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Windows Companion</div><div class="kpi-val" style="color:var(--green)">QR Linked</div></div>
+            <div class="kpi-card"><div class="kpi-label">Private Transport</div><div class="kpi-val">Local Wi-Fi LAN</div></div>
+            <div class="kpi-card"><div class="kpi-label">Desktop Unlink Sync</div><div class="kpi-val">Real-Time (&le;2s)</div></div>
+          </div>
+          <div class="row-list">
+            <div class="tx-row"><div><span class="tag">Primary</span><strong>Android Phone Vault &bull; Camera QR Scanner</strong></div><strong style="color:var(--green)">Active</strong></div>
+            <div class="tx-row"><div><span class="tag">Companion</span><strong>Windows PC &bull; Unlocked via QR (No Google Sign-In)</strong></div><strong>Synced Live</strong></div>
+            <div class="tx-row"><div><span class="tag">Security</span><strong>Instant lock on Windows &amp; real-time phone status sync</strong></div><strong>Zero Cloud Relay</strong></div>
           </div>`
       },
       collections: {

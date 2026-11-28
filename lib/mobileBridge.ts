@@ -28,7 +28,7 @@ const PIN_HASH_KEY = "spendtrace_mobile_pin_hash_v1";
 const GDRIVE_TOKEN_KEY = "spendtrace_mobile_gdrive_tokens_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.16";
+const APP_VERSION = "0.00.17";
 
 type OtaProgressCb = (data: { percent: number; receivedBytes: number; totalBytes: number }) => void;
 const otaProgressListeners = new Set<OtaProgressCb>();
@@ -1308,6 +1308,7 @@ export const mobileBridge = {
         token: pair.token || "",
         phoneId,
         phoneName,
+        authUser: cur.auth_user || null,
         vault: cur,
       }),
     });
@@ -1356,9 +1357,17 @@ export const mobileBridge = {
         "Content-Type": "application/json",
         "X-SpendTrace-Token": desk.sessionToken,
       },
-      body: JSON.stringify({ sessionToken: desk.sessionToken, vault: cur }),
+      body: JSON.stringify({
+        sessionToken: desk.sessionToken,
+        authUser: cur.auth_user || null,
+        vault: cur,
+      }),
     });
     const json = await resp.json();
+    if (resp.status === 401) {
+      await mutate((s) => ({ ...s, linked_desktop: null }));
+      throw new Error(json.error || "Windows PC was unlinked. Scan the QR code on Windows to link again.");
+    }
     if (!resp.ok || !json.ok) {
       throw new Error(json.error || `Wi-Fi Sync failed (${resp.status}).`);
     }
@@ -1399,6 +1408,39 @@ export const mobileBridge = {
       }
     }
     return mutate((s) => ({ ...s, linked_desktop: null }));
+  },
+
+  checkDesktopLinkStatus: async (): Promise<{ unlinked: boolean; state?: AppStatePayload }> => {
+    const cur = await loadState();
+    const desk = cur.linked_desktop;
+    if (!desk || !desk.host || !desk.sessionToken) {
+      return { unlinked: false };
+    }
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
+    try {
+      const resp = await fetch(
+        `http://${desk.host}:${desk.port}/status?token=${encodeURIComponent(desk.sessionToken)}`,
+        {
+          method: "GET",
+          cache: "no-store",
+          headers: { "X-SpendTrace-Token": desk.sessionToken },
+          signal: ctrl ? ctrl.signal : undefined,
+        }
+      );
+      if (!resp.ok) return { unlinked: false };
+      const json = await resp.json();
+      if (json && json.ok === true && (json.linked === false || json.tokenValid === false)) {
+        const nextState = await mutate((s) => ({ ...s, linked_desktop: null }));
+        return { unlinked: true, state: nextState };
+      }
+      return { unlinked: false };
+    } catch {
+      // PC may be asleep, closed, or phone is off home Wi-Fi — preserve link until Windows explicitly reports unlinked
+      return { unlinked: false };
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
   },
 
   openExternalUrl: async (url: string) => {

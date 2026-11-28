@@ -215,7 +215,7 @@ export const SettingsView = React.memo(function SettingsView({
 
   useEffect(() => {
     setSyncMsg(null);
-  }, [state.linked_desktop?.lastSync]);
+  }, [state.linked_desktop?.host, state.linked_desktop?.lastSync]);
 
   const catSpendThisMonth = useMemo(() => {
     const start = monthStartDate(activeMonth);
@@ -390,62 +390,64 @@ export const SettingsView = React.memo(function SettingsView({
             </div>
 
             <div className="space-y-4 text-[13px]">
-              {/* SpendTrace Google Account Card */}
-              <div className="m-elevated p-4 flex items-center justify-between gap-4 flex-wrap">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-full bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden">
-                    {state.auth_user ? (
-                      state.auth_user.avatar ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={state.auth_user.avatar}
-                          alt={state.auth_user.name}
-                          className="w-full h-full object-cover"
-                        />
+              {/* SpendTrace Google Account Card — Mobile only (Windows uses Phone-First QR Link!) */}
+              {!isDesktop && (
+                <div className="m-elevated p-4 flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden">
+                      {state.auth_user ? (
+                        state.auth_user.avatar ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={state.auth_user.avatar}
+                            alt={state.auth_user.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          (state.auth_user.name || "S").charAt(0).toUpperCase()
+                        )
                       ) : (
-                        (state.auth_user.name || "S").charAt(0).toUpperCase()
-                      )
-                    ) : (
-                      <ShieldCheck size={18} />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[var(--text-primary)] truncate">
-                        {state.auth_user ? state.auth_user.name : "SpendTrace Account"}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--green-soft)] border border-[var(--border-subtle)] text-[var(--green)]">
-                        {state.auth_user ? "Google Connected" : "Signed Out"}
-                      </span>
+                        <ShieldCheck size={18} />
+                      )}
                     </div>
-                    <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                      {state.auth_user
-                        ? state.auth_user.email
-                        : "Sign in with Google to sync your account & Drive backup"}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-[var(--text-primary)] truncate">
+                          {state.auth_user ? state.auth_user.name : "SpendTrace Account"}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--green-soft)] border border-[var(--border-subtle)] text-[var(--green)]">
+                          {state.auth_user ? "Google Connected" : "Signed Out"}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                        {state.auth_user
+                          ? state.auth_user.email
+                          : "Sign in with Google to sync your account & Drive backup"}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {state.auth_user ? (
-                  <button
-                    type="button"
-                    onClick={onAuthLogout}
-                    className="m-btn-secondary w-full sm:w-auto !h-[38px] sm:!h-[36px] !text-xs shrink-0"
-                  >
-                    <LogOut size={13} />
-                    <span>Sign Out</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onOpenLogin}
-                    className="m-btn-primary w-full sm:w-auto !h-[38px] sm:!h-[36px] !text-xs shrink-0"
-                  >
-                    <LogIn size={13} />
-                    <span>Sign in with Google</span>
-                  </button>
-                )}
-              </div>
+                  {state.auth_user ? (
+                    <button
+                      type="button"
+                      onClick={onAuthLogout}
+                      className="m-btn-secondary w-full sm:w-auto !h-[38px] sm:!h-[36px] !text-xs shrink-0"
+                    >
+                      <LogOut size={13} />
+                      <span>Sign Out</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenLogin}
+                      className="m-btn-primary w-full sm:w-auto !h-[38px] sm:!h-[36px] !text-xs shrink-0"
+                    >
+                      <LogIn size={13} />
+                      <span>Sign in with Google</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Theme */}
               <div className="m-elevated p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">

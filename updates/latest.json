@@ -1,7 +1,7 @@
 {
-  "version": "0.00.16",
-  "notes": "SpendTrace v0.00.16 — Drive Backup Animation, QR Camera Scanner & Polish: | - Added live animated Google Drive backup progress banner & shimmer bar | - Made Generate AI Conclusion button full-width on mobile | - Fixed Linked Devices top Settings slider stretching bug | - Removed manual Enter Code tab from Link Windows PC (Scan QR only) | - Fixed ugly grey video play icon in QR scanner with native Camera permission + glowing violet laser beam",
+  "version": "0.00.17",
+  "notes": "v0.00.17: Dual-platform .exe/.apk landing page, QR-only Windows Desktop gate (no Google Sign-In), and real-time Desktop-to-Phone unlink sync.",
   "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz",
-  "sizeBytes": 896015,
-  "publishedAt": "2026-11-28T17:06:04.953Z"
+  "sizeBytes": 897077,
+  "publishedAt": "2026-11-28T17:16:44.340Z"
 }

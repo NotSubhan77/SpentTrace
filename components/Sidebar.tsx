@@ -10,6 +10,7 @@ import {
   Settings,
   Plus,
   LogIn,
+  Smartphone,
 } from "lucide-react";
 import {
   Collection,
@@ -19,6 +20,7 @@ import {
   TabId,
   Cents,
   AuthUser,
+  LinkedPhoneInfo,
   formatMoney,
 } from "@/lib/types";
 import { SpendTraceAiLogo, SpendTraceLogo } from "./BrandLogos";
@@ -38,6 +40,8 @@ interface SidebarProps {
   aiBusy: boolean;
   appVersion: string;
   authUser: AuthUser | null;
+  isDesktop?: boolean;
+  linkedPhone?: LinkedPhoneInfo | null;
   onOpenLogin: () => void;
 }
 
@@ -64,6 +68,8 @@ export const Sidebar = React.memo(function Sidebar({
   aiBusy,
   appVersion,
   authUser,
+  isDesktop = false,
+  linkedPhone = null,
   onOpenLogin,
 }: SidebarProps) {
   return (
@@ -214,6 +220,25 @@ export const Sidebar = React.memo(function Sidebar({
               </div>
               <div className="text-[10px] text-[var(--text-muted)] truncate">
                 {authUser.email}
+              </div>
+            </div>
+          </button>
+        ) : isDesktop ? (
+          <button
+            type="button"
+            onClick={() => onSelectTab("settings")}
+            title={linkedPhone ? `Linked to ${linkedPhone.name}` : "Linked Device"}
+            className="w-full px-2.5 py-2 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-outer)] hover:border-[var(--border-strong)] flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+          >
+            <span className="w-7 h-7 rounded-full bg-[var(--green-soft)] text-[var(--green)] flex items-center justify-center shrink-0">
+              <Smartphone size={14} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-semibold text-[var(--text-primary)] truncate leading-tight">
+                {linkedPhone?.name || "Android Phone"}
+              </div>
+              <div className="text-[10px] text-[var(--green)] font-medium truncate">
+                QR Linked • Wi-Fi Ready
               </div>
             </div>
           </button>

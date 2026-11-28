@@ -101,7 +101,7 @@ export function DesktopLinkGate({
                 2
               </span>
               <span>
-                Tap <strong>More → Settings → Linked Devices</strong>
+                Tap <strong>Settings → Linked Devices</strong> in the bottom slider
               </span>
             </li>
             <li className="flex items-start gap-2.5">
@@ -109,7 +109,7 @@ export function DesktopLinkGate({
                 3
               </span>
               <span>
-                Tap <strong>Link Windows PC (Scan QR)</strong> and point your camera here
+                Tap <strong>Link Windows PC (Scan QR)</strong> and scan the QR code
               </span>
             </li>
           </ol>
@@ -117,41 +117,34 @@ export function DesktopLinkGate({
           <div className="m-elevated p-3.5 flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
             <ShieldCheck size={16} className="text-[var(--green)] shrink-0" />
             <span>
-              Unlinking from your phone immediately locks Windows back to this screen.
+              No password or Google sign-in needed on Windows — your phone unlocks and syncs this PC in real time.
             </span>
           </div>
         </div>
 
-        {/* Right QR Code & Manual Code Card */}
+        {/* Right QR Code Card */}
         <div className="m-elevated p-5 flex flex-col items-center gap-4 text-center">
-          <div className="p-3 rounded-2xl bg-white shadow-lg border border-white/20">
+          <div className="p-3.5 rounded-2xl bg-white shadow-lg border border-white/20">
             {qrDataUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={qrDataUrl}
                 alt="SpendTrace Windows Pairing QR Code"
-                className="w-[210px] h-[210px] block"
+                className="w-[228px] h-[228px] block"
               />
             ) : (
-              <div className="w-[210px] h-[210px] flex items-center justify-center text-slate-500 text-xs">
+              <div className="w-[228px] h-[228px] flex items-center justify-center text-slate-500 text-xs">
                 Generating QR...
               </div>
             )}
           </div>
 
           {info && (
-            <div className="w-full space-y-2">
+            <div className="w-full">
               <div className="flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-[var(--green)]">
                 <Wifi size={13} className="animate-pulse" />
                 <span>
                   Listening on <strong>{info.ip}:{info.port}</strong>
-                </span>
-              </div>
-
-              <div className="px-3.5 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-between text-xs">
-                <span className="text-[var(--text-muted)]">Pairing Code</span>
-                <span className="font-mono font-bold tracking-[0.22em] text-[15px] text-[var(--accent)]">
-                  {info.code}
                 </span>
               </div>
             </div>
@@ -164,12 +157,12 @@ export function DesktopLinkGate({
             className="m-btn-secondary w-full !h-[36px] !text-xs"
           >
             <RefreshCw size={13} className={busy ? "animate-spin" : ""} />
-            <span>Refresh QR &amp; Code</span>
+            <span>Refresh QR Code</span>
           </button>
 
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
             <Smartphone size={12} />
-            <span>Waiting for your Android phone...</span>
+            <span>Waiting for your Android phone to scan...</span>
           </div>
         </div>
       </div>

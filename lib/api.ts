@@ -266,4 +266,5 @@ export const api = {
   }) => mobileBridge.pairWithWindowsDesktop(pair),
   syncWithWindowsDesktop: () => mobileBridge.syncWithWindowsDesktop(),
   unlinkWindowsDesktop: () => mobileBridge.unlinkWindowsDesktop(),
+  checkDesktopLinkStatus: () => mobileBridge.checkDesktopLinkStatus(),
 };

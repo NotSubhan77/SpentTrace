@@ -437,13 +437,49 @@ export default function SpendTraceApp() {
   const isDesktop = isDesktopElectron();
   const hasDesktopLanHost =
     isDesktop && typeof window !== "undefined" && Boolean(window.spendtrace?.getLanPairInfo);
-  // Zovio-style Phone-First Gate: Windows ONLY opens once linked with Android phone!
+  // Zovio-style Phone-First Gate: Windows ONLY opens once linked with Android phone via QR code!
   const needsPhoneLinkGate = Boolean(hasDesktopLanHost && state && !state.linked_phone);
-  // On Android mobile, allow offline-first access without forcing a blocking login screen
-  // unless user explicitly taps "Sign in with Google" (showLoginOverride)!
-  const shouldShowLogin = Boolean(
-    !needsPhoneLinkGate && state && (showLoginOverride || (isDesktop && !state.auth_user))
-  );
+  // Desktop NEVER shows Google Sign-In — Windows uses QR Phone Linking exclusively!
+  // On Android mobile, allow offline-first access unless user taps "Sign in with Google".
+  const shouldShowLogin = Boolean(!isDesktop && state && showLoginOverride);
+
+  // Real-time Desktop → Phone unlink sync: while Android is linked to Windows PC,
+  // check /status every 2s (and on focus/visibility) so unlinking on Windows updates the phone immediately!
+  const linkedDesktopHost = state?.linked_desktop?.host ?? null;
+  const linkedDesktopPort = state?.linked_desktop?.port ?? null;
+  const linkedDesktopToken = state?.linked_desktop?.sessionToken ?? null;
+  useEffect(() => {
+    if (isDesktop || !linkedDesktopHost || !linkedDesktopPort || !linkedDesktopToken) return;
+    let cancelled = false;
+    let inFlight = false;
+    const poll = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const res = await api.checkDesktopLinkStatus();
+        if (!cancelled && res.unlinked && res.state) {
+          applyNewState(res.state);
+        }
+      } catch {
+        // ignore transient network errors
+      } finally {
+        inFlight = false;
+      }
+    };
+    poll();
+    const timer = setInterval(poll, 2000);
+    const onResume = () => {
+      if (document.visibilityState !== "hidden") poll();
+    };
+    window.addEventListener("focus", onResume);
+    document.addEventListener("visibilitychange", onResume);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", onResume);
+      document.removeEventListener("visibilitychange", onResume);
+    };
+  }, [isDesktop, linkedDesktopHost, linkedDesktopPort, linkedDesktopToken, applyNewState]);
 
   return (
     <div className="relative h-[100dvh] w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
@@ -452,7 +488,7 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.16"}
+          appVersion={state.app_version || "0.00.17"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -472,7 +508,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.16"}
+          appVersion={state.app_version || "0.00.17"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -508,9 +544,13 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.16"}
+            appVersion={state.app_version || "0.00.17"}
             authUser={state.auth_user}
-            onOpenLogin={() => setShowLoginOverride(true)}
+            isDesktop={isDesktop}
+            linkedPhone={state.linked_phone ?? null}
+            onOpenLogin={() => {
+              if (!isDesktop) setShowLoginOverride(true);
+            }}
           />
 
           <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
@@ -1026,13 +1066,10 @@ export default function SpendTraceApp() {
                         } catch (e) {
                           setErrorBanner(e instanceof Error ? e.message : String(e));
                         }
-                        return;
                       }
-                      setShowLoginOverride(true);
                     }}
                     onAuthLogout={async () => {
                       await runMutation(() => api.authLogout());
-                      if (isDesktop) setShowLoginOverride(true);
                     }}
                     onSetAppPin={(pin) => runMutation(() => api.setAppPin(pin))}
                     onClearAppPin={() => runMutation(() => api.clearAppPin())}

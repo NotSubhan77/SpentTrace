@@ -228,6 +228,29 @@ class LanSyncServer {
             return;
           }
 
+          if (req.method === "GET" && urlPath === "/status") {
+            const parsedUrl = new URL(req.url || "/status", "http://localhost");
+            const givenToken = String(
+              req.headers["x-spendtrace-token"] || parsedUrl.searchParams.get("token") || ""
+            ).trim();
+            const linkedId = this.db.getPref("linked_phone_id", "");
+            const expectedToken = this.db.getPref("linked_phone_token", "");
+            const linked = Boolean(linkedId && expectedToken);
+            const tokenValid = Boolean(linked && givenToken && givenToken === expectedToken);
+            res.writeHead(200);
+            res.end(
+              JSON.stringify({
+                ok: true,
+                app: "SpendTrace",
+                deviceName: os.hostname() || "Windows PC",
+                linked,
+                tokenValid,
+                lastSync: this.db.getPref("linked_phone_last_sync", ""),
+              })
+            );
+            return;
+          }
+
           if (req.method === "POST" && urlPath === "/pair") {
             const body = await readJsonBody(req);
             const code = String(body.code || "").trim();
@@ -247,6 +270,13 @@ class LanSyncServer {
 
             if (body.vault) {
               mergeVaultIntoDb(this.db, body.vault);
+            }
+            if (body.authUser && body.authUser.email) {
+              try {
+                this.db.setPref("auth_user_json", JSON.stringify(body.authUser));
+              } catch {
+                // ignore
+              }
             }
 
             this.db.setPref("linked_phone_id", phoneId);
@@ -290,6 +320,13 @@ class LanSyncServer {
 
             if (body.vault) {
               mergeVaultIntoDb(this.db, body.vault);
+            }
+            if (body.authUser && body.authUser.email) {
+              try {
+                this.db.setPref("auth_user_json", JSON.stringify(body.authUser));
+              } catch {
+                // ignore
+              }
             }
             const nowIso = new Date().toISOString();
             this.db.setPref("linked_phone_last_sync", nowIso);
