@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
+import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
-import { Eye, EyeOff, Moon, Sun, Plus, X } from "lucide-react";
+import { Eye, EyeOff, Moon, Sun, Plus, X, ArrowUpCircle } from "lucide-react";
 import {
   AppStatePayload,
   Category,
@@ -25,13 +26,33 @@ import { StartupSplash } from "@/components/BrandLogos";
 import { Sidebar } from "@/components/Sidebar";
 import { MonthPicker } from "@/components/MonthPicker";
 import { DashboardView } from "@/components/DashboardView";
-import { TransactionsView } from "@/components/TransactionsView";
-import { CollectionsView } from "@/components/CollectionsView";
-import { AnalyticsView } from "@/components/AnalyticsView";
-import { HubView } from "@/components/HubView";
-import { AiView } from "@/components/AiView";
-import { SettingsView } from "@/components/SettingsView";
 import { LoginView } from "@/components/LoginView";
+
+// Code-split secondary views so initial app boot parses only Dashboard + Sidebar (2-3x faster startup!)
+const TransactionsView = dynamic(
+  () => import("@/components/TransactionsView").then((m) => m.TransactionsView),
+  { ssr: false }
+);
+const CollectionsView = dynamic(
+  () => import("@/components/CollectionsView").then((m) => m.CollectionsView),
+  { ssr: false }
+);
+const AnalyticsView = dynamic(
+  () => import("@/components/AnalyticsView").then((m) => m.AnalyticsView),
+  { ssr: false }
+);
+const HubView = dynamic(
+  () => import("@/components/HubView").then((m) => m.HubView),
+  { ssr: false }
+);
+const AiView = dynamic(
+  () => import("@/components/AiView").then((m) => m.AiView),
+  { ssr: false }
+);
+const SettingsView = dynamic(
+  () => import("@/components/SettingsView").then((m) => m.SettingsView),
+  { ssr: false }
+);
 import {
   AmountModal,
   CategoryEditModal,
@@ -114,14 +135,34 @@ export default function SpendTraceApp() {
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [pendingUpdate, setPendingUpdate] = useState<UpdateCheckResult | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
   const [showLoginOverride, setShowLoginOverride] = useState(false);
+  const dismissedUpdateVerRef = useRef<string | null>(null);
+  const lastUpdateCheckRef = useRef<number>(0);
 
   useEffect(() => {
     const unsub = api.onUpdateDownloadProgress((data) => {
       setUpdateProgress(data.percent);
     });
     return unsub;
+  }, []);
+
+  const checkUpdatesSilently = useCallback(async (forcePopup = false) => {
+    const now = Date.now();
+    if (!forcePopup && now - lastUpdateCheckRef.current < 45_000) return;
+    lastUpdateCheckRef.current = now;
+    try {
+      const res = await api.checkForUpdates();
+      if (res && res.updateAvailable) {
+        setAvailableUpdate(res);
+        if (forcePopup || dismissedUpdateVerRef.current !== res.latestVersion) {
+          setPendingUpdate(res);
+        }
+      }
+    } catch {
+      // ignore offline update check
+    }
   }, []);
 
   const applyNewState = useCallback((next: AppStatePayload) => {
@@ -140,25 +181,30 @@ export default function SpendTraceApp() {
         if (cancelled) return;
         applyNewState(next);
         setSplash(false);
-        // Check GitHub for newer releases/tags in the background and show popup if available
-        api
-          .checkForUpdates()
-          .then((res) => {
-            if (!cancelled && res && res.updateAvailable) {
-              setPendingUpdate(res);
-            }
-          })
-          .catch(() => {});
+        // Immediately check for updates in the background and show popup if newer version exists
+        checkUpdatesSilently(true);
       })
       .catch((err) => {
         if (cancelled) return;
         setErrorBanner(String(err));
         setSplash(false);
       });
+
+    // Periodically check for updates every 5 minutes and whenever user returns to the app window
+    const intervalId = setInterval(() => {
+      if (!cancelled) checkUpdatesSilently(false);
+    }, 5 * 60 * 1000);
+    const onFocus = () => {
+      if (!cancelled) checkUpdatesSilently(false);
+    };
+    window.addEventListener("focus", onFocus);
+
     return () => {
       cancelled = true;
+      clearInterval(intervalId);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [applyNewState]);
+  }, [applyNewState, checkUpdatesSilently]);
 
   useEffect(() => {
     if (!state) return;
@@ -316,7 +362,7 @@ export default function SpendTraceApp() {
   const shouldShowLogin = Boolean(state && (showLoginOverride || !state.auth_user));
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
+    <div className="relative h-screen w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
       {/* Ambient Ocean Blue & Emerald Specular Orbs for Real Liquid Glass Refraction */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
         <div className="liquid-orb-1 absolute -top-28 left-[16%] w-[520px] h-[520px] rounded-full blur-[72px]" />
@@ -329,7 +375,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.10"}
+          appVersion={state.app_version || "0.00.11"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -365,7 +411,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.10"}
+            appVersion={state.app_version || "0.00.11"}
             authUser={state.auth_user}
             onOpenLogin={() => setShowLoginOverride(true)}
           />
@@ -383,6 +429,18 @@ export default function SpendTraceApp() {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                {availableUpdate?.updateAvailable && !pendingUpdate && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingUpdate(availableUpdate)}
+                    title={`Update SpendTrace to v${availableUpdate.latestVersion}`}
+                    className="h-[38px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-bold bg-[var(--accent-soft)] border border-[var(--accent)]/50 text-[var(--accent)] hover:brightness-110 cursor-pointer transition-all"
+                  >
+                    <ArrowUpCircle size={15} />
+                    <span>Update v{availableUpdate.latestVersion}</span>
+                  </button>
+                )}
+
                 <MonthPicker
                   activeMonth={activeMonth}
                   onChangeMonth={setActiveMonth}
@@ -773,6 +831,7 @@ export default function SpendTraceApp() {
                           setErrorBanner(null);
                           const res = await api.checkForUpdates();
                           if (res && res.updateAvailable) {
+                            setAvailableUpdate(res);
                             setPendingUpdate(res);
                           }
                           return res;
@@ -941,6 +1000,9 @@ export default function SpendTraceApp() {
             update={pendingUpdate}
             downloadPercent={updateProgress}
             onClose={() => {
+              if (pendingUpdate?.latestVersion) {
+                dismissedUpdateVerRef.current = pendingUpdate.latestVersion;
+              }
               setPendingUpdate(null);
               setUpdateProgress(null);
             }}

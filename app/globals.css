@@ -164,9 +164,8 @@
   }
 }
 
-/* Obsidian / Alabaster Liquid Glass Studio Canvas */
+/* Obsidian / Alabaster Liquid Glass Studio Canvas (no position override so fixed/absolute stay intact!) */
 .material-canvas {
-  position: relative;
   background-color: var(--bg-canvas);
   background-image:
     radial-gradient(ellipse 72% 48% at 54% -12%, var(--studio-glow), transparent 72%),

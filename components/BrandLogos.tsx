@@ -81,19 +81,20 @@ export function StartupSplash({ visible }: { visible: boolean }) {
       {visible && (
         <motion.div
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.18, ease: "easeOut" } }}
-          className="fixed inset-0 z-[100] flex flex-col items-center justify-center material-canvas"
+          exit={{ opacity: 0, transition: { duration: 0.1, ease: "easeOut" } }}
+          style={{ position: "fixed", inset: 0, zIndex: 100 }}
+          className="flex flex-col items-center justify-center material-canvas"
         >
           <div className="flex flex-col items-center">
             <SpendTraceLogo size={54} />
             <h1 className="mt-3 text-xl font-bold tracking-tight text-[var(--text-primary)]">
               SpendTrace
             </h1>
-            <div className="mt-3.5 w-28 h-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+            <div className="mt-3.5 w-32 h-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
               <motion.div
                 initial={{ x: "-100%" }}
                 animate={{ x: "100%" }}
-                transition={{ duration: 0.55, repeat: Infinity, ease: "easeInOut" }}
+                transition={{ duration: 0.5, repeat: Infinity, ease: "easeInOut" }}
                 className="h-full w-1/2 rounded-full bg-[var(--accent)]"
               />
             </div>

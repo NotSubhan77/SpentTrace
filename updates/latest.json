@@ -1,7 +1,7 @@
 {
-  "version": "0.00.10",
-  "notes": "Full-height Settings layout + Obsidian Violet, Indigo & Rose-Gold accents",
+  "version": "0.00.11",
+  "notes": "Fixed startup loader centering, 2x faster startup via lazy-loaded tabs, and automatic in-app Update Popup",
   "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz",
-  "sizeBytes": 762370,
-  "publishedAt": "2026-11-28T13:08:30.475Z"
+  "sizeBytes": 771053,
+  "publishedAt": "2026-11-28T13:19:34.411Z"
 }

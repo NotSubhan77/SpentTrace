@@ -99,25 +99,34 @@ let mainWindow = null;
 
 function registerProtocol() {
   const outDir = activeBundle.outDir || BUILTIN_OUT_DIR;
-  protocol.handle("app", (request) => {
+  const fileCache = new Map();
+  protocol.handle("app", async (request) => {
     const url = new URL(request.url);
     let relPath = decodeURIComponent(url.pathname);
     if (relPath === "/" || relPath === "") relPath = "/index.html";
     let filePath = path.join(outDir, relPath);
 
-    if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
-      filePath = path.join(filePath, "index.html");
-    }
-    if (!fs.existsSync(filePath)) {
-      filePath = path.join(outDir, "index.html");
+    let cached = fileCache.get(filePath);
+    if (!cached) {
+      try {
+        const st = await fs.promises.stat(filePath);
+        if (st.isDirectory()) filePath = path.join(filePath, "index.html");
+      } catch {
+        filePath = path.join(outDir, "index.html");
+      }
+      cached = fileCache.get(filePath);
+      if (!cached) {
+        const ext = path.extname(filePath).toLowerCase();
+        const mime = MIME_TYPES[ext] || "application/octet-stream";
+        const data = await fs.promises.readFile(filePath);
+        cached = { data, mime };
+        fileCache.set(filePath, cached);
+      }
     }
 
-    const ext = path.extname(filePath).toLowerCase();
-    const mime = MIME_TYPES[ext] || "application/octet-stream";
-    const data = fs.readFileSync(filePath);
-    return new Response(data, {
+    return new Response(cached.data, {
       status: 200,
-      headers: { "Content-Type": mime },
+      headers: { "Content-Type": cached.mime },
     });
   });
 }
@@ -968,8 +977,10 @@ app.whenReady().then(() => {
   registerIpc();
   createWindow();
 
-  // Run scheduled auto-backup check on startup and every hour
-  performScheduledBackup(false).catch(() => {});
+  // Defer background backup check 5s after boot so startup rendering stays instant
+  setTimeout(() => {
+    performScheduledBackup(false).catch(() => {});
+  }, 5000);
   setInterval(() => {
     performScheduledBackup(false).catch(() => {});
   }, 60 * 60 * 1000);
