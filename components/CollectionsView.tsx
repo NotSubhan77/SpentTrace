@@ -41,7 +41,7 @@ interface CollectionsViewProps {
   onAiRefreshStatuses: (col: Collection) => Promise<void>;
 }
 
-export function CollectionsView({
+export const CollectionsView = React.memo(function CollectionsView({
   state,
   activeMonth,
   activeCollectionId,
@@ -574,4 +574,4 @@ export function CollectionsView({
       </div>
     </div>
   );
-}
+});

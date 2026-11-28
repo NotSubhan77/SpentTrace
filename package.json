@@ -1,6 +1,6 @@
 {
   "name": "spendtrace",
-  "version": "0.0.12",
+  "version": "0.0.13",
   "description": "SpendTrace — Universal Personal & Business Finance Desktop App (Next.js + React + Electron)",
   "author": "SpendTrace",
   "private": true,

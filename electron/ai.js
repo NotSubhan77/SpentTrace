@@ -323,7 +323,8 @@ async function aiScanReceipt(apiKey, base64Data, mimeType, categories) {
   const sys =
     "You are SpendTrace Receipt & UPI Scanner. Inspect the uploaded receipt, invoice, or UPI payment screenshot and extract transaction details. " +
     `Return ONLY a raw valid JSON object (no markdown fences) with keys: ` +
-    `{"title":"Store or merchant or payee name","amount":123.45,"date":"YYYY-MM-DD","category":"exact name from [${catList}]","is_income":false,"tax_deductible":false,"currency_code":"INR or USD or EUR etc","notes":"short summary including GST/tax or UPI ref if visible"}. ` +
+    `{"title":"Store or merchant or sender/payee name","amount":123.45,"date":"YYYY-MM-DD","category":"exact name from [${catList}]","is_income":false,"tax_deductible":false,"currency_code":"INR or USD or EUR etc","notes":"short summary including GST/tax or UPI ref if visible"}. ` +
+    `CRITICAL: Set "is_income": true and "category": "Income" if the screenshot/document shows money RECEIVED, CREDITED, incoming payment, refund, cashback, or salary (e.g. "Received from", "Credited to", "+₹", "Payment received"). Otherwise set "is_income": false. ` +
     `If date is missing, use "${today}". Amount must be a positive number.`;
 
   const cleanBase64 = String(base64Data || "").replace(/^data:[^;]+;base64,/, "");

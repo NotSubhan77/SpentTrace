@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
 import {
   LayoutDashboard,
   ReceiptText,
@@ -50,7 +49,7 @@ const NAV_ITEMS: { id: TabId; label: string; icon: React.ComponentType<{ size?: 
   { id: "hub", label: "Finance Hub", icon: BriefcaseBusiness },
 ];
 
-export function Sidebar({
+export const Sidebar = React.memo(function Sidebar({
   tab,
   onSelectTab,
   collections,
@@ -101,11 +100,9 @@ export function Sidebar({
               }`}
             >
               {active && (
-                <motion.div
-                  layoutId="sidebarActivePill"
-                  transition={{ type: "spring", stiffness: 440, damping: 34 }}
+                <div
                   style={{ boxShadow: "var(--glass-elevated-rim)" }}
-                  className="absolute inset-0 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--border-strong)] backdrop-blur-md"
+                  className="absolute inset-0 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--border-strong)]"
                 />
               )}
               <span
@@ -131,11 +128,9 @@ export function Sidebar({
           }`}
         >
           {tab === "ai" && (
-            <motion.div
-              layoutId="sidebarActivePill"
-              transition={{ type: "spring", stiffness: 440, damping: 34 }}
+            <div
               style={{ boxShadow: "var(--glass-elevated-rim)" }}
-              className="absolute inset-0 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--border-strong)] backdrop-blur-md"
+              className="absolute inset-0 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--border-strong)]"
             />
           )}
           <span className="relative z-10">
@@ -267,4 +262,4 @@ export function Sidebar({
       </div>
     </aside>
   );
-}
+});

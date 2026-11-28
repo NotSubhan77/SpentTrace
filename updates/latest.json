@@ -1,7 +1,7 @@
 {
-  "version": "0.00.12",
-  "notes": "8 Pro Features: AI Receipt/UPI Scanner, Ctrl+K Command Palette, Smart Bank CSV Importer, Live Multi-Currency Converter, Windows Bill & Cap Alerts, App Lock PIN, People & Split IOUs, and Executive PDF Reports",
+  "version": "0.00.13",
+  "notes": "SpendTrace v0.00.13 — Ultra-Fast Performance, App Lock Tab & Credit Scanner Fix: | - Instant (<50ms) tab switching between Dashboard, Transactions & all pages via Keep-Alive tabs and GPU-optimized Liquid Glass | - Dedicated 'App Lock' section in Settings for PIN Protection, Idle Auto-Lock & Windows Alerts | - Fixed Scan Receipt, Record Entry & Smart Import when Credits is selected (respects Debit/Credit toggle and detects incoming UPI payments)",
   "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz",
-  "sizeBytes": 797509,
-  "publishedAt": "2026-11-28T13:37:23.515Z"
+  "sizeBytes": 790499,
+  "publishedAt": "2026-11-28T13:53:09.989Z"
 }

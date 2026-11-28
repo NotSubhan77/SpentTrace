@@ -1,12 +1,10 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { motion } from "framer-motion";
 import {
   Search,
   Briefcase,
   Download,
-  Upload,
   Pencil,
   Trash2,
   Layers,
@@ -30,30 +28,31 @@ import {
 interface TransactionsViewProps {
   state: AppStatePayload;
   activeMonth: MonthKey;
+  ledgerSide: "debits" | "credits";
+  onChangeLedgerSide: (side: "debits" | "credits") => void;
   onEditExpense: (e: Expense) => void;
   onDeleteExpense: (id: string) => Promise<void>;
   onToggleTax: (e: Expense) => Promise<void>;
   onExportCsv: () => Promise<void>;
   onImportCsv: () => Promise<void>;
-  onOpenReceiptScanner: () => void;
+  onOpenReceiptScanner: (defaultCredit?: boolean) => void;
   onOpenSmartImport: () => void;
   onExportPdf: (scope: "month" | "year") => Promise<void>;
 }
 
-export function TransactionsView({
+export const TransactionsView = React.memo(function TransactionsView({
   state,
   activeMonth,
+  ledgerSide,
+  onChangeLedgerSide,
   onEditExpense,
   onDeleteExpense,
   onToggleTax,
   onExportCsv,
-  onImportCsv,
   onOpenReceiptScanner,
   onOpenSmartImport,
   onExportPdf,
 }: TransactionsViewProps) {
-  // Default view is Debits (Requirement #6)
-  const [ledgerSide, setLedgerSide] = useState<"debits" | "credits">("debits");
   const [search, setSearch] = useState("");
   const [allTime, setAllTime] = useState(false);
   const [taxOnly, setTaxOnly] = useState(false);
@@ -116,19 +115,15 @@ export function TransactionsView({
       <div className="grid grid-cols-2 gap-3 items-stretch">
         <button
           type="button"
-          onClick={() => setLedgerSide("debits")}
-          className={`relative overflow-hidden p-4 rounded-[18px] m-card text-left flex items-center justify-between cursor-pointer transition-all duration-200 ${
+          onClick={() => onChangeLedgerSide("debits")}
+          className={`relative overflow-hidden p-4 rounded-[18px] m-card text-left flex items-center justify-between cursor-pointer transition-colors duration-150 ${
             ledgerSide === "debits"
-              ? "!border-[var(--border-strong)] ring-1 ring-[var(--border-strong)] scale-[1.005]"
+              ? "!border-[var(--border-strong)] ring-1 ring-[var(--border-strong)]"
               : "opacity-75 hover:opacity-100 hover:!border-[var(--border-strong)]"
           }`}
         >
           {ledgerSide === "debits" && (
-            <motion.div
-              layoutId="ledgerGlassGlow"
-              transition={{ type: "spring", stiffness: 420, damping: 32 }}
-              className="pointer-events-none absolute inset-0 rounded-[18px] bg-[var(--accent-soft)]"
-            />
+            <div className="pointer-events-none absolute inset-0 rounded-[18px] bg-[var(--accent-soft)]" />
           )}
           <div className="relative z-10 flex items-center gap-3">
             <div
@@ -161,19 +156,15 @@ export function TransactionsView({
 
         <button
           type="button"
-          onClick={() => setLedgerSide("credits")}
-          className={`relative overflow-hidden p-4 rounded-[18px] m-card text-left flex items-center justify-between cursor-pointer transition-all duration-200 ${
+          onClick={() => onChangeLedgerSide("credits")}
+          className={`relative overflow-hidden p-4 rounded-[18px] m-card text-left flex items-center justify-between cursor-pointer transition-colors duration-150 ${
             ledgerSide === "credits"
-              ? "!border-[var(--border-strong)] ring-1 ring-[var(--border-strong)] scale-[1.005]"
+              ? "!border-[var(--border-strong)] ring-1 ring-[var(--border-strong)]"
               : "opacity-75 hover:opacity-100 hover:!border-[var(--border-strong)]"
           }`}
         >
           {ledgerSide === "credits" && (
-            <motion.div
-              layoutId="ledgerGlassGlow"
-              transition={{ type: "spring", stiffness: 420, damping: 32 }}
-              className="pointer-events-none absolute inset-0 rounded-[18px] bg-[var(--accent-soft)]"
-            />
+            <div className="pointer-events-none absolute inset-0 rounded-[18px] bg-[var(--accent-soft)]" />
           )}
           <div className="relative z-10 flex items-center gap-3">
             <div
@@ -282,12 +273,16 @@ export function TransactionsView({
           <div className="flex items-center gap-1.5 ml-auto flex-wrap">
             <button
               type="button"
-              onClick={onOpenReceiptScanner}
+              onClick={() => onOpenReceiptScanner(ledgerSide === "credits")}
               className="m-btn-secondary"
-              title="Scan receipt or UPI screenshot with AI Vision"
+              title={
+                ledgerSide === "credits"
+                  ? "Scan payment received / credit screenshot with AI Vision"
+                  : "Scan receipt or UPI screenshot with AI Vision"
+              }
             >
               <ScanLine size={15} className="text-[var(--accent)]" />
-              <span>Scan Receipt</span>
+              <span>{ledgerSide === "credits" ? "Scan Credit" : "Scan Receipt"}</span>
             </button>
             <button
               type="button"
@@ -397,7 +392,7 @@ export function TransactionsView({
             return (
               <div
                 key={e.id}
-                className="m-card px-4 py-3 flex items-center justify-between gap-4 hover:border-[var(--border-strong)] transition-colors"
+                className="m-row-card px-4 py-3 flex items-center justify-between gap-4 hover:border-[var(--border-strong)] transition-colors"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] shrink-0">
@@ -488,4 +483,4 @@ export function TransactionsView({
       </div>
     </div>
   );
-}
+});

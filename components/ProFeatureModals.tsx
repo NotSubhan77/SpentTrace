@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -78,6 +78,7 @@ export function ReceiptScannerModal({
   categories,
   accounts,
   currency,
+  defaultIsIncome = false,
   onClose,
   onSaveExpense,
   onError,
@@ -86,11 +87,13 @@ export function ReceiptScannerModal({
   categories: Category[];
   accounts: Account[];
   currency: string;
+  defaultIsIncome?: boolean;
   onClose: () => void;
   onSaveExpense: (exp: Expense) => Promise<void>;
   onError: (msg: string) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const userLockedTypeRef = useRef(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState(false);
@@ -101,10 +104,40 @@ export function ReceiptScannerModal({
     () => categories.find((c) => c.name !== "Income")?.id ?? categories[0]?.id ?? ""
   );
   const [accountId, setAccountId] = useState(() => accounts[0]?.id ?? "acc_main");
-  const [isIncome, setIsIncome] = useState(false);
+  const [isIncome, setIsIncome] = useState(defaultIsIncome);
   const [taxDeductible, setTaxDeductible] = useState(false);
   const [notes, setNotes] = useState("");
   const [dragOver, setDragOver] = useState(false);
+
+  const pickCategoryForType = (credit: boolean) => {
+    if (credit) {
+      return (
+        categories.find((c) => c.name.toLowerCase() === "income")?.id ??
+        categories[0]?.id ??
+        ""
+      );
+    }
+    return (
+      categories.find((c) => c.name.toLowerCase() !== "income")?.id ??
+      categories[0]?.id ??
+      ""
+    );
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    setIsIncome(Boolean(defaultIsIncome));
+    userLockedTypeRef.current = Boolean(defaultIsIncome);
+    setCategoryId(pickCategoryForType(Boolean(defaultIsIncome)));
+    setAccountId(accounts[0]?.id ?? "acc_main");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, defaultIsIncome]);
+
+  const handleToggleType = (credit: boolean) => {
+    userLockedTypeRef.current = true;
+    setIsIncome(credit);
+    setCategoryId(pickCategoryForType(credit));
+  };
 
   const reset = () => {
     setPreviewUrl(null);
@@ -114,7 +147,8 @@ export function ReceiptScannerModal({
     setAmountStr("");
     setDateStr(formatIntDateIso(todayIntDate()));
     setNotes("");
-    setIsIncome(false);
+    setIsIncome(Boolean(defaultIsIncome));
+    userLockedTypeRef.current = Boolean(defaultIsIncome);
     setTaxDeductible(false);
   };
 
@@ -138,9 +172,17 @@ export function ReceiptScannerModal({
       setTitle(res.title);
       setAmountStr(res.amount > 0 ? res.amount.toFixed(2) : "");
       setDateStr(res.date);
-      if (res.category_id) setCategoryId(res.category_id);
-      setIsIncome(res.is_income);
-      setTaxDeductible(res.tax_deductible);
+
+      // Respect user's explicit Debit/Credit choice (or Credits tab context)!
+      const effectiveIncome = userLockedTypeRef.current ? isIncome : Boolean(res.is_income);
+      setIsIncome(effectiveIncome);
+      if (effectiveIncome) {
+        const incCat = categories.find((c) => c.name.toLowerCase() === "income")?.id;
+        setCategoryId(incCat || res.category_id || categories[0]?.id || "");
+      } else if (res.category_id) {
+        setCategoryId(res.category_id);
+      }
+      setTaxDeductible(effectiveIncome ? false : res.tax_deductible);
       setNotes(res.notes);
       setScanned(true);
     } catch (e) {
@@ -158,15 +200,16 @@ export function ReceiptScannerModal({
       onError("Check the extracted title, amount, and date (YYYY-MM-DD).");
       return;
     }
+    const finalAmt = Math.abs(parsedAmt);
     await onSaveExpense({
       id: crypto.randomUUID(),
       title: title.trim(),
-      category_id: categoryId || categories[0]?.id || "",
-      amount: isIncome ? parsedAmt : -parsedAmt,
+      category_id: categoryId || pickCategoryForType(isIncome),
+      amount: isIncome ? finalAmt : -finalAmt,
       date: parsedDate,
       notes: notes.trim() || "Scanned via SpendTrace AI",
       linked_item_id: null,
-      tax_deductible: taxDeductible,
+      tax_deductible: isIncome ? false : taxDeductible,
       account_id: accountId || accounts[0]?.id || "acc_main",
       project: "",
       reimbursable: false,
@@ -186,6 +229,32 @@ export function ReceiptScannerModal({
       }}
     >
       <div className="space-y-4">
+        {/* Prominent Debit | Credit Mode Switcher (always respected before & after scanning!) */}
+        <div className="h-[38px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] grid grid-cols-2">
+          <button
+            type="button"
+            onClick={() => handleToggleType(false)}
+            className={`rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
+              !isIncome
+                ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            Debit (Expense)
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleType(true)}
+            className={`rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
+              isIncome
+                ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            Credit (Income)
+          </button>
+        </div>
+
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -236,10 +305,12 @@ export function ReceiptScannerModal({
               <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
                 {scanning
                   ? "Scanning receipt with SpendTrace AI Vision..."
+                  : isIncome
+                  ? "Drop a Payment Received Screenshot, Payout Slip, or Credit Invoice"
                   : "Drop a Receipt Photo, UPI Screenshot, or PDF Bill"}
               </div>
               <div className="text-xs text-[var(--text-muted)]">
-                Works with GPay, PhonePe, Paytm, restaurant bills, Amazon &amp; GST invoices
+                Works with GPay, PhonePe, Paytm, bank credits, restaurant bills &amp; GST invoices
               </div>
             </div>
           )}
@@ -247,14 +318,27 @@ export function ReceiptScannerModal({
 
         {scanned && (
           <form onSubmit={handleSave} className="space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]">
-              <Sparkles size={13} />
-              <span>Extracted automatically — review &amp; save to your ledger</span>
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--accent)]">
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles size={13} />
+                <span>Extracted automatically — review &amp; save to your ledger</span>
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                  isIncome
+                    ? "bg-[var(--green-soft)] text-[var(--green)]"
+                    : "bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                }`}
+              >
+                Saving as {isIncome ? "Credit (+)" : "Debit (−)"}
+              </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="text-xs text-[var(--text-secondary)] block mb-1">Merchant / Title</label>
+                <label className="text-xs text-[var(--text-secondary)] block mb-1">
+                  {isIncome ? "Sender / Source / Title" : "Merchant / Title"}
+                </label>
                 <input
                   type="text"
                   value={title}
@@ -327,27 +411,21 @@ export function ReceiptScannerModal({
 
             <div className="flex items-center justify-between pt-1">
               <div className="flex items-center gap-4 text-xs text-[var(--text-secondary)]">
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isIncome}
-                    onChange={(e) => setIsIncome(e.target.checked)}
-                  />
-                  <span>Credit (Income)</span>
-                </label>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={taxDeductible}
-                    onChange={(e) => setTaxDeductible(e.target.checked)}
-                  />
-                  <span>Tax-Deductible</span>
-                </label>
+                {!isIncome && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={taxDeductible}
+                      onChange={(e) => setTaxDeductible(e.target.checked)}
+                    />
+                    <span>Tax-Deductible</span>
+                  </label>
+                )}
               </div>
 
               <button type="submit" className="m-btn-primary">
                 <Check size={14} />
-                <span>Log Scanned Entry</span>
+                <span>{isIncome ? "Log Scanned Credit" : "Log Scanned Debit"}</span>
               </button>
             </div>
           </form>
@@ -536,8 +614,43 @@ export function SmartImportModal({
                         </option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      title="Click to switch between Debit and Credit"
+                      onClick={() => {
+                        const incCatId = categories.find(
+                          (c) => c.name.toLowerCase() === "income"
+                        )?.id;
+                        const expCatId = categories.find(
+                          (c) => c.name.toLowerCase() !== "income"
+                        )?.id;
+                        setRows((prev) =>
+                          prev.map((r) => {
+                            if (r.id !== row.id) return r;
+                            const nextAmt = -r.amount;
+                            return {
+                              ...r,
+                              amount: nextAmt,
+                              category_id:
+                                nextAmt >= 0
+                                  ? incCatId || r.category_id
+                                  : r.category_id === incCatId && expCatId
+                                  ? expCatId
+                                  : r.category_id,
+                            };
+                          })
+                        );
+                      }}
+                      className={`h-[26px] px-2 rounded-md text-[10.5px] font-bold border cursor-pointer shrink-0 transition-colors ${
+                        row.amount >= 0
+                          ? "bg-[var(--green-soft)] border-[var(--green)]/35 text-[var(--green)]"
+                          : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {row.amount >= 0 ? "Credit" : "Debit"}
+                    </button>
                     <span
-                      className={`font-bold w-[92px] text-right shrink-0 ${
+                      className={`font-bold w-[88px] text-right shrink-0 ${
                         row.amount >= 0 ? "text-[var(--green)]" : "text-[var(--text-primary)]"
                       }`}
                     >

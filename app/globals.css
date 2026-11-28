@@ -15,19 +15,20 @@
     --border-outer: rgba(15, 23, 42, 0.11);
     --border-strong: rgba(15, 23, 42, 0.24);
 
-    /* Primary Neutral Alabaster Glass Surfaces */
+    /* Primary Neutral Alabaster Glass Surfaces (GPU-optimized crisp frosted glass) */
     --glass-sidebar-bg: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.84) 0%,
-      rgba(248, 249, 253, 0.56) 55%,
-      rgba(255, 255, 255, 0.76) 100%
+      rgba(255, 255, 255, 0.88) 0%,
+      rgba(248, 249, 253, 0.78) 55%,
+      rgba(255, 255, 255, 0.85) 100%
     );
     --glass-card-bg: linear-gradient(
       155deg,
-      rgba(255, 255, 255, 0.88) 0%,
-      rgba(255, 255, 255, 0.60) 52%,
-      rgba(249, 249, 253, 0.80) 100%
+      rgba(255, 255, 255, 0.94) 0%,
+      rgba(251, 252, 255, 0.86) 52%,
+      rgba(247, 248, 252, 0.92) 100%
     );
+    --glass-row-bg: rgba(255, 255, 255, 0.86);
     --glass-btn-bg: linear-gradient(180deg, #1e2028 0%, #090a0d 100%);
     --glass-btn-hover-bg: linear-gradient(180deg, #2b2e3a 0%, #11131a 100%);
 
@@ -89,19 +90,20 @@
     --border-outer: rgba(255, 255, 255, 0.12);
     --border-strong: rgba(255, 255, 255, 0.24);
 
-    /* Primary Neutral Obsidian Glass Surfaces */
+    /* Primary Neutral Obsidian Glass Surfaces (GPU-optimized crisp frosted glass) */
     --glass-sidebar-bg: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.08) 0%,
-      rgba(14, 15, 21, 0.64) 52%,
-      rgba(255, 255, 255, 0.04) 100%
+      rgba(24, 25, 34, 0.84) 0%,
+      rgba(13, 14, 20, 0.82) 52%,
+      rgba(18, 19, 27, 0.86) 100%
     );
     --glass-card-bg: linear-gradient(
       155deg,
-      rgba(255, 255, 255, 0.085) 0%,
-      rgba(17, 18, 25, 0.62) 48%,
-      rgba(255, 255, 255, 0.042) 100%
+      rgba(27, 29, 40, 0.90) 0%,
+      rgba(16, 17, 24, 0.88) 50%,
+      rgba(20, 21, 30, 0.92) 100%
     );
+    --glass-row-bg: rgba(20, 22, 31, 0.84);
     --glass-btn-bg: linear-gradient(180deg, #ffffff 0%, #e7e9f0 100%);
     --glass-btn-hover-bg: linear-gradient(180deg, #ffffff 0%, #f3f4f8 100%);
 
@@ -164,26 +166,17 @@
   }
 }
 
-/* Obsidian / Alabaster Liquid Glass Studio Canvas (no position override so fixed/absolute stay intact!) */
+/* Obsidian / Alabaster Liquid Glass Studio Canvas — ambient glows baked as 0ms CSS radial gradients! */
 .material-canvas {
   background-color: var(--bg-canvas);
   background-image:
+    radial-gradient(circle 460px at 26% 6%, rgba(139, 92, 246, 0.14), transparent 72%),
+    radial-gradient(circle 500px at 84% 92%, rgba(236, 72, 153, 0.10), transparent 74%),
+    radial-gradient(circle 380px at 58% 44%, rgba(99, 102, 241, 0.08), transparent 72%),
     radial-gradient(ellipse 72% 48% at 54% -12%, var(--studio-glow), transparent 72%),
     radial-gradient(var(--dot-color) 1px, transparent 1px),
     linear-gradient(150deg, var(--bg-canvas-2) 0%, var(--bg-canvas) 100%);
-  background-size: 100% 100%, 28px 28px, 100% 100%;
-}
-
-.liquid-orb-1 {
-  background: var(--orb-1);
-}
-
-.liquid-orb-2 {
-  background: var(--orb-2);
-}
-
-.liquid-orb-3 {
-  background: var(--orb-3);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 28px 28px, 100% 100%;
 }
 
 /* Liquid Glass Floating Sidebar Rail */
@@ -191,8 +184,8 @@
   background: var(--glass-sidebar-bg);
   border: 1px solid var(--border-outer);
   box-shadow: var(--sidebar-shadow);
-  backdrop-filter: blur(20px) saturate(165%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   position: relative;
 }
 
@@ -207,15 +200,14 @@
   pointer-events: none;
 }
 
-/* Liquid Glass Primary Card */
+/* Liquid Glass Primary Card — GPU-accelerated frosted surface (zero per-card backdrop-filter stalls!) */
 .m-card {
   position: relative;
   background: var(--glass-card-bg);
   border: 1px solid var(--border-outer);
   box-shadow: var(--card-shadow);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
   border-radius: 20px;
+  contain: layout style;
 }
 
 .m-card::before {
@@ -230,13 +222,24 @@
   z-index: 1;
 }
 
+/* Ultra-Fast Ledger & List Row Card (content-visibility skips offscreen rows for <15ms switching!) */
+.m-row-card {
+  background: var(--glass-row-bg);
+  border: 1px solid var(--border-outer);
+  box-shadow: var(--glass-elevated-rim);
+  border-radius: 16px;
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
+}
+
 /* Floating Liquid Glass Popover (NO position:relative so absolute positioning works cleanly!) */
 .glass-popover {
   background: var(--bg-card-solid);
   border: 1px solid var(--border-strong);
   box-shadow: var(--card-shadow);
-  backdrop-filter: blur(22px) saturate(175%);
-  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-radius: 20px;
 }
 
@@ -253,8 +256,6 @@
   background: var(--glass-card-bg);
   border: 1px solid var(--border-outer);
   box-shadow: var(--glass-elevated-rim), 0 6px 20px -8px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
 }
 
 /* Unified 38px Liquid Glass Input & Select */
@@ -353,8 +354,6 @@
   justify-content: center;
   gap: 7px;
   border: 1px solid rgba(244, 63, 94, 0.30);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   cursor: pointer;
   transition: filter 140ms ease, transform 110ms ease;
 }

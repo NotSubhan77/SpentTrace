@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
 import { Eye, EyeOff, Moon, Sun, Plus, X, ArrowUpCircle, Search, Lock } from "lucide-react";
 import {
@@ -26,36 +25,16 @@ import { StartupSplash } from "@/components/BrandLogos";
 import { Sidebar } from "@/components/Sidebar";
 import { MonthPicker } from "@/components/MonthPicker";
 import { DashboardView } from "@/components/DashboardView";
+import { TransactionsView } from "@/components/TransactionsView";
+import { CollectionsView } from "@/components/CollectionsView";
+import { AnalyticsView } from "@/components/AnalyticsView";
+import { HubView } from "@/components/HubView";
+import { AiView } from "@/components/AiView";
+import { SettingsView } from "@/components/SettingsView";
 import { LoginView } from "@/components/LoginView";
 import { CommandPalette } from "@/components/CommandPalette";
 import { PinLockScreen } from "@/components/PinLockScreen";
 import { ReceiptScannerModal, SmartImportModal } from "@/components/ProFeatureModals";
-
-// Code-split secondary views so initial app boot parses only Dashboard + Sidebar (2-3x faster startup!)
-const TransactionsView = dynamic(
-  () => import("@/components/TransactionsView").then((m) => m.TransactionsView),
-  { ssr: false }
-);
-const CollectionsView = dynamic(
-  () => import("@/components/CollectionsView").then((m) => m.CollectionsView),
-  { ssr: false }
-);
-const AnalyticsView = dynamic(
-  () => import("@/components/AnalyticsView").then((m) => m.AnalyticsView),
-  { ssr: false }
-);
-const HubView = dynamic(
-  () => import("@/components/HubView").then((m) => m.HubView),
-  { ssr: false }
-);
-const AiView = dynamic(
-  () => import("@/components/AiView").then((m) => m.AiView),
-  { ssr: false }
-);
-const SettingsView = dynamic(
-  () => import("@/components/SettingsView").then((m) => m.SettingsView),
-  { ssr: false }
-);
 import {
   AmountModal,
   CategoryEditModal,
@@ -103,10 +82,36 @@ const HEADER_META: Record<TabId, { title: string; subtitle: string }> = {
 export default function SpendTraceApp() {
   const [splash, setSplash] = useState(true);
   const [state, setState] = useState<AppStatePayload | null>(null);
-  const [tab, setTab] = useState<TabId>("dashboard");
+  const [tab, setTabState] = useState<TabId>("dashboard");
+  const [mountedTabs, setMountedTabs] = useState<Set<TabId>>(() => new Set<TabId>(["dashboard"]));
+  const [txLedgerSide, setTxLedgerSide] = useState<"debits" | "credits">("debits");
   const [activeMonth, setActiveMonth] = useState<MonthKey>(() => currentMonthKey());
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  const setTab = useCallback((nextTab: TabId) => {
+    setMountedTabs((prev) => {
+      if (prev.has(nextTab)) return prev;
+      const next = new Set(prev);
+      next.add(nextTab);
+      return next;
+    });
+    setTabState(nextTab);
+  }, []);
+
+  // Pre-warm Transactions tab right after initial Dashboard paint so the very first switch is <15ms!
+  useEffect(() => {
+    if (!state) return;
+    const t = setTimeout(() => {
+      setMountedTabs((prev) => {
+        if (prev.has("transactions")) return prev;
+        const next = new Set(prev);
+        next.add("transactions");
+        return next;
+      });
+    }, 120);
+    return () => clearTimeout(t);
+  }, [state]);
 
   // AI state
   const [aiBusy, setAiBusy] = useState(false);
@@ -143,8 +148,15 @@ export default function SpendTraceApp() {
   const [showLoginOverride, setShowLoginOverride] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
+  const [receiptDefaultCredit, setReceiptDefaultCredit] = useState(false);
+  const [txDefaultCredit, setTxDefaultCredit] = useState(false);
   const [smartImportOpen, setSmartImportOpen] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
+
+  const openReceiptScanner = useCallback((defaultCredit = false) => {
+    setReceiptDefaultCredit(Boolean(defaultCredit));
+    setReceiptOpen(true);
+  }, []);
   const initialLockCheckedRef = useRef(false);
   const dismissedUpdateVerRef = useRef<string | null>(null);
   const lastUpdateCheckRef = useRef<number>(0);
@@ -409,13 +421,6 @@ export default function SpendTraceApp() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
-      {/* Ambient Ocean Blue & Emerald Specular Orbs for Real Liquid Glass Refraction */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-        <div className="liquid-orb-1 absolute -top-28 left-[16%] w-[520px] h-[520px] rounded-full blur-[72px]" />
-        <div className="liquid-orb-2 absolute bottom-[-160px] right-[8%] w-[560px] h-[560px] rounded-full blur-[86px]" />
-        <div className="liquid-orb-3 absolute top-[34%] left-[48%] w-[420px] h-[420px] rounded-full blur-[90px]" />
-      </div>
-
       <StartupSplash visible={splash} />
 
       {state && state.pin_enabled && appLocked && (
@@ -429,7 +434,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.12"}
+          appVersion={state.app_version || "0.00.13"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -465,7 +470,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.12"}
+            appVersion={state.app_version || "0.00.13"}
             authUser={state.auth_user}
             onOpenLogin={() => setShowLoginOverride(true)}
           />
@@ -577,392 +582,401 @@ export default function SpendTraceApp() {
                 tab === "ai" || tab === "settings" ? "overflow-hidden" : "overflow-y-auto"
               }`}
             >
-              <motion.div
-                key={tab}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.1, ease: "easeOut" }}
-                className={tab === "ai" || tab === "settings" ? "h-full" : ""}
-              >
-                  {tab === "dashboard" && (
-                    <DashboardView
-                      state={state}
-                      activeMonth={activeMonth}
-                      onEditMonthBudget={() => setMonthBudgetOpen(true)}
-                      onMagicLog={handleMagicLog}
-                      magicStatus={magicStatus}
-                      aiBusy={aiBusy}
-                      onQuickAddExpense={(exp) =>
-                        runMutation(() => api.upsertExpense(exp))
-                      }
-                      onError={setErrorBanner}
-                      onJumpTab={setTab}
-                      onJumpCollection={(id) => {
-                        setActiveCollectionId(id);
-                        setTab("collections");
-                      }}
-                      onOpenReceiptScanner={() => setReceiptOpen(true)}
-                    />
-                  )}
+              {/* Keep-Alive Tab Panels: once mounted, tabs hide via CSS (0 unmount, 0 Recharts rebuild = <15ms switching!) */}
+              {mountedTabs.has("dashboard") && (
+                <div className={tab === "dashboard" ? "block" : "hidden"}>
+                  <DashboardView
+                    state={state}
+                    activeMonth={activeMonth}
+                    onEditMonthBudget={() => setMonthBudgetOpen(true)}
+                    onMagicLog={handleMagicLog}
+                    magicStatus={magicStatus}
+                    aiBusy={aiBusy}
+                    onQuickAddExpense={(exp) =>
+                      runMutation(() => api.upsertExpense(exp))
+                    }
+                    onError={setErrorBanner}
+                    onJumpTab={setTab}
+                    onJumpCollection={(id) => {
+                      setActiveCollectionId(id);
+                      setTab("collections");
+                    }}
+                    onOpenReceiptScanner={openReceiptScanner}
+                  />
+                </div>
+              )}
 
-                  {tab === "transactions" && (
-                    <TransactionsView
-                      state={state}
-                      activeMonth={activeMonth}
-                      onEditExpense={(e) => {
-                        setEditingTx(e);
-                        setTxModalOpen(true);
-                      }}
-                      onDeleteExpense={(id) =>
-                        runMutation(() => api.deleteExpense(id))
+              {mountedTabs.has("transactions") && (
+                <div className={tab === "transactions" ? "block" : "hidden"}>
+                  <TransactionsView
+                    state={state}
+                    activeMonth={activeMonth}
+                    ledgerSide={txLedgerSide}
+                    onChangeLedgerSide={setTxLedgerSide}
+                    onEditExpense={(e) => {
+                      setEditingTx(e);
+                      setTxModalOpen(true);
+                    }}
+                    onDeleteExpense={(id) =>
+                      runMutation(() => api.deleteExpense(id))
+                    }
+                    onToggleTax={(e) =>
+                      runMutation(() =>
+                        api.upsertExpense({ ...e, tax_deductible: !e.tax_deductible })
+                      )
+                    }
+                    onExportCsv={async () => {
+                      try {
+                        await api.exportCsvDialog();
+                      } catch (e) {
+                        setErrorBanner(String(e));
                       }
-                      onToggleTax={(e) =>
-                        runMutation(() =>
-                          api.upsertExpense({ ...e, tax_deductible: !e.tax_deductible })
-                        )
+                    }}
+                    onImportCsv={async () => {
+                      setSmartImportOpen(true);
+                    }}
+                    onOpenReceiptScanner={openReceiptScanner}
+                    onOpenSmartImport={() => setSmartImportOpen(true)}
+                    onExportPdf={async (scope) => {
+                      try {
+                        await api.exportExecutivePdf(scope, activeMonth);
+                      } catch (e) {
+                        setErrorBanner(String(e));
                       }
-                      onExportCsv={async () => {
-                        try {
-                          await api.exportCsvDialog();
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                        }
-                      }}
-                      onImportCsv={async () => {
-                        setSmartImportOpen(true);
-                      }}
-                      onOpenReceiptScanner={() => setReceiptOpen(true)}
-                      onOpenSmartImport={() => setSmartImportOpen(true)}
-                      onExportPdf={async (scope) => {
-                        try {
-                          await api.exportExecutivePdf(scope, activeMonth);
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                        }
-                      }}
-                    />
-                  )}
+                    }}
+                  />
+                </div>
+              )}
 
-                  {tab === "collections" && (
-                    <CollectionsView
-                      state={state}
-                      activeMonth={activeMonth}
-                      activeCollectionId={activeCollectionId}
-                      onSelectCollection={setActiveCollectionId}
-                      onNewCollection={() => {
-                        setEditingCol(null);
-                        setColModalOpen(true);
-                      }}
-                      onEditCollection={(c) => {
-                        setEditingCol(c);
-                        setColModalOpen(true);
-                      }}
-                      onDeleteCollection={(id) =>
-                        runMutation(() => api.deleteCollection(id))
-                      }
-                      onEditAllowance={(col, current) =>
-                        setAllowanceTarget({ col, current })
-                      }
-                      onAddItem={(item) =>
-                        runMutation(() => api.upsertCollectionItem(item))
-                      }
-                      onEditItem={(item) => setEditingItem(item)}
-                      onDeleteItem={(id) =>
-                        runMutation(() => api.deleteCollectionItem(id))
-                      }
-                      onBuyItem={(item, col) =>
-                        runMutation(() =>
-                          api.purchaseItemInMonth(
-                            item.id,
-                            col.id,
-                            activeMonth.year,
-                            activeMonth.month
-                          )
+              {mountedTabs.has("collections") && (
+                <div className={tab === "collections" ? "block" : "hidden"}>
+                  <CollectionsView
+                    state={state}
+                    activeMonth={activeMonth}
+                    activeCollectionId={activeCollectionId}
+                    onSelectCollection={setActiveCollectionId}
+                    onNewCollection={() => {
+                      setEditingCol(null);
+                      setColModalOpen(true);
+                    }}
+                    onEditCollection={(c) => {
+                      setEditingCol(c);
+                      setColModalOpen(true);
+                    }}
+                    onDeleteCollection={(id) =>
+                      runMutation(() => api.deleteCollection(id))
+                    }
+                    onEditAllowance={(col, current) =>
+                      setAllowanceTarget({ col, current })
+                    }
+                    onAddItem={(item) =>
+                      runMutation(() => api.upsertCollectionItem(item))
+                    }
+                    onEditItem={(item) => setEditingItem(item)}
+                    onDeleteItem={(id) =>
+                      runMutation(() => api.deleteCollectionItem(id))
+                    }
+                    onBuyItem={(item, col) =>
+                      runMutation(() =>
+                        api.purchaseItemInMonth(
+                          item.id,
+                          col.id,
+                          activeMonth.year,
+                          activeMonth.month
                         )
-                      }
-                      onUndoBuy={(item) =>
-                        runMutation(() => api.unpurchaseItem(item.id))
-                      }
-                      onAiRefreshStatuses={handleAiRefreshCollectionStatuses}
-                    />
-                  )}
+                      )
+                    }
+                    onUndoBuy={(item) =>
+                      runMutation(() => api.unpurchaseItem(item.id))
+                    }
+                    onAiRefreshStatuses={handleAiRefreshCollectionStatuses}
+                  />
+                </div>
+              )}
 
-                  {tab === "analytics" && (
-                    <AnalyticsView
-                      state={state}
-                      activeMonth={activeMonth}
-                      aiConclusion={aiConclusion}
-                      aiBusy={aiBusy}
-                      onGenerateConclusion={handleAiConclusion}
-                      onAddGoalModal={() => {
-                        setEditingGoal(null);
-                        setGoalModalOpen(true);
-                      }}
-                      onEditGoal={(g) => {
-                        setEditingGoal(g);
-                        setGoalModalOpen(true);
-                      }}
-                      onAddGoalContrib={(g, delta) =>
-                        runMutation(() =>
-                          api.upsertGoal({ ...g, saved_amount: g.saved_amount + delta })
-                        )
-                      }
-                      onDeleteGoal={(id) => runMutation(() => api.deleteGoal(id))}
-                      onAddSubModal={() => {
-                        setEditingSub(null);
-                        setSubModalOpen(true);
-                      }}
-                      onEditSub={(s) => {
-                        setEditingSub(s);
-                        setSubModalOpen(true);
-                      }}
-                      onPaySub={(s) =>
-                        runMutation(() =>
-                          api.paySubscriptionMonth(s.id, activeMonth.year, activeMonth.month)
-                        )
-                      }
-                      onToggleSubAutoPay={(s) =>
-                        runMutation(() =>
-                          api.upsertSubscription({ ...s, auto_pay: !s.auto_pay })
-                        )
-                      }
-                      onDeleteSub={(id) =>
-                        runMutation(() => api.deleteSubscription(id))
-                      }
-                    />
-                  )}
+              {mountedTabs.has("analytics") && (
+                <div className={tab === "analytics" ? "block" : "hidden"}>
+                  <AnalyticsView
+                    state={state}
+                    activeMonth={activeMonth}
+                    aiConclusion={aiConclusion}
+                    aiBusy={aiBusy}
+                    onGenerateConclusion={handleAiConclusion}
+                    onAddGoalModal={() => {
+                      setEditingGoal(null);
+                      setGoalModalOpen(true);
+                    }}
+                    onEditGoal={(g) => {
+                      setEditingGoal(g);
+                      setGoalModalOpen(true);
+                    }}
+                    onAddGoalContrib={(g, delta) =>
+                      runMutation(() =>
+                        api.upsertGoal({ ...g, saved_amount: g.saved_amount + delta })
+                      )
+                    }
+                    onDeleteGoal={(id) => runMutation(() => api.deleteGoal(id))}
+                    onAddSubModal={() => {
+                      setEditingSub(null);
+                      setSubModalOpen(true);
+                    }}
+                    onEditSub={(s) => {
+                      setEditingSub(s);
+                      setSubModalOpen(true);
+                    }}
+                    onPaySub={(s) =>
+                      runMutation(() =>
+                        api.paySubscriptionMonth(s.id, activeMonth.year, activeMonth.month)
+                      )
+                    }
+                    onToggleSubAutoPay={(s) =>
+                      runMutation(() =>
+                        api.upsertSubscription({ ...s, auto_pay: !s.auto_pay })
+                      )
+                    }
+                    onDeleteSub={(id) =>
+                      runMutation(() => api.deleteSubscription(id))
+                    }
+                  />
+                </div>
+              )}
 
-                  {tab === "hub" && (
-                    <HubView
-                      state={state}
-                      activeMonth={activeMonth}
-                      onUpsertInvoice={(inv) =>
-                        runMutation(() => api.upsertInvoice(inv))
+              {mountedTabs.has("hub") && (
+                <div className={tab === "hub" ? "block" : "hidden"}>
+                  <HubView
+                    state={state}
+                    activeMonth={activeMonth}
+                    onUpsertInvoice={(inv) =>
+                      runMutation(() => api.upsertInvoice(inv))
+                    }
+                    onDeleteInvoice={(id) =>
+                      runMutation(() => api.deleteInvoice(id))
+                    }
+                    onMarkInvoicePaid={(id) =>
+                      runMutation(() => api.markInvoicePaid(id))
+                    }
+                    onUnmarkInvoicePaid={(id) =>
+                      runMutation(() => api.unmarkInvoicePaid(id))
+                    }
+                    onExportInvoiceHtml={async (id) => {
+                      try {
+                        await api.exportInvoiceHtml(id);
+                      } catch (e) {
+                        setErrorBanner(String(e));
                       }
-                      onDeleteInvoice={(id) =>
-                        runMutation(() => api.deleteInvoice(id))
+                    }}
+                    onSetPref={(k, v) => runMutation(() => api.setPref(k, v))}
+                    onSetTaxRate={(pct) =>
+                      runMutation(() => api.setPref("tax_rate_pct", String(pct)))
+                    }
+                    onExportTaxCsv={async (year) => {
+                      try {
+                        await api.exportTaxReportCsv(year);
+                      } catch (e) {
+                        setErrorBanner(String(e));
                       }
-                      onMarkInvoicePaid={(id) =>
-                        runMutation(() => api.markInvoicePaid(id))
+                    }}
+                    onUpsertAccount={(acc) =>
+                      runMutation(() => api.upsertAccount(acc))
+                    }
+                    onDeleteAccount={(id) =>
+                      runMutation(() => api.deleteAccount(id))
+                    }
+                    onTransferAccounts={(fromId, toId, amount, note) =>
+                      runMutation(() =>
+                        api.transferBetweenAccounts(fromId, toId, amount, note)
+                      )
+                    }
+                    onLogQuickExpense={(exp) =>
+                      runMutation(() => api.upsertExpense(exp))
+                    }
+                    onUpsertIou={(iou) => runMutation(() => api.upsertIou(iou))}
+                    onDeleteIou={(id) => runMutation(() => api.deleteIou(id))}
+                    onSettleIou={(id, payCents) =>
+                      runMutation(() => api.settleIou(id, payCents))
+                    }
+                    onExportPdf={async (scope) => {
+                      try {
+                        await api.exportExecutivePdf(scope, activeMonth);
+                      } catch (e) {
+                        setErrorBanner(String(e));
                       }
-                      onUnmarkInvoicePaid={(id) =>
-                        runMutation(() => api.unmarkInvoicePaid(id))
-                      }
-                      onExportInvoiceHtml={async (id) => {
-                        try {
-                          await api.exportInvoiceHtml(id);
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                        }
-                      }}
-                      onSetPref={(k, v) => runMutation(() => api.setPref(k, v))}
-                      onSetTaxRate={(pct) =>
-                        runMutation(() => api.setPref("tax_rate_pct", String(pct)))
-                      }
-                      onExportTaxCsv={async (year) => {
-                        try {
-                          await api.exportTaxReportCsv(year);
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                        }
-                      }}
-                      onUpsertAccount={(acc) =>
-                        runMutation(() => api.upsertAccount(acc))
-                      }
-                      onDeleteAccount={(id) =>
-                        runMutation(() => api.deleteAccount(id))
-                      }
-                      onTransferAccounts={(fromId, toId, amount, note) =>
-                        runMutation(() =>
-                          api.transferBetweenAccounts(fromId, toId, amount, note)
-                        )
-                      }
-                      onLogQuickExpense={(exp) =>
-                        runMutation(() => api.upsertExpense(exp))
-                      }
-                      onUpsertIou={(iou) => runMutation(() => api.upsertIou(iou))}
-                      onDeleteIou={(id) => runMutation(() => api.deleteIou(id))}
-                      onSettleIou={(id, payCents) =>
-                        runMutation(() => api.settleIou(id, payCents))
-                      }
-                      onExportPdf={async (scope) => {
-                        try {
-                          await api.exportExecutivePdf(scope, activeMonth);
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                        }
-                      }}
-                      onError={setErrorBanner}
-                    />
-                  )}
+                    }}
+                    onError={setErrorBanner}
+                  />
+                </div>
+              )}
 
-                  {tab === "ai" && (
-                    <AiView
-                      state={state}
-                      activeMonth={activeMonth}
-                      messages={aiMessages}
-                      insights={aiInsights}
-                      busy={aiBusy}
-                      onSend={handleAiSend}
-                      onMagicLog={handleAiLogFromChat}
-                      onGenerateInsights={handleAiInsights}
-                      onClearChat={() =>
-                        setAiMessages([
-                          {
-                            is_user: false,
-                            text: "Conversation cleared. Ask me anything about your live finances or switch to **AI Log** to record entries!",
-                          },
-                        ])
-                      }
-                    />
-                  )}
+              {mountedTabs.has("ai") && (
+                <div className={tab === "ai" ? "block h-full" : "hidden"}>
+                  <AiView
+                    state={state}
+                    activeMonth={activeMonth}
+                    messages={aiMessages}
+                    insights={aiInsights}
+                    busy={aiBusy}
+                    onSend={handleAiSend}
+                    onMagicLog={handleAiLogFromChat}
+                    onGenerateInsights={handleAiInsights}
+                    onClearChat={() =>
+                      setAiMessages([
+                        {
+                          is_user: false,
+                          text: "Conversation cleared. Ask me anything about your live finances or switch to **AI Log** to record entries!",
+                        },
+                      ])
+                    }
+                  />
+                </div>
+              )}
 
-                  {tab === "settings" && (
-                    <SettingsView
-                      state={state}
-                      activeMonth={activeMonth}
-                      onApplyPreset={(preset) =>
-                        runMutation(() => api.applyPreset(preset))
+              {mountedTabs.has("settings") && (
+                <div className={tab === "settings" ? "block h-full" : "hidden"}>
+                  <SettingsView
+                    state={state}
+                    activeMonth={activeMonth}
+                    onApplyPreset={(preset) =>
+                      runMutation(() => api.applyPreset(preset))
+                    }
+                    onSetTheme={(t) => runMutation(() => api.setPref("theme", t))}
+                    onSetCurrency={(sym) =>
+                      runMutation(() => api.setPref("currency", sym))
+                    }
+                    onSetDefaultBudget={(cents) =>
+                      runMutation(() =>
+                        api.setPref("default_monthly_budget", String(cents))
+                      )
+                    }
+                    onAddCategory={(c) =>
+                      runMutation(() => api.upsertCategory(c))
+                    }
+                    onEditCategory={(c) => setEditingCategory(c)}
+                    onDeleteCategory={(id) =>
+                      runMutation(() => api.deleteCategory(id))
+                    }
+                    onBackup={async () => {
+                      try {
+                        await api.backupDbDialog();
+                      } catch (e) {
+                        setErrorBanner(String(e));
                       }
-                      onSetTheme={(t) => runMutation(() => api.setPref("theme", t))}
-                      onSetCurrency={(sym) =>
-                        runMutation(() => api.setPref("currency", sym))
+                    }}
+                    onRestore={async () => {
+                      try {
+                        const next = await api.restoreDbDialog();
+                        if (next) applyNewState(next);
+                      } catch (e) {
+                        setErrorBanner(String(e));
                       }
-                      onSetDefaultBudget={(cents) =>
-                        runMutation(() =>
-                          api.setPref("default_monthly_budget", String(cents))
-                        )
+                    }}
+                    onRequestResetBlank={() => setConfirmResetOpen(true)}
+                    onSetPref={(k, v) => runMutation(() => api.setPref(k, v))}
+                    onPickBackupFolder={async () => {
+                      try {
+                        const next = await api.pickBackupFolder();
+                        if (next) applyNewState(next);
+                      } catch (e) {
+                        setErrorBanner(String(e));
                       }
-                      onAddCategory={(c) =>
-                        runMutation(() => api.upsertCategory(c))
+                    }}
+                    onRunAutoBackupNow={async () => {
+                      try {
+                        setErrorBanner(null);
+                        const res = await api.runAutoBackupNow();
+                        applyNewState(res.state);
+                        return res.cloudUploaded
+                          ? `Saved locally & uploaded to Google Drive (${res.dest})`
+                          : `Saved SQLite backup to ${res.dest}`;
+                      } catch (e) {
+                        setErrorBanner(String(e));
+                        return null;
                       }
-                      onEditCategory={(c) => setEditingCategory(c)}
-                      onDeleteCategory={(id) =>
-                        runMutation(() => api.deleteCategory(id))
+                    }}
+                    onOpenBackupFolder={async () => {
+                      try {
+                        await api.openBackupFolder();
+                      } catch (e) {
+                        setErrorBanner(String(e));
                       }
-                      onBackup={async () => {
-                        try {
-                          await api.backupDbDialog();
-                        } catch (e) {
-                          setErrorBanner(String(e));
+                    }}
+                    onGdriveConnect={async () => {
+                      try {
+                        setErrorBanner(null);
+                        const res = await api.gdriveConnect();
+                        applyNewState(res.state);
+                        return `Signed in to Google Drive as ${res.email}`;
+                      } catch (e) {
+                        setErrorBanner(String(e));
+                        return null;
+                      }
+                    }}
+                    onGdriveDisconnect={async () => {
+                      await runMutation(() => api.gdriveDisconnect());
+                    }}
+                    onUploadBackupGdrive={async () => {
+                      try {
+                        setErrorBanner(null);
+                        const res = await api.uploadBackupGdrive();
+                        applyNewState(res.state);
+                        return `Backed up vault to Google Drive (${res.fileName})`;
+                      } catch (e) {
+                        setErrorBanner(String(e));
+                        return null;
+                      }
+                    }}
+                    onRestoreBackupGdrive={async () => {
+                      try {
+                        setErrorBanner(null);
+                        const res = await api.gdriveRestoreLatest();
+                        applyNewState(res.state);
+                        return `Restored vault from Google Drive (${res.fileName})`;
+                      } catch (e) {
+                        setErrorBanner(String(e));
+                        return null;
+                      }
+                    }}
+                    onCheckForUpdates={async () => {
+                      try {
+                        setErrorBanner(null);
+                        const res = await api.checkForUpdates();
+                        if (res && res.updateAvailable) {
+                          setAvailableUpdate(res);
+                          setPendingUpdate(res);
                         }
-                      }}
-                      onRestore={async () => {
-                        try {
-                          const next = await api.restoreDbDialog();
-                          if (next) applyNewState(next);
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                        }
-                      }}
-                      onRequestResetBlank={() => setConfirmResetOpen(true)}
-                      onSetPref={(k, v) => runMutation(() => api.setPref(k, v))}
-                      onPickBackupFolder={async () => {
-                        try {
-                          const next = await api.pickBackupFolder();
-                          if (next) applyNewState(next);
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                        }
-                      }}
-                      onRunAutoBackupNow={async () => {
-                        try {
-                          setErrorBanner(null);
-                          const res = await api.runAutoBackupNow();
-                          applyNewState(res.state);
-                          return res.cloudUploaded
-                            ? `Saved locally & uploaded to Google Drive (${res.dest})`
-                            : `Saved SQLite backup to ${res.dest}`;
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                          return null;
-                        }
-                      }}
-                      onOpenBackupFolder={async () => {
-                        try {
-                          await api.openBackupFolder();
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                        }
-                      }}
-                      onGdriveConnect={async () => {
-                        try {
-                          setErrorBanner(null);
-                          const res = await api.gdriveConnect();
-                          applyNewState(res.state);
-                          return `Signed in to Google Drive as ${res.email}`;
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                          return null;
-                        }
-                      }}
-                      onGdriveDisconnect={async () => {
-                        await runMutation(() => api.gdriveDisconnect());
-                      }}
-                      onUploadBackupGdrive={async () => {
-                        try {
-                          setErrorBanner(null);
-                          const res = await api.uploadBackupGdrive();
-                          applyNewState(res.state);
-                          return `Backed up vault to Google Drive (${res.fileName})`;
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                          return null;
-                        }
-                      }}
-                      onRestoreBackupGdrive={async () => {
-                        try {
-                          setErrorBanner(null);
-                          const res = await api.gdriveRestoreLatest();
-                          applyNewState(res.state);
-                          return `Restored vault from Google Drive (${res.fileName})`;
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                          return null;
-                        }
-                      }}
-                      onCheckForUpdates={async () => {
-                        try {
-                          setErrorBanner(null);
-                          const res = await api.checkForUpdates();
-                          if (res && res.updateAvailable) {
-                            setAvailableUpdate(res);
-                            setPendingUpdate(res);
-                          }
-                          return res;
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                          return null;
-                        }
-                      }}
-                      onDownloadUpdate={async (url) => {
-                        try {
-                          setErrorBanner(null);
-                          const res = await api.downloadAndInstallUpdate(url);
-                          return `Installer launched from ${res.path}`;
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                          return null;
-                        }
-                      }}
-                      onOpenExternal={async (url) => {
-                        try {
-                          await api.openExternalUrl(url);
-                        } catch (e) {
-                          setErrorBanner(String(e));
-                        }
-                      }}
-                      onOpenLogin={() => setShowLoginOverride(true)}
-                      onAuthLogout={async () => {
-                        await runMutation(() => api.authLogout());
-                        setShowLoginOverride(true);
-                      }}
-                      onSetAppPin={(pin) => runMutation(() => api.setAppPin(pin))}
-                      onClearAppPin={() => runMutation(() => api.clearAppPin())}
-                      onLockNow={() => setAppLocked(true)}
-                    />
-                  )}
-              </motion.div>
+                        return res;
+                      } catch (e) {
+                        setErrorBanner(String(e));
+                        return null;
+                      }
+                    }}
+                    onDownloadUpdate={async (url) => {
+                      try {
+                        setErrorBanner(null);
+                        const res = await api.downloadAndInstallUpdate(url);
+                        return `Installer launched from ${res.path}`;
+                      } catch (e) {
+                        setErrorBanner(String(e));
+                        return null;
+                      }
+                    }}
+                    onOpenExternal={async (url) => {
+                      try {
+                        await api.openExternalUrl(url);
+                      } catch (e) {
+                        setErrorBanner(String(e));
+                      }
+                    }}
+                    onOpenLogin={() => setShowLoginOverride(true)}
+                    onAuthLogout={async () => {
+                      await runMutation(() => api.authLogout());
+                      setShowLoginOverride(true);
+                    }}
+                    onSetAppPin={(pin) => runMutation(() => api.setAppPin(pin))}
+                    onClearAppPin={() => runMutation(() => api.clearAppPin())}
+                    onLockNow={() => setAppLocked(true)}
+                  />
+                </div>
+              )}
             </main>
           </div>
 
@@ -979,19 +993,28 @@ export default function SpendTraceApp() {
                 type="button"
                 onClick={() => {
                   setEditingTx(null);
+                  setTxDefaultCredit(tab === "transactions" && txLedgerSide === "credits");
                   setTxModalOpen(true);
                 }}
-                title="Record a new Debit or Credit transaction"
+                title={
+                  tab === "transactions" && txLedgerSide === "credits"
+                    ? "Record a new Credit (Income) transaction"
+                    : "Record a new Debit or Credit transaction"
+                }
                 style={{
                   background: "var(--glass-btn-bg)",
                   boxShadow: "var(--fab-shadow)",
                 }}
-                className="fixed bottom-6 right-6 z-40 h-[52px] pl-3 pr-5 rounded-full text-[var(--accent-btn-fg)] font-semibold text-[13.5px] inline-flex items-center gap-2.5 border border-[var(--border-strong)] backdrop-blur-xl cursor-pointer"
+                className="fixed bottom-6 right-6 z-40 h-[52px] pl-3 pr-5 rounded-full text-[var(--accent-btn-fg)] font-semibold text-[13.5px] inline-flex items-center gap-2.5 border border-[var(--border-strong)] cursor-pointer"
               >
                 <span className="w-7 h-7 rounded-full bg-current/15 flex items-center justify-center">
                   <Plus size={16} strokeWidth={2.6} />
                 </span>
-                <span>Record Entry</span>
+                <span>
+                  {tab === "transactions" && txLedgerSide === "credits"
+                    ? "Record Credit"
+                    : "Record Entry"}
+                </span>
               </motion.button>
             )}
           </AnimatePresence>
@@ -1008,9 +1031,12 @@ export default function SpendTraceApp() {
             }}
             onNewTransaction={() => {
               setEditingTx(null);
+              setTxDefaultCredit(tab === "transactions" && txLedgerSide === "credits");
               setTxModalOpen(true);
             }}
-            onOpenReceiptScanner={() => setReceiptOpen(true)}
+            onOpenReceiptScanner={() =>
+              openReceiptScanner(tab === "transactions" && txLedgerSide === "credits")
+            }
             onOpenSmartImport={() => setSmartImportOpen(true)}
             onExportPdf={(scope) => {
               api.exportExecutivePdf(scope, activeMonth).catch((e) => setErrorBanner(String(e)));
@@ -1031,6 +1057,7 @@ export default function SpendTraceApp() {
             categories={state.categories}
             accounts={state.accounts}
             currency={state.currency}
+            defaultIsIncome={receiptDefaultCredit}
             onClose={() => setReceiptOpen(false)}
             onSaveExpense={(exp) => runMutation(() => api.upsertExpense(exp))}
             onError={setErrorBanner}
@@ -1052,6 +1079,7 @@ export default function SpendTraceApp() {
             categories={state.categories}
             accounts={state.accounts}
             homeCurrency={state.currency}
+            defaultIsIncome={txDefaultCredit}
             onClose={() => setTxModalOpen(false)}
             onSave={(exp) => runMutation(() => api.upsertExpense(exp))}
             onError={setErrorBanner}

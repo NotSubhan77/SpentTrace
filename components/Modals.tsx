@@ -76,6 +76,7 @@ export function TransactionModal({
   categories,
   accounts,
   homeCurrency = "₹",
+  defaultIsIncome = false,
   onClose,
   onSave,
   onError,
@@ -85,6 +86,7 @@ export function TransactionModal({
   categories: Category[];
   accounts: Account[];
   homeCurrency?: string;
+  defaultIsIncome?: boolean;
   onClose: () => void;
   onSave: (e: Expense) => Promise<void>;
   onError: (msg: string) => void;
@@ -129,11 +131,18 @@ export function TransactionModal({
       setTaxDeductible(editing.tax_deductible);
       setReimbursable(editing.reimbursable);
     } else {
-      setIsIncome(false);
+      const creditDefault = Boolean(defaultIsIncome);
+      setIsIncome(creditDefault);
       setTitle("");
       setAmountStr("");
       setCategoryId(
-        categories.find((c) => c.name !== "Income")?.id ?? categories[0]?.id ?? ""
+        creditDefault
+          ? categories.find((c) => c.name.toLowerCase() === "income")?.id ??
+              categories[0]?.id ??
+              ""
+          : categories.find((c) => c.name.toLowerCase() !== "income")?.id ??
+              categories[0]?.id ??
+              ""
       );
       setAccountId(accounts[0]?.id ?? "acc_main");
       setProject("");
@@ -142,7 +151,7 @@ export function TransactionModal({
       setTaxDeductible(false);
       setReimbursable(false);
     }
-  }, [open, editing, categories, accounts]);
+  }, [open, editing, categories, accounts, defaultIsIncome]);
 
   const activeRate =
     entryCurrencyCode !== "HOME" && entryCurrencyCode !== homeCode && fxRates
@@ -199,7 +208,17 @@ export function TransactionModal({
         <div className="h-[38px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] grid grid-cols-2">
           <button
             type="button"
-            onClick={() => setIsIncome(false)}
+            onClick={() => {
+              setIsIncome(false);
+              const incId = categories.find((c) => c.name.toLowerCase() === "income")?.id;
+              if (categoryId === incId) {
+                setCategoryId(
+                  categories.find((c) => c.name.toLowerCase() !== "income")?.id ??
+                    categories[0]?.id ??
+                    ""
+                );
+              }
+            }}
             className={`rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
               !isIncome
                 ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
@@ -210,7 +229,11 @@ export function TransactionModal({
           </button>
           <button
             type="button"
-            onClick={() => setIsIncome(true)}
+            onClick={() => {
+              setIsIncome(true);
+              const incId = categories.find((c) => c.name.toLowerCase() === "income")?.id;
+              if (incId) setCategoryId(incId);
+            }}
             className={`rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
               isIncome
                 ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"

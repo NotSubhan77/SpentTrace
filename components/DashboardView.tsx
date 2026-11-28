@@ -55,7 +55,7 @@ interface DashboardViewProps {
   onError: (msg: string) => void;
   onJumpTab: (tab: TabId) => void;
   onJumpCollection: (id: string) => void;
-  onOpenReceiptScanner: () => void;
+  onOpenReceiptScanner: (defaultCredit?: boolean) => void;
 }
 
 const VIBRANT_SLICE_COLORS = [
@@ -348,7 +348,7 @@ export const DashboardView = React.memo(function DashboardView({
           </div>
           <button
             type="button"
-            onClick={onOpenReceiptScanner}
+            onClick={() => onOpenReceiptScanner(isIncome)}
             title="Scan Receipt or UPI Screenshot with AI Vision"
             className="m-btn-secondary shrink-0"
           >
@@ -372,7 +372,17 @@ export const DashboardView = React.memo(function DashboardView({
           <div className="h-[38px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center shrink-0">
             <button
               type="button"
-              onClick={() => setIsIncome(false)}
+              onClick={() => {
+                setIsIncome(false);
+                const incId = state.categories.find((c) => c.name.toLowerCase() === "income")?.id;
+                if (categoryId === incId) {
+                  setCategoryId(
+                    state.categories.find((c) => c.name.toLowerCase() !== "income")?.id ??
+                      state.categories[0]?.id ??
+                      ""
+                  );
+                }
+              }}
               className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
                 !isIncome
                   ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
@@ -383,7 +393,11 @@ export const DashboardView = React.memo(function DashboardView({
             </button>
             <button
               type="button"
-              onClick={() => setIsIncome(true)}
+              onClick={() => {
+                setIsIncome(true);
+                const incId = state.categories.find((c) => c.name.toLowerCase() === "income")?.id;
+                if (incId) setCategoryId(incId);
+              }}
               className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
                 isIncome
                   ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
