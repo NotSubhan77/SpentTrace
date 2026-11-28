@@ -328,10 +328,7 @@ export const SettingsView = React.memo(function SettingsView({
               {/* SpendTrace Google Account Card */}
               <div className="m-elevated p-4 flex items-center justify-between gap-4 flex-wrap">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    style={{ background: "var(--glass-btn-bg)" }}
-                    className="w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden"
-                  >
+                  <div className="w-10 h-10 rounded-full bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden">
                     {state.auth_user ? (
                       state.auth_user.avatar ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -392,14 +389,14 @@ export const SettingsView = React.memo(function SettingsView({
                     Liquid Glass Theme
                   </div>
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                    Switch between Ocean Emerald Dark Glass and Glacier Mint Light Glass
+                    Switch between Obsidian Dark Glass and Alabaster Light Glass with lively Blue &amp; Emerald accents
                   </div>
                 </div>
                 <div className="h-[38px] p-1 rounded-[12px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center">
                   {(
                     [
-                      ["dark", "Ocean Glass"],
-                      ["light", "Glacier Glass"],
+                      ["dark", "Obsidian Glass"],
+                      ["light", "Alabaster Glass"],
                     ] as [AppTheme, string][]
                   ).map(([t, lbl]) => (
                     <button

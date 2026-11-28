@@ -1238,10 +1238,7 @@ export function UpdateAvailableModal({
         <div className="space-y-4">
           <div className="m-elevated p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div
-                style={{ background: "var(--glass-btn-bg)" }}
-                className="w-10 h-10 rounded-[12px] text-white flex items-center justify-center shrink-0 shadow-sm"
-              >
+              <div className="w-10 h-10 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--border-strong)] text-[var(--accent)] flex items-center justify-center shrink-0">
                 <ArrowUpCircle size={20} />
               </div>
               <div>
@@ -1278,7 +1275,7 @@ export function UpdateAvailableModal({
                 <div
                   style={{
                     width: `${downloadPercent}%`,
-                    background: "var(--glass-btn-bg)",
+                    background: "linear-gradient(90deg, #2563eb 0%, #0ea5e9 52%, #10b981 100%)",
                   }}
                   className="h-full rounded-full transition-all duration-150"
                 />

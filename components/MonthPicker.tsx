@@ -207,10 +207,9 @@ export function MonthPicker({
                       onChangeMonth(mk);
                       setOpen(false);
                     }}
-                    style={isSelected ? { background: "var(--glass-btn-bg)" } : undefined}
                     className={`h-[64px] rounded-[11px] px-2 py-2 flex flex-col items-center justify-between border cursor-pointer transition-all ${
                       isSelected
-                        ? "border-white/25 text-white shadow-md"
+                        ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)] shadow-md"
                         : isToday
                         ? "bg-[var(--bg-input)] border-[var(--accent)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
                         : "bg-[var(--bg-input)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]"

@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.7";
+const APP_DISPLAY_VERSION = "0.00.8";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 let cachedPublisherConfig = null;

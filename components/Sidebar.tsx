@@ -110,7 +110,7 @@ export function Sidebar({
               )}
               <span
                 className={`relative z-10 ${
-                  active ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"
+                  active ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
                 }`}
               >
                 <Icon size={17} />
@@ -201,10 +201,7 @@ export function Sidebar({
             title={`Signed in as ${authUser.email}`}
             className="w-full px-2.5 py-2 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-outer)] hover:border-[var(--border-strong)] flex items-center gap-2.5 text-left cursor-pointer transition-colors"
           >
-            <span
-              style={{ background: "var(--glass-btn-bg)" }}
-              className="w-7 h-7 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0 overflow-hidden"
-            >
+            <span className="w-7 h-7 rounded-full bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] text-[11px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
               {authUser.avatar ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
