@@ -536,11 +536,11 @@
         </p>
 
         <div class="hero-cta">
-          <a class="btn-android" href="./downloads/SpendTrace-Android.apk" download="SpendTrace-Android-v0.00.21.apk">
+          <a class="btn-android js-apk-dl" href="https://github.com/NotSubhan77/SpentTrace/releases/download/v0.00.21/SpendTrace-Android-0.0.21.apk" download="SpendTrace-Android-0.0.21.apk">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
             <span>Download Android App (.apk)</span>
           </a>
-          <a class="btn-primary" href="https://github.com/NotSubhan77/SpentTrace/releases" target="_blank" rel="noreferrer">
+          <a class="btn-primary js-exe-dl" href="https://github.com/NotSubhan77/SpentTrace/releases/download/v0.00.21/SpendTrace-Setup-0.0.21.exe" download="SpendTrace-Setup-0.0.21.exe">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
             <span>Download Windows Installer (.exe)</span>
           </a>
@@ -709,9 +709,9 @@
             </div>
 
             <div class="platform-actions">
-              <a class="btn-android" href="./downloads/SpendTrace-Android.apk" download="SpendTrace-Android-v0.00.21.apk">
+              <a class="btn-android js-apk-dl" href="https://github.com/NotSubhan77/SpentTrace/releases/download/v0.00.21/SpendTrace-Android-0.0.21.apk" download="SpendTrace-Android-0.0.21.apk">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>Download SpendTrace-Android.apk</span>
+                <span class="js-apk-label">Download SpendTrace-Android-0.0.21.apk</span>
               </a>
               <div class="platform-note">Direct APK download (~6.6 MB) &bull; Enable &ldquo;Install unknown apps&rdquo; if prompted</div>
             </div>
@@ -742,11 +742,11 @@
             </div>
 
             <div class="platform-actions">
-              <a class="btn-primary" href="https://github.com/NotSubhan77/SpentTrace/releases" target="_blank" rel="noreferrer">
+              <a class="btn-primary js-exe-dl" href="https://github.com/NotSubhan77/SpentTrace/releases/download/v0.00.21/SpendTrace-Setup-0.0.21.exe" download="SpendTrace-Setup-0.0.21.exe">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>Download SpendTrace-Setup-0.0.21.exe</span>
+                <span class="js-exe-label">Download SpendTrace-Setup-0.0.21.exe</span>
               </a>
-              <div class="platform-note">Windows 10 / 11 (x64) &bull; Hosted via GitHub Releases (SpentTrace)</div>
+              <div class="platform-note">Direct Windows 10 / 11 (x64) installer (~87.7 MB) &bull; Instant 1-click download</div>
             </div>
           </div>
         </div>
@@ -770,8 +770,8 @@
     <div class="container footer-inner">
       <div><strong>SpendTrace</strong> &bull; Universal Finance Suite for Windows (.exe) &amp; Android (.apk) &bull; v0.00.21</div>
       <div class="footer-links">
-        <a href="./downloads/SpendTrace-Android.apk" download="SpendTrace-Android-v0.00.21.apk">Android .apk</a>
-        <a href="https://github.com/NotSubhan77/SpentTrace/releases" target="_blank" rel="noreferrer">Windows .exe</a>
+        <a class="js-apk-dl" href="https://github.com/NotSubhan77/SpentTrace/releases/download/v0.00.21/SpendTrace-Android-0.0.21.apk" download="SpendTrace-Android-0.0.21.apk">Android .apk</a>
+        <a class="js-exe-dl" href="https://github.com/NotSubhan77/SpentTrace/releases/download/v0.00.21/SpendTrace-Setup-0.0.21.exe" download="SpendTrace-Setup-0.0.21.exe">Windows .exe</a>
         <a href="https://github.com/NotSubhan77/SpentTrace" target="_blank" rel="noreferrer">GitHub</a>
       </div>
     </div>
@@ -853,6 +853,36 @@
         }
       });
     });
+
+    // Auto-resolve latest GitHub Release direct download URLs for future releases too
+    fetch("https://api.github.com/repos/NotSubhan77/SpentTrace/releases/latest", {
+      headers: { Accept: "application/vnd.github+json" }
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rel) => {
+        if (!rel || !Array.isArray(rel.assets)) return;
+        const exe = rel.assets.find((a) => a.name && a.name.toLowerCase().endsWith(".exe"));
+        const apk = rel.assets.find((a) => a.name && a.name.toLowerCase().endsWith(".apk"));
+        if (exe && exe.browser_download_url) {
+          document.querySelectorAll(".js-exe-dl").forEach((el) => {
+            el.setAttribute("href", exe.browser_download_url);
+            el.setAttribute("download", exe.name);
+          });
+          document.querySelectorAll(".js-exe-label").forEach((el) => {
+            el.textContent = "Download " + exe.name;
+          });
+        }
+        if (apk && apk.browser_download_url) {
+          document.querySelectorAll(".js-apk-dl").forEach((el) => {
+            el.setAttribute("href", apk.browser_download_url);
+            el.setAttribute("download", apk.name);
+          });
+          document.querySelectorAll(".js-apk-label").forEach((el) => {
+            el.textContent = "Download " + apk.name;
+          });
+        }
+      })
+      .catch(() => {});
   </script>
 </body>
 </html>
