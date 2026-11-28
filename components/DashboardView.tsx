@@ -57,14 +57,14 @@ interface DashboardViewProps {
 }
 
 const VIBRANT_SLICE_COLORS = [
-  "#38bdf8",
-  "#10b981",
-  "#3b82f6",
-  "#14b8a6",
-  "#0ea5e9",
-  "#34d399",
+  "#a78bfa",
+  "#818cf8",
+  "#f472b6",
+  "#fbbf24",
+  "#2dd4bf",
+  "#c084fc",
+  "#fb7185",
   "#6366f1",
-  "#22d3ee",
 ];
 
 const GRAYSCALE_HEX = new Set([
@@ -566,14 +566,14 @@ export const DashboardView = React.memo(function DashboardView({
               <AreaChart data={dailyPace} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
                 <defs>
                   <linearGradient id="dashPaceGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={state.theme === "dark" ? "#38bdf8" : "#0284c7"} stopOpacity={0.34} />
-                    <stop offset="58%" stopColor={state.theme === "dark" ? "#10b981" : "#059669"} stopOpacity={0.14} />
-                    <stop offset="100%" stopColor={state.theme === "dark" ? "#10b981" : "#059669"} stopOpacity={0.01} />
+                    <stop offset="0%" stopColor={state.theme === "dark" ? "#a78bfa" : "#7c3aed"} stopOpacity={0.32} />
+                    <stop offset="58%" stopColor={state.theme === "dark" ? "#f472b6" : "#ec4899"} stopOpacity={0.12} />
+                    <stop offset="100%" stopColor={state.theme === "dark" ? "#f472b6" : "#ec4899"} stopOpacity={0.01} />
                   </linearGradient>
                   <linearGradient id="dashPaceStroke" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="#3b82f6" />
-                    <stop offset="50%" stopColor="#0ea5e9" />
-                    <stop offset="100%" stopColor="#10b981" />
+                    <stop offset="0%" stopColor="#6366f1" />
+                    <stop offset="50%" stopColor="#a855f7" />
+                    <stop offset="100%" stopColor="#f472b6" />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />

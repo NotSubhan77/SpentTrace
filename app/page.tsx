@@ -329,7 +329,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.9"}
+          appVersion={state.app_version || "0.00.10"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -365,7 +365,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.9"}
+            appVersion={state.app_version || "0.00.10"}
             authUser={state.auth_user}
             onOpenLogin={() => setShowLoginOverride(true)}
           />
@@ -438,7 +438,7 @@ export default function SpendTraceApp() {
 
             <main
               className={`relative z-10 flex-1 min-h-0 px-6 pb-4 ${
-                tab === "ai" ? "overflow-hidden" : "overflow-y-auto"
+                tab === "ai" || tab === "settings" ? "overflow-hidden" : "overflow-y-auto"
               }`}
             >
               <motion.div
@@ -446,7 +446,7 @@ export default function SpendTraceApp() {
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.1, ease: "easeOut" }}
-                className={tab === "ai" ? "h-full" : ""}
+                className={tab === "ai" || tab === "settings" ? "h-full" : ""}
               >
                   {tab === "dashboard" && (
                     <DashboardView

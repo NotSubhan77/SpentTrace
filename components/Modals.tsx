@@ -1275,7 +1275,7 @@ export function UpdateAvailableModal({
                 <div
                   style={{
                     width: `${downloadPercent}%`,
-                    background: "linear-gradient(90deg, #2563eb 0%, #0ea5e9 52%, #10b981 100%)",
+                    background: "linear-gradient(90deg, #6366f1 0%, #a855f7 52%, #ec4899 100%)",
                   }}
                   className="h-full rounded-full transition-all duration-150"
                 />

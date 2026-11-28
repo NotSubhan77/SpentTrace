@@ -273,48 +273,73 @@ export const SettingsView = React.memo(function SettingsView({
     : "Never";
 
   return (
-    <div className="grid grid-cols-[220px_1fr] gap-4 items-start pb-16">
-      {/* Left Multi-Page Settings Navigation Rail */}
-      <div className="m-card p-2.5 space-y-1 sticky top-0">
-        <div className="px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-          Preferences
+    <div className="grid grid-cols-[232px_1fr] gap-4 h-full min-h-0 items-stretch pb-1">
+      {/* Left Multi-Page Settings Navigation Rail — Full Height */}
+      <div className="m-card p-3 h-full flex flex-col justify-between min-h-0">
+        <div className="space-y-1 overflow-y-auto pr-0.5">
+          <div className="px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            Preferences
+          </div>
+          {SETTINGS_NAV.map(({ id, label, desc, icon: Icon }) => {
+            const active = section === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSection(id)}
+                className={`w-full px-3 py-2.5 rounded-[12px] text-left flex items-center gap-2.5 cursor-pointer transition-colors border ${
+                  active
+                    ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)] shadow-sm"
+                    : "bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <span className="shrink-0">
+                  <Icon size={16} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold leading-tight truncate">{label}</div>
+                  <div
+                    className={`text-[10.5px] truncate mt-0.5 ${
+                      active ? "opacity-75" : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {desc}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
-        {SETTINGS_NAV.map(({ id, label, desc, icon: Icon }) => {
-          const active = section === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setSection(id)}
-              className={`w-full px-3 py-2.5 rounded-[12px] text-left flex items-center gap-2.5 cursor-pointer transition-colors border ${
-                active
-                  ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)] shadow-sm"
-                  : "bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+
+        <div className="pt-3 mt-3 border-t border-[var(--border-subtle)] space-y-1.5 px-1 shrink-0">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[var(--text-muted)]">Version</span>
+            <span className="font-bold text-[var(--accent)]">v{state.app_version}</span>
+          </div>
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[var(--text-muted)]">Vault Size</span>
+            <span className="font-semibold text-[var(--text-secondary)]">
+              {formatFileSize(state.db_size_bytes)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[var(--text-muted)]">Cloud Sync</span>
+            <span
+              className={`font-semibold ${
+                state.gdrive_connected ? "text-[var(--green)]" : "text-[var(--text-muted)]"
               }`}
             >
-              <span className="shrink-0">
-                <Icon size={16} />
-              </span>
-              <div className="min-w-0">
-                <div className="text-[13px] font-semibold leading-tight truncate">{label}</div>
-                <div
-                  className={`text-[10.5px] truncate mt-0.5 ${
-                    active ? "opacity-75" : "text-[var(--text-muted)]"
-                  }`}
-                >
-                  {desc}
-                </div>
-              </div>
-            </button>
-          );
-        })}
+              {state.gdrive_connected ? "Drive Active" : "Local Only"}
+            </span>
+          </div>
+        </div>
       </div>
 
-      {/* Right Focused Settings Page (Instant switch — zero animation lag!) */}
-      <div className="min-w-0">
+      {/* Right Focused Settings Container — Full Height with Independent Scroll */}
+      <div className="min-w-0 h-full min-h-0 flex flex-col">
         {/* PAGE 1: GENERAL & APPEARANCE (No Auto-Detect button, No AI API Key box!) */}
         {section === "general" && (
-          <div className="m-card p-6 space-y-5">
+          <div className="m-card p-6 space-y-5 h-full min-h-0 overflow-y-auto">
             <div>
               <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
                 General &amp; Appearance
@@ -389,7 +414,7 @@ export const SettingsView = React.memo(function SettingsView({
                     Liquid Glass Theme
                   </div>
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                    Switch between Obsidian Dark Glass and Alabaster Light Glass with lively Blue &amp; Emerald accents
+                    Switch between Obsidian Dark Glass and Alabaster Light Glass with Violet, Indigo &amp; Rose accents
                   </div>
                 </div>
                 <div className="h-[38px] p-1 rounded-[12px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center">
@@ -485,7 +510,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE 2: INDUSTRY PRESETS */}
         {section === "presets" && (
-          <div className="m-card p-6 space-y-4">
+          <div className="m-card p-6 space-y-4 h-full min-h-0 overflow-y-auto">
             <div>
               <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
                 Industry &amp; Sector Presets
@@ -546,7 +571,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE 3: CATEGORIES & MONTHLY LIMITS */}
         {section === "categories" && (
-          <div className="m-card p-6 space-y-4">
+          <div className="m-card p-6 space-y-4 h-full min-h-0 overflow-y-auto">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
@@ -697,7 +722,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE 4: WHATSAPP-STYLE GOOGLE DRIVE BACKUP & LOCAL DATA (Zero OneDrive!) */}
         {section === "backups" && (
-          <div className="m-card p-6 space-y-5">
+          <div className="m-card p-6 space-y-5 h-full min-h-0 overflow-y-auto">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
                 <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
@@ -881,82 +906,121 @@ export const SettingsView = React.memo(function SettingsView({
           </div>
         )}
 
-        {/* PAGE 5: UPDATES & ABOUT (Strictly Manual Install + Startup Popup!) */}
+        {/* PAGE 5: UPDATES & ABOUT (Full-Height Live OTA Updater!) */}
         {section === "updates" && (
-          <div className="m-card p-6 space-y-5">
-            <div className="flex items-start justify-between gap-3 flex-wrap">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
-                    SpendTrace Updates
-                  </h2>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]">
-                    v{state.app_version}
-                  </span>
+          <div className="m-card p-6 h-full min-h-0 overflow-y-auto flex flex-col justify-between gap-6">
+            <div className="space-y-5">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
+                      SpendTrace Updates
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]">
+                      v{state.app_version}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-1">
+                    SpendTrace updates its internal app code directly in-app and restarts automatically — no new installer needed.
+                  </p>
                 </div>
-                <p className="text-xs text-[var(--text-muted)] mt-1">
-                  SpendTrace updates its internal app code directly in-app and restarts automatically — no new installer needed.
-                </p>
+
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={handleCheckUpdate}
+                  className="m-btn-primary"
+                >
+                  <RefreshCw size={14} className={checkingUpdate ? "animate-spin" : ""} />
+                  <span>{checkingUpdate ? "Checking..." : "Check for Updates"}</span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                disabled={checkingUpdate}
-                onClick={handleCheckUpdate}
-                className="m-btn-primary"
-              >
-                <RefreshCw size={14} className={checkingUpdate ? "animate-spin" : ""} />
-                <span>{checkingUpdate ? "Checking..." : "Check for Updates"}</span>
-              </button>
+              {updateResult?.updateAvailable && (
+                <div className="m-elevated p-4 space-y-3 !border-[var(--border-strong)]">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div>
+                      <div className="text-[14px] font-bold text-[var(--text-primary)]">
+                        Update available: v{updateResult.latestVersion}
+                      </div>
+                      {updateResult.releaseNotes && (
+                        <p className="text-xs text-[var(--text-secondary)] mt-1 whitespace-pre-wrap line-clamp-5">
+                          {updateResult.releaseNotes}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {updateResult.downloadUrl && (
+                        <button
+                          type="button"
+                          disabled={installingUpdate}
+                          onClick={handleInstallUpdate}
+                          className="m-btn-primary"
+                        >
+                          <Download size={14} />
+                          <span>
+                            {installingUpdate ? "Applying Update..." : "Update & Restart"}
+                          </span>
+                        </button>
+                      )}
+                      {!updateResult.downloadUrl && updateResult.htmlUrl && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenExternal(updateResult.htmlUrl!)}
+                          className="m-btn-secondary"
+                        >
+                          <ExternalLink size={14} />
+                          <span>View Release</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {updateMsg && (
+                <div className="text-xs font-medium text-[var(--text-primary)] px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)]">
+                  {updateMsg}
+                </div>
+              )}
             </div>
 
-            {updateResult?.updateAvailable && (
-              <div className="m-elevated p-4 space-y-3 !border-[var(--border-strong)]">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div>
-                    <div className="text-[14px] font-bold text-[var(--text-primary)]">
-                      Update available: v{updateResult.latestVersion}
-                    </div>
-                    {updateResult.releaseNotes && (
-                      <p className="text-xs text-[var(--text-secondary)] mt-1 whitespace-pre-wrap line-clamp-5">
-                        {updateResult.releaseNotes}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {updateResult.downloadUrl && (
-                      <button
-                        type="button"
-                        disabled={installingUpdate}
-                        onClick={handleInstallUpdate}
-                        className="m-btn-primary"
-                      >
-                        <Download size={14} />
-                        <span>
-                          {installingUpdate ? "Applying Update..." : "Update & Restart"}
-                        </span>
-                      </button>
-                    )}
-                    {!updateResult.downloadUrl && updateResult.htmlUrl && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenExternal(updateResult.htmlUrl!)}
-                        className="m-btn-secondary"
-                      >
-                        <ExternalLink size={14} />
-                        <span>View Release</span>
-                      </button>
-                    )}
-                  </div>
+            {/* Clean About & System Diagnostics Footer */}
+            <div className="pt-4 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
+              <div className="m-elevated p-3.5">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Update Engine
+                </div>
+                <div className="text-[13px] font-bold text-[var(--text-primary)] mt-1">
+                  Live In-App OTA
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Hot-swaps internal code automatically
                 </div>
               </div>
-            )}
-
-            {updateMsg && (
-              <div className="text-xs font-medium text-[var(--text-primary)] px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)]">
-                {updateMsg}
+              <div className="m-elevated p-3.5">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Local Database
+                </div>
+                <div className="text-[13px] font-bold text-[var(--text-primary)] mt-1">
+                  SQLite WAL ({formatFileSize(state.db_size_bytes)})
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate" title={state.db_path}>
+                  {state.db_path}
+                </div>
               </div>
-            )}
+              <div className="m-elevated p-3.5">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Cloud Backup
+                </div>
+                <div className="text-[13px] font-bold text-[var(--text-primary)] mt-1">
+                  {state.gdrive_connected ? "Google Drive Linked" : "Not Connected"}
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                  {state.gdrive_email || "Connect in Backups & Data"}
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>

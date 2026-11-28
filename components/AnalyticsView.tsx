@@ -52,14 +52,14 @@ interface AnalyticsViewProps {
 }
 
 const VIBRANT_PALETTE = [
-  "#38bdf8",
-  "#10b981",
-  "#3b82f6",
-  "#14b8a6",
-  "#0ea5e9",
-  "#34d399",
+  "#a78bfa",
+  "#818cf8",
+  "#f472b6",
+  "#fbbf24",
+  "#2dd4bf",
+  "#c084fc",
+  "#fb7185",
   "#6366f1",
-  "#22d3ee",
 ];
 
 const GRAY_HEX = new Set([
@@ -460,14 +460,14 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                 />
                 <Bar
                   dataKey="income"
-                  fill="#10b981"
+                  fill="#2dd4bf"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={24}
                   isAnimationActive={false}
                 />
                 <Bar
                   dataKey="spent"
-                  fill={state.theme === "dark" ? "#38bdf8" : "#2563eb"}
+                  fill={state.theme === "dark" ? "#a78bfa" : "#7c3aed"}
                   radius={[6, 6, 0, 0]}
                   maxBarSize={24}
                   isAnimationActive={false}
@@ -493,24 +493,24 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                   <linearGradient id="anaBurnGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop
                       offset="0%"
-                      stopColor={state.theme === "dark" ? "#38bdf8" : "#0284c7"}
-                      stopOpacity={0.34}
+                      stopColor={state.theme === "dark" ? "#a78bfa" : "#7c3aed"}
+                      stopOpacity={0.32}
                     />
                     <stop
                       offset="58%"
-                      stopColor={state.theme === "dark" ? "#10b981" : "#059669"}
-                      stopOpacity={0.14}
+                      stopColor={state.theme === "dark" ? "#f472b6" : "#ec4899"}
+                      stopOpacity={0.12}
                     />
                     <stop
                       offset="100%"
-                      stopColor={state.theme === "dark" ? "#10b981" : "#059669"}
+                      stopColor={state.theme === "dark" ? "#f472b6" : "#ec4899"}
                       stopOpacity={0.01}
                     />
                   </linearGradient>
                   <linearGradient id="anaBurnStroke" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="#3b82f6" />
-                    <stop offset="50%" stopColor="#0ea5e9" />
-                    <stop offset="100%" stopColor="#10b981" />
+                    <stop offset="0%" stopColor="#6366f1" />
+                    <stop offset="50%" stopColor="#a855f7" />
+                    <stop offset="100%" stopColor="#f472b6" />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
@@ -779,8 +779,8 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                         backgroundColor:
                           val > 0
                             ? state.theme === "dark"
-                              ? `rgba(16, 185, 129, ${intensity.toFixed(2)})`
-                              : `rgba(14, 165, 233, ${intensity.toFixed(2)})`
+                              ? `rgba(167, 139, 250, ${intensity.toFixed(2)})`
+                              : `rgba(124, 58, 237, ${intensity.toFixed(2)})`
                             : "var(--bg-elevated)",
                         color:
                           val > 0

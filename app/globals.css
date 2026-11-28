@@ -2,15 +2,15 @@
 
 @layer base {
   :root {
-    /* Alabaster Liquid Glass — Primary White / Slate / Black with Lively Blue & Emerald Accents */
-    --bg-canvas: #e6ebf2;
-    --bg-canvas-2: #f8fafc;
-    --bg-sidebar: rgba(255, 255, 255, 0.68);
-    --bg-card: rgba(255, 255, 255, 0.72);
-    --bg-card-solid: rgba(255, 255, 255, 0.94);
-    --bg-elevated: rgba(255, 255, 255, 0.56);
-    --bg-input: rgba(255, 255, 255, 0.76);
-    --bg-hover: rgba(15, 23, 42, 0.06);
+    /* Alabaster Liquid Glass — Crisp White / Slate / Black with Royal Violet, Indigo & Rose Accents */
+    --bg-canvas: #eceef4;
+    --bg-canvas-2: #f9f9fc;
+    --bg-sidebar: rgba(255, 255, 255, 0.70);
+    --bg-card: rgba(255, 255, 255, 0.74);
+    --bg-card-solid: rgba(255, 255, 255, 0.95);
+    --bg-elevated: rgba(255, 255, 255, 0.58);
+    --bg-input: rgba(255, 255, 255, 0.78);
+    --bg-hover: rgba(15, 23, 42, 0.055);
     --border-subtle: rgba(15, 23, 42, 0.10);
     --border-outer: rgba(15, 23, 42, 0.11);
     --border-strong: rgba(15, 23, 42, 0.24);
@@ -18,72 +18,72 @@
     /* Primary Neutral Alabaster Glass Surfaces */
     --glass-sidebar-bg: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.82) 0%,
-      rgba(248, 250, 252, 0.54) 55%,
-      rgba(255, 255, 255, 0.74) 100%
+      rgba(255, 255, 255, 0.84) 0%,
+      rgba(248, 249, 253, 0.56) 55%,
+      rgba(255, 255, 255, 0.76) 100%
     );
     --glass-card-bg: linear-gradient(
       155deg,
-      rgba(255, 255, 255, 0.86) 0%,
-      rgba(255, 255, 255, 0.58) 52%,
-      rgba(248, 250, 252, 0.78) 100%
+      rgba(255, 255, 255, 0.88) 0%,
+      rgba(255, 255, 255, 0.60) 52%,
+      rgba(249, 249, 253, 0.80) 100%
     );
-    --glass-btn-bg: linear-gradient(180deg, #1e293b 0%, #090a0d 100%);
-    --glass-btn-hover-bg: linear-gradient(180deg, #273549 0%, #111827 100%);
+    --glass-btn-bg: linear-gradient(180deg, #1e2028 0%, #090a0d 100%);
+    --glass-btn-hover-bg: linear-gradient(180deg, #2b2e3a 0%, #11131a 100%);
 
     --text-primary: #090a0d;
     --text-secondary: #334155;
     --text-muted: #64748b;
 
-    /* Primary Black/White Buttons + Lively Blue & Emerald Accents */
-    --accent: #2563eb;
+    /* Primary Black/White Buttons + Luxury Royal Violet, Champagne Gold & Rose Accents */
+    --accent: #7c3aed;
     --accent-btn: #0b0d12;
     --accent-btn-fg: #ffffff;
-    --accent-btn-hover: #1e293b;
-    --accent-soft: rgba(37, 99, 235, 0.10);
+    --accent-btn-hover: #1e2028;
+    --accent-soft: rgba(124, 58, 237, 0.10);
 
-    --green: #059669;
-    --green-soft: rgba(16, 185, 129, 0.13);
+    --green: #0d9488;
+    --green-soft: rgba(13, 148, 136, 0.12);
     --red: #e11d48;
     --red-soft: rgba(225, 29, 72, 0.11);
     --amber: #d97706;
-    --amber-soft: rgba(245, 158, 11, 0.13);
-    --cyan: #0284c7;
+    --amber-soft: rgba(217, 119, 6, 0.13);
+    --cyan: #6366f1;
 
-    --chart-1: #2563eb;
-    --chart-2: #10b981;
-    --chart-3: #0ea5e9;
-    --chart-4: #14b8a6;
+    --chart-1: #7c3aed;
+    --chart-2: #6366f1;
+    --chart-3: #ec4899;
+    --chart-4: #d97706;
 
-    --dot-color: rgba(15, 23, 42, 0.065);
-    --studio-glow: rgba(255, 255, 255, 0.92);
-    /* Subtle Blue & Emerald specular orbs softly refracting behind frosted Alabaster glass */
-    --orb-1: radial-gradient(circle, rgba(59, 130, 246, 0.22) 0%, rgba(14, 165, 233, 0.09) 45%, transparent 72%);
-    --orb-2: radial-gradient(circle, rgba(16, 185, 129, 0.20) 0%, rgba(20, 184, 166, 0.08) 48%, transparent 74%);
-    --orb-3: radial-gradient(circle, rgba(99, 102, 241, 0.12) 0%, rgba(56, 189, 248, 0.06) 45%, transparent 72%);
-    --ai-glow-1: rgba(37, 99, 235, 0.48);
-    --ai-glow-2: rgba(16, 185, 129, 0.36);
+    --dot-color: rgba(15, 23, 42, 0.06);
+    --studio-glow: rgba(255, 255, 255, 0.94);
+    /* Refined Violet, Indigo & Rose-Gold ambient refractions behind Alabaster glass */
+    --orb-1: radial-gradient(circle, rgba(139, 92, 246, 0.22) 0%, rgba(99, 102, 241, 0.09) 45%, transparent 72%);
+    --orb-2: radial-gradient(circle, rgba(236, 72, 153, 0.17) 0%, rgba(245, 158, 11, 0.07) 48%, transparent 74%);
+    --orb-3: radial-gradient(circle, rgba(99, 102, 241, 0.14) 0%, rgba(168, 85, 247, 0.06) 45%, transparent 72%);
+    --ai-glow-1: rgba(124, 58, 237, 0.52);
+    --ai-glow-2: rgba(236, 72, 153, 0.36);
 
     /* Liquid Glass Specular Highlights & Depth */
-    --glass-rim: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.06), inset 1px 0 0 rgba(255, 255, 255, 0.70);
+    --glass-rim: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.06), inset 1px 0 0 rgba(255, 255, 255, 0.72);
     --glass-elevated-rim: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(15, 23, 42, 0.04);
     --glass-btn-rim: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 8px 20px -6px rgba(15, 23, 42, 0.42);
     --glass-input-shadow: inset 0 1.5px 3px rgba(15, 23, 42, 0.06), 0 1px 0 rgba(255, 255, 255, 0.88);
-    --card-shadow: var(--glass-rim), 0 12px 34px -10px rgba(15, 23, 42, 0.13), 0 2px 6px rgba(15, 23, 42, 0.05);
-    --sidebar-shadow: var(--glass-rim), 0 16px 40px -12px rgba(15, 23, 42, 0.14);
-    --fab-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.30), 0 14px 32px -4px rgba(15, 23, 42, 0.44), 0 4px 12px rgba(37, 99, 235, 0.22);
-    --sheen-line: linear-gradient(90deg, transparent 4%, rgba(255, 255, 255, 0.95) 28%, rgba(56, 189, 248, 0.35) 52%, rgba(16, 185, 129, 0.32) 72%, transparent 96%);
+    --card-shadow: var(--glass-rim), 0 12px 34px -10px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+    --sidebar-shadow: var(--glass-rim), 0 16px 40px -12px rgba(15, 23, 42, 0.13);
+    --fab-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.30), 0 14px 32px -4px rgba(15, 23, 42, 0.44), 0 4px 12px rgba(124, 58, 237, 0.24);
+    --sheen-line: linear-gradient(90deg, transparent 4%, rgba(255, 255, 255, 0.95) 26%, rgba(167, 139, 250, 0.42) 52%, rgba(244, 114, 182, 0.34) 74%, transparent 96%);
   }
 
   .dark {
-    /* Obsidian Liquid Glass — Primary Black / Slate / White with Lively Blue & Emerald Accents */
-    --bg-canvas: #050608;
-    --bg-canvas-2: #0c0f15;
-    --bg-sidebar: rgba(15, 18, 24, 0.62);
-    --bg-card: rgba(17, 20, 27, 0.60);
-    --bg-card-solid: rgba(15, 18, 25, 0.95);
+    /* Obsidian Liquid Glass — Pure Black / Slate / White with Electric Violet, Indigo & Rose-Gold Accents */
+    --bg-canvas: #050508;
+    --bg-canvas-2: #0c0c12;
+    --bg-sidebar: rgba(15, 16, 22, 0.64);
+    --bg-card: rgba(17, 18, 25, 0.62);
+    --bg-card-solid: rgba(15, 16, 23, 0.95);
     --bg-elevated: rgba(255, 255, 255, 0.055);
-    --bg-input: rgba(6, 8, 12, 0.60);
+    --bg-input: rgba(7, 8, 12, 0.62);
     --bg-hover: rgba(255, 255, 255, 0.085);
     --border-subtle: rgba(255, 255, 255, 0.11);
     --border-outer: rgba(255, 255, 255, 0.12);
@@ -93,60 +93,60 @@
     --glass-sidebar-bg: linear-gradient(
       165deg,
       rgba(255, 255, 255, 0.08) 0%,
-      rgba(14, 17, 23, 0.62) 52%,
+      rgba(14, 15, 21, 0.64) 52%,
       rgba(255, 255, 255, 0.04) 100%
     );
     --glass-card-bg: linear-gradient(
       155deg,
       rgba(255, 255, 255, 0.085) 0%,
-      rgba(17, 20, 27, 0.60) 48%,
+      rgba(17, 18, 25, 0.62) 48%,
       rgba(255, 255, 255, 0.042) 100%
     );
-    --glass-btn-bg: linear-gradient(180deg, #ffffff 0%, #e5ebf3 100%);
-    --glass-btn-hover-bg: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+    --glass-btn-bg: linear-gradient(180deg, #ffffff 0%, #e7e9f0 100%);
+    --glass-btn-hover-bg: linear-gradient(180deg, #ffffff 0%, #f3f4f8 100%);
 
     --text-primary: #ffffff;
     --text-secondary: #cbd5e1;
-    --text-muted: #7c8798;
+    --text-muted: #7f8799;
 
-    /* Primary White/Black Buttons + Lively Sky Blue & Emerald Green Accents */
-    --accent: #38bdf8;
+    /* Primary White/Black Buttons + Luxury Electric Violet, Indigo, Champagne Gold & Rose Accents */
+    --accent: #a78bfa;
     --accent-btn: #f8fafc;
     --accent-btn-fg: #07080b;
     --accent-btn-hover: #e2e8f0;
-    --accent-soft: rgba(56, 189, 248, 0.14);
+    --accent-soft: rgba(167, 139, 250, 0.15);
 
-    --green: #34d399;
-    --green-soft: rgba(16, 185, 129, 0.16);
+    --green: #2dd4bf;
+    --green-soft: rgba(45, 212, 191, 0.14);
     --red: #fb7185;
     --red-soft: rgba(251, 113, 133, 0.16);
     --amber: #fbbf24;
     --amber-soft: rgba(251, 191, 36, 0.15);
-    --cyan: #22d3ee;
+    --cyan: #818cf8;
 
-    --chart-1: #38bdf8;
-    --chart-2: #34d399;
-    --chart-3: #3b82f6;
-    --chart-4: #2dd4bf;
+    --chart-1: #a78bfa;
+    --chart-2: #818cf8;
+    --chart-3: #f472b6;
+    --chart-4: #fbbf24;
 
-    --dot-color: rgba(255, 255, 255, 0.042);
-    --studio-glow: rgba(148, 163, 184, 0.11);
-    /* Subtle Blue & Emerald specular orbs softly refracting behind frosted Obsidian glass */
-    --orb-1: radial-gradient(circle, rgba(59, 130, 246, 0.20) 0%, rgba(14, 165, 233, 0.08) 44%, transparent 72%);
-    --orb-2: radial-gradient(circle, rgba(16, 185, 129, 0.19) 0%, rgba(20, 184, 166, 0.07) 48%, transparent 74%);
-    --orb-3: radial-gradient(circle, rgba(99, 102, 241, 0.12) 0%, rgba(52, 211, 153, 0.05) 45%, transparent 72%);
-    --ai-glow-1: rgba(56, 189, 248, 0.68);
-    --ai-glow-2: rgba(16, 185, 129, 0.45);
+    --dot-color: rgba(255, 255, 255, 0.04);
+    --studio-glow: rgba(167, 139, 250, 0.10);
+    /* Refined Royal Violet, Deep Indigo & Soft Rose-Amber ambient orbs behind Obsidian glass */
+    --orb-1: radial-gradient(circle, rgba(139, 92, 246, 0.22) 0%, rgba(99, 102, 241, 0.09) 44%, transparent 72%);
+    --orb-2: radial-gradient(circle, rgba(236, 72, 153, 0.16) 0%, rgba(168, 85, 247, 0.07) 48%, transparent 74%);
+    --orb-3: radial-gradient(circle, rgba(245, 158, 11, 0.10) 0%, rgba(129, 140, 248, 0.06) 45%, transparent 72%);
+    --ai-glow-1: rgba(167, 139, 250, 0.72);
+    --ai-glow-2: rgba(244, 114, 182, 0.46);
 
     /* Liquid Glass Specular Highlights & Depth */
     --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.05), inset 1px 0 0 rgba(255, 255, 255, 0.10);
     --glass-elevated-rim: inset 0 1px 0 rgba(255, 255, 255, 0.15), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
-    --glass-btn-rim: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 8px 22px -6px rgba(56, 189, 248, 0.22), 0 4px 14px rgba(0, 0, 0, 0.55);
+    --glass-btn-rim: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 8px 22px -6px rgba(167, 139, 250, 0.24), 0 4px 14px rgba(0, 0, 0, 0.55);
     --glass-input-shadow: inset 0 1.5px 4px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.07);
     --card-shadow: var(--glass-rim), 0 18px 46px -14px rgba(0, 0, 0, 0.85), 0 2px 8px rgba(0, 0, 0, 0.45);
     --sidebar-shadow: var(--glass-rim), 0 20px 50px -12px rgba(0, 0, 0, 0.82);
-    --fab-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.95), 0 14px 36px -4px rgba(56, 189, 248, 0.26), 0 8px 22px rgba(0, 0, 0, 0.78);
-    --sheen-line: linear-gradient(90deg, transparent 4%, rgba(255, 255, 255, 0.34) 28%, rgba(56, 189, 248, 0.34) 52%, rgba(52, 211, 153, 0.30) 74%, transparent 96%);
+    --fab-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.95), 0 14px 36px -4px rgba(167, 139, 250, 0.28), 0 8px 22px rgba(0, 0, 0, 0.78);
+    --sheen-line: linear-gradient(90deg, transparent 4%, rgba(255, 255, 255, 0.34) 26%, rgba(167, 139, 250, 0.42) 52%, rgba(244, 114, 182, 0.32) 74%, transparent 96%);
   }
 
   * {
@@ -281,7 +281,7 @@
   box-shadow: var(--glass-input-shadow), 0 0 0 3px var(--accent-soft);
 }
 
-/* Unified Liquid Glass Primary Buttons (Crisp Obsidian / White with Subtle Blue Rim) */
+/* Unified Liquid Glass Primary Buttons (Crisp Obsidian / White with Subtle Violet Rim) */
 .m-btn-primary {
   height: 38px;
   padding: 0 17px;
