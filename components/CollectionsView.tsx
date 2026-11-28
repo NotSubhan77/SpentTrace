@@ -15,9 +15,12 @@ import {
   CollectionItem,
   MonthKey,
   MONTHS_SHORT,
+  currentMonthKey,
+  daysInMonth,
   formatMoney,
   monthAsYm,
   parseMoneyInput,
+  todayIntDate,
 } from "@/lib/types";
 import { SpendTracePulseSvg } from "./BrandLogos";
 
@@ -122,6 +125,17 @@ export function CollectionsView({
     e.preventDefault();
     if (!activeCol || !name.trim()) return;
     const price = Math.abs(parseMoneyInput(priceStr) ?? 0);
+    const chosenStatus = selectedStatus || statusOptions[0] || "Wishlist";
+    const isPurchased = chosenStatus.toLowerCase() === "purchased";
+    const cur = currentMonthKey();
+    const pDate = isPurchased
+      ? activeMonth.year === cur.year && activeMonth.month === cur.month
+        ? todayIntDate()
+        : activeMonth.year * 10000 +
+          activeMonth.month * 100 +
+          Math.min(15, daysInMonth(activeMonth))
+      : null;
+
     await onAddItem({
       id: crypto.randomUUID(),
       collection_id: activeCol.id,
@@ -129,9 +143,9 @@ export function CollectionsView({
       price,
       subtitle: subtitle.trim(),
       notes: "",
-      status: selectedStatus || statusOptions[0] || "Wishlist",
-      purchased_month: selectedStatus === "Purchased" ? ym : null,
-      purchased_date: null,
+      status: chosenStatus,
+      purchased_month: isPurchased ? ym : null,
+      purchased_date: pDate,
     });
     setName("");
     setPriceStr("");

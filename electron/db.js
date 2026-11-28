@@ -555,12 +555,112 @@ class SpendTraceDb {
       }));
   }
 
+  resolvePurchaseDate(purchasedMonth, existingDate) {
+    if (existingDate && Number(existingDate) > 19000101) {
+      return Math.trunc(Number(existingDate));
+    }
+    const cur = currentMonthKey();
+    const curYm = monthAsYm(cur);
+    if (purchasedMonth && /^\d{4}-\d{2}$/.test(purchasedMonth)) {
+      if (purchasedMonth === curYm) return todayIntDate();
+      const [yStr, mStr] = purchasedMonth.split("-");
+      const y = Number(yStr);
+      const m = Number(mStr);
+      const day = Math.min(15, daysInMonth({ year: y, month: m }));
+      return y * 10000 + m * 100 + day;
+    }
+    return todayIntDate();
+  }
+
+  syncLinkedExpenseForItem(it) {
+    const statusLow = String(it.status || "").trim().toLowerCase();
+    const priceCents = Math.abs(Math.trunc(Number(it.price || 0)));
+
+    if (statusLow !== "purchased" || priceCents <= 0) {
+      this.deleteExpenseForItem(it.id);
+      return;
+    }
+
+    const col = this.getCollections().find((c) => c.id === it.collection_id);
+    const cats = this.getCategories();
+    const validCatId =
+      (col && cats.some((c) => c.id === col.default_category_id)
+        ? col.default_category_id
+        : null) ||
+      cats.find((c) => c.name.toLowerCase() !== "income")?.id ||
+      cats[0]?.id ||
+      "cat_general";
+
+    const date = this.resolvePurchaseDate(it.purchased_month, it.purchased_date);
+    const colName = col ? col.name : "Collection";
+    const notes = it.subtitle ? `${colName} • ${it.subtitle}` : colName;
+    const project = col && col.sector && col.sector !== "General" ? col.sector : "";
+
+    const existing = this.conn
+      .prepare(
+        "SELECT id, tax_deductible, account_id, reimbursable FROM v2_expenses WHERE linked_item_id = ? LIMIT 1"
+      )
+      .get(it.id);
+
+    this.upsertExpense({
+      id: existing ? existing.id : crypto.randomUUID(),
+      title: it.name,
+      category_id: validCatId,
+      amount: -priceCents,
+      date,
+      notes,
+      linked_item_id: it.id,
+      tax_deductible: existing ? Boolean(existing.tax_deductible) : false,
+      account_id: (existing && existing.account_id) || "acc_main",
+      project,
+      reimbursable: existing ? Boolean(existing.reimbursable) : false,
+    });
+  }
+
+  /** Backfill any existing Purchased collection items that are missing their linked debit in v2_expenses. */
+  syncAllPurchasedCollectionItems() {
+    const items = this.getCollectionItems();
+    for (const it of items) {
+      if (String(it.status || "").toLowerCase() === "purchased" && it.price > 0) {
+        const pm = it.purchased_month || monthAsYm(currentMonthKey());
+        const pd = this.resolvePurchaseDate(pm, it.purchased_date);
+        if (!it.purchased_month || !it.purchased_date) {
+          this.conn
+            .prepare(
+              "UPDATE v2_collection_items SET purchased_month = ?, purchased_date = ? WHERE id = ?"
+            )
+            .run(pm, pd, it.id);
+        }
+        this.syncLinkedExpenseForItem({ ...it, purchased_month: pm, purchased_date: pd });
+      }
+    }
+  }
+
   upsertCollectionItem(it) {
     const statusStr = String(it.status || "Wishlist").trim();
-    // If user changes a previously purchased item to Refunded or Wishlist, remove linked debit!
-    if (["refunded", "wishlist", "returned", "cancelled"].includes(statusStr.toLowerCase())) {
-      this.deleteExpenseForItem(it.id);
-    }
+    const low = statusStr.toLowerCase();
+    const isPurchased = low === "purchased";
+    const isReverted = [
+      "refunded",
+      "wishlist",
+      "returned",
+      "cancelled",
+      "planned",
+    ].includes(low);
+
+    const purchasedMonth = isPurchased
+      ? it.purchased_month || monthAsYm(currentMonthKey())
+      : isReverted
+      ? null
+      : it.purchased_month ?? null;
+    const purchasedDate = isPurchased
+      ? this.resolvePurchaseDate(purchasedMonth, it.purchased_date)
+      : isReverted
+      ? null
+      : it.purchased_date == null
+      ? null
+      : Math.trunc(it.purchased_date);
+
     this.conn
       .prepare(
         `INSERT INTO v2_collection_items(id, collection_id, name, price, subtitle, notes, status, purchased_month, purchased_date)
@@ -578,9 +678,17 @@ class SpendTraceDb {
         it.subtitle || "",
         it.notes || "",
         statusStr,
-        it.purchased_month ?? null,
-        it.purchased_date == null ? null : Math.trunc(it.purchased_date)
+        purchasedMonth,
+        purchasedDate
       );
+
+    // Keep v2_expenses 100% synchronized so all Dashboard/Analytics charts reflect collection purchases immediately!
+    this.syncLinkedExpenseForItem({
+      ...it,
+      status: statusStr,
+      purchased_month: purchasedMonth,
+      purchased_date: purchasedDate,
+    });
   }
 
   deleteCollectionItem(id) {
@@ -625,21 +733,6 @@ class SpendTraceDb {
       status: "Purchased",
       purchased_month: ym,
       purchased_date: date,
-    });
-
-    this.deleteExpenseForItem(item.id);
-    this.upsertExpense({
-      id: crypto.randomUUID(),
-      title: item.name,
-      category_id: col.default_category_id,
-      amount: -Math.abs(item.price),
-      date,
-      notes: item.subtitle ? `${col.name} • ${item.subtitle}` : col.name,
-      linked_item_id: item.id,
-      tax_deductible: false,
-      account_id: "acc_main",
-      project: col.sector !== "General" ? col.sector : "",
-      reimbursable: false,
     });
   }
 

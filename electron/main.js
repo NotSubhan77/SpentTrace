@@ -638,6 +638,7 @@ app.whenReady().then(() => {
   if (db.isEmpty()) {
     db.seedCleanDefaults();
   }
+  db.syncAllPurchasedCollectionItems();
   if (!db.getPref("gemini_api_key")) {
     db.setPref("gemini_api_key", DEFAULT_GEMINI_KEY);
   }

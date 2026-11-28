@@ -114,7 +114,7 @@ export function DashboardView({
         return {
           id: cid,
           name: c?.name ?? "Other",
-          color: c?.color ?? "#14B8A6",
+          color: c?.color ?? "#94A3B8",
           amount,
           value: amount / 100,
         };
@@ -635,7 +635,7 @@ export function DashboardView({
                       <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] shrink-0">
                         <span
                           className="w-1.5 h-1.5 rounded-full"
-                          style={{ backgroundColor: cat?.color ?? "#14b8a6" }}
+                          style={{ backgroundColor: cat?.color ?? "#94A3B8" }}
                         />
                         {cat?.name ?? "Other"}
                       </span>

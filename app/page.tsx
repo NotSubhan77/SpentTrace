@@ -440,11 +440,32 @@ export default function SpendTraceApp() {
                       onAddItem={(item) =>
                         runMutation(() => api.upsertCollectionItem(item))
                       }
-                      onUpdateItemStatus={(item, newStatus) =>
-                        runMutation(() =>
-                          api.upsertCollectionItem({ ...item, status: newStatus })
-                        )
-                      }
+                      onUpdateItemStatus={(item, newStatus) => {
+                        const isPurchased = newStatus.toLowerCase() === "purchased";
+                        const cur = currentMonthKey();
+                        const ym = monthAsYm(activeMonth);
+                        const pDate = isPurchased
+                          ? item.purchased_date ||
+                            (activeMonth.year === cur.year &&
+                            activeMonth.month === cur.month
+                              ? cur.year * 10000 +
+                                cur.month * 100 +
+                                new Date().getDate()
+                              : activeMonth.year * 10000 +
+                                activeMonth.month * 100 +
+                                Math.min(15, daysInMonth(activeMonth)))
+                          : null;
+                        return runMutation(() =>
+                          api.upsertCollectionItem({
+                            ...item,
+                            status: newStatus,
+                            purchased_month: isPurchased
+                              ? item.purchased_month || ym
+                              : null,
+                            purchased_date: pDate,
+                          })
+                        );
+                      }}
                       onEditItem={(item) => setEditingItem(item)}
                       onDeleteItem={(id) =>
                         runMutation(() => api.deleteCollectionItem(id))
