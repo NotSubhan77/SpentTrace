@@ -439,8 +439,10 @@ export default function SpendTraceApp() {
     isDesktop && typeof window !== "undefined" && Boolean(window.spendtrace?.getLanPairInfo);
   // Zovio-style Phone-First Gate: Windows ONLY opens once linked with Android phone!
   const needsPhoneLinkGate = Boolean(hasDesktopLanHost && state && !state.linked_phone);
+  // On Android mobile, allow offline-first access without forcing a blocking login screen
+  // unless user explicitly taps "Sign in with Google" (showLoginOverride)!
   const shouldShowLogin = Boolean(
-    !needsPhoneLinkGate && state && (showLoginOverride || !state.auth_user)
+    !needsPhoneLinkGate && state && (showLoginOverride || (isDesktop && !state.auth_user))
   );
 
   return (
@@ -450,7 +452,7 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.14"}
+          appVersion={state.app_version || "0.00.15"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -470,7 +472,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.14"}
+          appVersion={state.app_version || "0.00.15"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -506,7 +508,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.14"}
+            appVersion={state.app_version || "0.00.15"}
             authUser={state.auth_user}
             onOpenLogin={() => setShowLoginOverride(true)}
           />
@@ -525,6 +527,14 @@ export default function SpendTraceApp() {
               </div>
 
               <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setCmdOpen(true)}
+                  title="Search & Quick Commands"
+                  className="inline-flex sm:hidden m-icon-btn !w-[34px] !h-[34px] !rounded-full glass-pill"
+                >
+                  <Search size={15} className="text-[var(--accent)]" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setCmdOpen(true)}
@@ -615,8 +625,12 @@ export default function SpendTraceApp() {
             )}
 
             <main
-              className={`relative z-10 flex-1 min-h-0 px-3.5 md:px-6 pb-28 md:pb-4 ${
-                tab === "ai" || tab === "settings" ? "md:overflow-hidden overflow-y-auto" : "overflow-y-auto"
+              className={`relative z-10 flex-1 min-h-0 px-3.5 md:px-6 ${
+                tab === "ai"
+                  ? "pb-[84px] md:pb-4 overflow-hidden"
+                  : tab === "settings"
+                  ? "pb-28 md:pb-4 md:overflow-hidden overflow-y-auto"
+                  : "pb-28 md:pb-4 overflow-y-auto"
               }`}
             >
               {/* Keep-Alive Tab Panels: once mounted, tabs hide via CSS (0 unmount, 0 Recharts rebuild = <15ms switching!) */}
@@ -1003,10 +1017,22 @@ export default function SpendTraceApp() {
                         setErrorBanner(String(e));
                       }
                     }}
-                    onOpenLogin={() => setShowLoginOverride(true)}
+                    onOpenLogin={async () => {
+                      if (!isDesktop) {
+                        try {
+                          setErrorBanner(null);
+                          const res = await api.authGoogleLogin();
+                          applyNewState(res.state);
+                        } catch (e) {
+                          setErrorBanner(e instanceof Error ? e.message : String(e));
+                        }
+                        return;
+                      }
+                      setShowLoginOverride(true);
+                    }}
                     onAuthLogout={async () => {
                       await runMutation(() => api.authLogout());
-                      setShowLoginOverride(true);
+                      if (isDesktop) setShowLoginOverride(true);
                     }}
                     onSetAppPin={(pin) => runMutation(() => api.setAppPin(pin))}
                     onClearAppPin={() => runMutation(() => api.clearAppPin())}
@@ -1262,25 +1288,10 @@ export default function SpendTraceApp() {
             }}
           />
 
-          {/* Mobile Bottom Navigation Bar — outside flex wrapper so it always pins to bottom edge */}
+          {/* Mobile Bottom Floating Liquid Glass Slider Dock */}
           <MobileNav
             tab={tab}
             onSelectTab={setTab}
-            collections={state.collections}
-            onSelectCollection={(id) => {
-              setActiveCollectionId(id);
-              setTab("collections");
-            }}
-            onNewCollection={() => {
-              setEditingCol(null);
-              setColModalOpen(true);
-            }}
-            onOpenReceiptScanner={() =>
-              openReceiptScanner(tab === "transactions" && txLedgerSide === "credits")
-            }
-            onOpenQrScanner={() => setQrScannerOpen(true)}
-            pinEnabled={state.pin_enabled}
-            onLockNow={() => setAppLocked(true)}
             aiBusy={aiBusy}
           />
         </div>

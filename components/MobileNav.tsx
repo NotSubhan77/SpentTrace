@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
   ReceiptText,
@@ -8,251 +8,147 @@ import {
   TrendingUp,
   BriefcaseBusiness,
   Settings,
-  Menu,
-  X,
-  ScanLine,
-  Lock,
-  Plus,
-  QrCode,
 } from "lucide-react";
-import { Collection, TabId } from "@/lib/types";
+import { TabId } from "@/lib/types";
 import { SpendTraceAiLogo } from "./BrandLogos";
 
 interface MobileNavProps {
   tab: TabId;
   onSelectTab: (tab: TabId) => void;
-  collections: Collection[];
-  onSelectCollection: (id: string) => void;
-  onNewCollection: () => void;
-  onOpenReceiptScanner: () => void;
-  onOpenQrScanner: () => void;
-  pinEnabled: boolean;
-  onLockNow: () => void;
   aiBusy: boolean;
 }
+
+const SLIDER_TABS: {
+  id: TabId;
+  label: string;
+  icon?: React.ComponentType<{ size?: number }>;
+  isAi?: boolean;
+}[] = [
+  { id: "dashboard", label: "Home", icon: LayoutDashboard },
+  { id: "transactions", label: "Ledger", icon: ReceiptText },
+  { id: "collections", label: "Lists", icon: Layers },
+  { id: "analytics", label: "Analytics", icon: TrendingUp },
+  { id: "hub", label: "Hub", icon: BriefcaseBusiness },
+  { id: "ai", label: "AI", isAi: true },
+  { id: "settings", label: "Settings", icon: Settings },
+];
 
 export const MobileNav = React.memo(function MobileNav({
   tab,
   onSelectTab,
-  collections,
-  onSelectCollection,
-  onNewCollection,
-  onOpenReceiptScanner,
-  onOpenQrScanner,
-  pinEnabled,
-  onLockNow,
   aiBusy,
 }: MobileNavProps) {
-  const [moreOpen, setMoreOpen] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
-  const isMoreActive = tab === "analytics" || tab === "hub" || tab === "settings";
+  // Auto-hide bottom dock whenever the Android soft keyboard pops up so inputs stay completely clean!
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const initialH = window.innerHeight;
 
-  const go = (next: TabId) => {
-    setMoreOpen(false);
-    onSelectTab(next);
-  };
+    const checkViewport = () => {
+      const vv = window.visualViewport;
+      if (vv && initialH - vv.height > 140) {
+        setKeyboardOpen(true);
+        return;
+      }
+      const activeEl = document.activeElement;
+      const isTextFocused =
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        activeEl instanceof HTMLSelectElement;
+      if (isTextFocused && window.innerHeight < initialH - 120) {
+        setKeyboardOpen(true);
+      } else if (!isTextFocused) {
+        setKeyboardOpen(false);
+      }
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target;
+      if (
+        (t instanceof HTMLInputElement &&
+          !["checkbox", "radio", "button", "submit", "file"].includes(t.type)) ||
+        t instanceof HTMLTextAreaElement
+      ) {
+        setKeyboardOpen(true);
+      }
+    };
+
+    const onFocusOut = () => {
+      setTimeout(() => {
+        const activeEl = document.activeElement;
+        const stillInput =
+          (activeEl instanceof HTMLInputElement &&
+            !["checkbox", "radio", "button", "submit", "file"].includes(activeEl.type)) ||
+          activeEl instanceof HTMLTextAreaElement;
+        if (!stillInput) setKeyboardOpen(false);
+      }, 80);
+    };
+
+    window.addEventListener("focusin", onFocusIn);
+    window.addEventListener("focusout", onFocusOut);
+    window.visualViewport?.addEventListener("resize", checkViewport);
+    return () => {
+      window.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("focusout", onFocusOut);
+      window.visualViewport?.removeEventListener("resize", checkViewport);
+    };
+  }, []);
+
+  // Sync keyboard state to body class so <main> collapses bottom dock padding cleanly!
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.body.classList.toggle("kb-open", keyboardOpen);
+    }
+    return () => {
+      if (typeof document !== "undefined") document.body.classList.remove("kb-open");
+    };
+  }, [keyboardOpen]);
+
+  // Keep active tab smoothly centered in the Liquid Glass slider
+  useEffect(() => {
+    const btn = itemRefs.current[tab];
+    if (btn) {
+      btn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
+  }, [tab]);
+
+  if (keyboardOpen) return null;
 
   return (
-    <>
-      {/* Slide-Up More Sheet on Mobile */}
-      {moreOpen && (
-        <div
-          className="md:hidden fixed inset-0 z-[85] bg-black/60 backdrop-blur-sm flex items-end"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setMoreOpen(false);
-          }}
-        >
-          <div className="w-full glass-popover !rounded-b-none !rounded-t-[26px] p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4 max-h-[82vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <span className="text-[15px] font-bold text-[var(--text-primary)]">
-                SpendTrace Menu
-              </span>
-              <button
-                type="button"
-                onClick={() => setMoreOpen(false)}
-                className="m-icon-btn !w-8 !h-8"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Primary Secondary Views */}
-            <div className="grid grid-cols-3 gap-2.5">
-              <button
-                type="button"
-                onClick={() => go("analytics")}
-                className={`p-3 rounded-[14px] border flex flex-col items-center gap-1.5 text-xs font-semibold cursor-pointer ${
-                  tab === "analytics"
-                    ? "bg-[var(--accent-soft)] border-[var(--border-strong)] text-[var(--text-primary)]"
-                    : "bg-[var(--bg-elevated)] border-[var(--border-outer)] text-[var(--text-secondary)]"
-                }`}
-              >
-                <TrendingUp size={18} className="text-[var(--accent)]" />
-                <span>Analytics</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => go("hub")}
-                className={`p-3 rounded-[14px] border flex flex-col items-center gap-1.5 text-xs font-semibold cursor-pointer ${
-                  tab === "hub"
-                    ? "bg-[var(--accent-soft)] border-[var(--border-strong)] text-[var(--text-primary)]"
-                    : "bg-[var(--bg-elevated)] border-[var(--border-outer)] text-[var(--text-secondary)]"
-                }`}
-              >
-                <BriefcaseBusiness size={18} className="text-[var(--accent)]" />
-                <span>Finance Hub</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => go("settings")}
-                className={`p-3 rounded-[14px] border flex flex-col items-center gap-1.5 text-xs font-semibold cursor-pointer ${
-                  tab === "settings"
-                    ? "bg-[var(--accent-soft)] border-[var(--border-strong)] text-[var(--text-primary)]"
-                    : "bg-[var(--bg-elevated)] border-[var(--border-outer)] text-[var(--text-secondary)]"
-                }`}
-              >
-                <Settings size={18} className="text-[var(--accent)]" />
-                <span>Settings</span>
-              </button>
-            </div>
-
-            {/* Quick Tools */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onOpenReceiptScanner();
-                }}
-                className="m-btn-secondary w-full !h-[42px]"
-              >
-                <ScanLine size={15} className="text-[var(--accent)]" />
-                <span>Scan Receipt</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onOpenQrScanner();
-                }}
-                className="m-btn-primary w-full !h-[42px]"
-              >
-                <QrCode size={15} />
-                <span>Link Windows PC</span>
-              </button>
-              {pinEnabled ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    onLockNow();
-                  }}
-                  className="m-btn-secondary w-full !h-[40px] col-span-2"
-                >
-                  <Lock size={15} className="text-[var(--accent)]" />
-                  <span>Lock App</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    onNewCollection();
-                  }}
-                  className="m-btn-secondary w-full !h-[40px] col-span-2"
-                >
-                  <Plus size={15} className="text-[var(--accent)]" />
-                  <span>New Collection</span>
-                </button>
-              )}
-            </div>
-
-            {/* Collections Quick Switcher */}
-            {collections.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  Collections
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {collections.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        onSelectCollection(c.id);
-                      }}
-                      className="h-[34px] px-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-outer)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-2 cursor-pointer"
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{ backgroundColor: c.color }}
-                      />
-                      <span>{c.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Floating Liquid Glass Capsule Bottom Dock (Mobile Only) */}
-      <nav className="md:hidden glass-bottom-nav px-1.5 py-1.5 flex items-center justify-around gap-0.5">
-        {(
-          [
-            { id: "dashboard" as TabId, label: "Home", icon: LayoutDashboard },
-            { id: "transactions" as TabId, label: "Ledger", icon: ReceiptText },
-            { id: "collections" as TabId, label: "Lists", icon: Layers },
-          ] as const
-        ).map(({ id, label, icon: Icon }) => {
+    <nav className="md:hidden glass-bottom-nav px-1.5 py-1.5">
+      <div
+        ref={scrollRef}
+        className="flex items-center gap-1 overflow-x-auto no-scrollbar snap-x scroll-smooth"
+      >
+        {SLIDER_TABS.map(({ id, label, icon: Icon, isAi }) => {
           const active = tab === id;
           return (
             <button
               key={id}
+              ref={(el) => {
+                itemRefs.current[id] = el;
+              }}
               type="button"
-              onClick={() => go(id)}
-              className={`relative flex-1 py-1.5 rounded-[22px] flex flex-col items-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-all duration-150 ${
+              onClick={() => onSelectTab(id)}
+              className={`relative min-w-[66px] flex-1 shrink-0 snap-center py-1.5 px-2 rounded-[22px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-all duration-150 ${
                 active
                   ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-strong)] shadow-inner"
                   : "text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)]"
               }`}
             >
-              <Icon size={18} />
-              <span>{label}</span>
+              {isAi ? (
+                <SpendTraceAiLogo size={19} active={active || aiBusy} />
+              ) : (
+                Icon && <Icon size={18} />
+              )}
+              <span className="whitespace-nowrap">{label}</span>
             </button>
           );
         })}
-
-        <button
-          type="button"
-          onClick={() => go("ai")}
-          className={`relative flex-1 py-1.5 rounded-[22px] flex flex-col items-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-all duration-150 ${
-            tab === "ai"
-              ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-strong)] shadow-inner"
-              : "text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)]"
-          }`}
-        >
-          <SpendTraceAiLogo size={19} active={tab === "ai" || aiBusy} />
-          <span>AI</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMoreOpen((v) => !v)}
-          className={`relative flex-1 py-1.5 rounded-[22px] flex flex-col items-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-all duration-150 ${
-            isMoreActive || moreOpen
-              ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-strong)] shadow-inner"
-              : "text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)]"
-          }`}
-        >
-          <Menu size={18} />
-          <span>More</span>
-        </button>
-      </nav>
-    </>
+      </div>
+    </nav>
   );
 });

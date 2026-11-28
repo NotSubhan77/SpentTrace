@@ -25,9 +25,10 @@ import {
 
 const STORAGE_KEY = "spendtrace_mobile_vault_v1";
 const PIN_HASH_KEY = "spendtrace_mobile_pin_hash_v1";
+const GDRIVE_TOKEN_KEY = "spendtrace_mobile_gdrive_tokens_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.14";
+const APP_VERSION = "0.00.15";
 
 type OtaProgressCb = (data: { percent: number; receivedBytes: number; totalBytes: number }) => void;
 const otaProgressListeners = new Set<OtaProgressCb>();
@@ -41,12 +42,120 @@ interface CapacitorOtaPlugin {
   ) => Promise<{ remove: () => void }>;
 }
 
+interface CapacitorNativePlugin {
+  googleAuthLogin: () => Promise<{
+    accessToken: string;
+    refreshToken: string;
+    expiresAt: number;
+    id: string;
+    email: string;
+    name: string;
+    avatar: string;
+  }>;
+  cancelGoogleAuth: () => Promise<void>;
+  refreshGoogleToken: (opts: { refreshToken: string }) => Promise<{ accessToken: string; expiresAt: number }>;
+  printHtmlToPdf: (opts: { html: string; jobName: string }) => Promise<{ ok: boolean; jobName: string }>;
+  saveAndShareFile: (opts: {
+    fileName: string;
+    content: string;
+    mimeType: string;
+    share?: boolean;
+  }) => Promise<{ ok: boolean; path: string }>;
+}
+
 function getNativeOtaPlugin(): CapacitorOtaPlugin | null {
   if (typeof window === "undefined") return null;
   const cap = (window as unknown as {
     Capacitor?: { Plugins?: { SpendTraceOta?: CapacitorOtaPlugin } };
   }).Capacitor;
   return cap?.Plugins?.SpendTraceOta || null;
+}
+
+function getNativeHelperPlugin(): CapacitorNativePlugin | null {
+  if (typeof window === "undefined") return null;
+  const cap = (window as unknown as {
+    Capacitor?: { Plugins?: { SpendTraceNative?: CapacitorNativePlugin } };
+  }).Capacitor;
+  return cap?.Plugins?.SpendTraceNative || null;
+}
+
+interface MobileGoogleTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number;
+  email: string;
+}
+
+function readGoogleTokens(): MobileGoogleTokens | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(GDRIVE_TOKEN_KEY);
+    return raw ? (JSON.parse(raw) as MobileGoogleTokens) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveGoogleTokens(t: MobileGoogleTokens | null) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (!t) localStorage.removeItem(GDRIVE_TOKEN_KEY);
+    else localStorage.setItem(GDRIVE_TOKEN_KEY, JSON.stringify(t));
+  } catch {
+    // ignore
+  }
+}
+
+async function getValidMobileAccessToken(): Promise<string> {
+  const tokens = readGoogleTokens();
+  if (!tokens || (!tokens.accessToken && !tokens.refreshToken)) {
+    throw new Error("Please sign in with Google first.");
+  }
+  if (tokens.accessToken && tokens.expiresAt && Date.now() < tokens.expiresAt - 60_000) {
+    return tokens.accessToken;
+  }
+  if (tokens.refreshToken) {
+    const native = getNativeHelperPlugin();
+    if (native) {
+      const refreshed = await native.refreshGoogleToken({ refreshToken: tokens.refreshToken });
+      const updated: MobileGoogleTokens = {
+        ...tokens,
+        accessToken: refreshed.accessToken,
+        expiresAt: refreshed.expiresAt,
+      };
+      saveGoogleTokens(updated);
+      return updated.accessToken;
+    }
+  }
+  if (tokens.accessToken) return tokens.accessToken;
+  throw new Error("Google session expired. Please sign in with Google again.");
+}
+
+async function findOrCreateDriveFolder(accessToken: string): Promise<string> {
+  const q = encodeURIComponent(
+    "name='SpendTrace Backups' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+  );
+  const search = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (search.ok) {
+    const data = await search.json();
+    if (Array.isArray(data.files) && data.files.length > 0) return String(data.files[0].id);
+  }
+  const create = await fetch("https://www.googleapis.com/drive/v3/files", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: "SpendTrace Backups",
+      mimeType: "application/vnd.google-apps.folder",
+    }),
+  });
+  if (!create.ok) throw new Error(`Could not create Drive backup folder (HTTP ${create.status}).`);
+  const created = await create.json();
+  return String(created.id);
 }
 
 function compareSemver(a: string, b: string): number {
@@ -134,15 +243,9 @@ function createInitialState(): AppStatePayload {
     gdrive_token_configured: false,
     gdrive_connected: false,
     gdrive_email: "",
-    gdrive_client_configured: false,
+    gdrive_client_configured: true,
     gdrive_client_id: "",
-    auth_user: {
-      id: "local-android",
-      name: "SpendTrace Mobile",
-      email: "Offline Vault • On Device",
-      avatar: null,
-      provider: "google",
-    },
+    auth_user: null,
     pin_enabled: false,
     pin_idle_minutes: 0,
     notifications_enabled: true,
@@ -258,8 +361,8 @@ async function loadState(): Promise<AppStatePayload> {
         monthly_budgets: parsed.monthly_budgets || {},
         collection_month_budgets: parsed.collection_month_budgets || {},
       };
-      if (!loaded.auth_user) {
-        loaded.auth_user = base.auth_user;
+      if (loaded.auth_user?.id === "local-android") {
+        loaded.auth_user = null;
       }
       memoryState = loaded;
       return loaded;
@@ -316,7 +419,12 @@ async function sha256Hex(text: string): Promise<string> {
   return (h >>> 0).toString(16);
 }
 
-function downloadBlobFile(filename: string, content: string, mime: string) {
+async function downloadBlobFile(filename: string, content: string, mime: string) {
+  const native = getNativeHelperPlugin();
+  if (native) {
+    await native.saveAndShareFile({ fileName: filename, content, mimeType: mime, share: true });
+    return;
+  }
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -847,8 +955,13 @@ export const mobileBridge = {
     const s = await loadState();
     const inv = s.invoices.find((x) => x.id === invoiceId);
     if (!inv) return false;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${inv.invoice_number}</title><style>body{font-family:sans-serif;padding:24px;max-width:720px;margin:auto;}</style></head><body><h1>Invoice ${inv.invoice_number}</h1><p><strong>Client:</strong> ${inv.client_name}</p><p><strong>Total:</strong> ${s.currency}${(inv.amount / 100).toFixed(2)}</p><p><strong>Status:</strong> ${inv.status}</p><p>${inv.notes || ""}</p></body></html>`;
-    downloadBlobFile(`${inv.invoice_number || "invoice"}.html`, html, "text/html");
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${inv.invoice_number}</title><style>body{font-family:sans-serif;padding:28px;color:#0f172a;max-width:740px;margin:auto;}h1{color:#7c3aed;margin-bottom:6px;}.box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-top:16px;}</style></head><body><h1>Invoice ${inv.invoice_number}</h1><p><strong>Client:</strong> ${inv.client_name}</p><div class="box"><p><strong>Total:</strong> ${s.currency}${(inv.amount / 100).toFixed(2)}</p><p><strong>Status:</strong> ${inv.status}</p><p>${inv.notes || ""}</p></div></body></html>`;
+    const native = getNativeHelperPlugin();
+    if (native) {
+      await native.printHtmlToPdf({ html, jobName: `SpendTrace-${inv.invoice_number || "Invoice"}` });
+      return true;
+    }
+    await downloadBlobFile(`${inv.invoice_number || "invoice"}.html`, html, "text/html");
     return true;
   },
 
@@ -959,36 +1072,146 @@ export const mobileBridge = {
   openBackupFolder: async () => {},
 
   gdriveConnect: async () => {
-    throw new Error(
-      "Use Export/Import Vault or Sync with Windows PC on Android. Direct Google Drive OAuth uses Windows desktop."
-    );
+    const native = getNativeHelperPlugin();
+    if (!native) {
+      throw new Error("Native Google Sign-In requires the installed SpendTrace Android app.");
+    }
+    const res = await native.googleAuthLogin();
+    saveGoogleTokens({
+      accessToken: res.accessToken,
+      refreshToken: res.refreshToken,
+      expiresAt: res.expiresAt,
+      email: res.email,
+    });
+    const user: AuthUser = {
+      id: res.id || "google-user",
+      name: res.name || res.email,
+      email: res.email,
+      avatar: res.avatar || null,
+      provider: "google",
+    };
+    const state = await mutate((s) => ({
+      ...s,
+      auth_user: user,
+      gdrive_connected: true,
+      gdrive_token_configured: true,
+      gdrive_email: res.email,
+    }));
+    return { email: res.email, state };
   },
 
-  gdriveDisconnect: () => loadState(),
+  gdriveDisconnect: () => {
+    saveGoogleTokens(null);
+    return mutate((s) => ({
+      ...s,
+      gdrive_connected: false,
+      gdrive_token_configured: false,
+      gdrive_email: "",
+    }));
+  },
 
   uploadBackupGdrive: async () => {
-    throw new Error("Use Export Vault or Wi-Fi Sync with Windows PC on Android.");
+    const accessToken = await getValidMobileAccessToken();
+    const folderId = await findOrCreateDriveFolder(accessToken);
+    const s = await loadState();
+    const fileName = `SpendTrace-Mobile-Vault-${todayIntDate()}.json`;
+    const boundary = "spendtrace_boundary_" + Date.now();
+    const metadata = JSON.stringify({
+      name: fileName,
+      parents: [folderId],
+      mimeType: "application/json",
+    });
+    const body = [
+      `--${boundary}`,
+      "Content-Type: application/json; charset=UTF-8",
+      "",
+      metadata,
+      `--${boundary}`,
+      "Content-Type: application/json",
+      "",
+      JSON.stringify(s),
+      `--${boundary}--`,
+    ].join("\r\n");
+
+    const resp = await fetch(
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      }
+    );
+    if (!resp.ok) {
+      throw new Error(`Google Drive upload failed (HTTP ${resp.status}).`);
+    }
+    const uploaded = await resp.json();
+    const state = await mutate((cur) => ({
+      ...cur,
+      last_backup_at: new Date().toISOString(),
+    }));
+    return { fileId: String(uploaded.id || ""), fileName, state };
   },
 
   gdriveRestoreLatest: async () => {
-    throw new Error("Use Import Vault or Wi-Fi Sync with Windows PC on Android.");
+    const accessToken = await getValidMobileAccessToken();
+    const folderId = await findOrCreateDriveFolder(accessToken);
+    const q = encodeURIComponent(
+      `'${folderId}' in parents and mimeType='application/json' and trashed=false`
+    );
+    const listResp = await fetch(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=1&fields=files(id,name,modifiedTime)`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!listResp.ok) throw new Error(`Could not list Drive backups (HTTP ${listResp.status}).`);
+    const listData = await listResp.json();
+    const latest = listData?.files?.[0];
+    if (!latest) throw new Error("No SpendTrace Mobile JSON backup found in Google Drive yet.");
+
+    const dlResp = await fetch(`https://www.googleapis.com/drive/v3/files/${latest.id}?alt=media`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!dlResp.ok) throw new Error(`Could not download Drive backup (HTTP ${dlResp.status}).`);
+    const parsed = await dlResp.json();
+    const cur = await loadState();
+    const restored = await persistState({
+      ...createInitialState(),
+      ...parsed,
+      auth_user: cur.auth_user,
+      gdrive_connected: true,
+      gdrive_token_configured: true,
+      gdrive_email: cur.gdrive_email,
+    });
+    return {
+      fileName: String(latest.name || "SpendTrace-Mobile-Vault.json"),
+      modifiedTime: String(latest.modifiedTime || new Date().toISOString()),
+      state: restored,
+    };
   },
 
   authGoogleLogin: async (): Promise<{ user: AuthUser; state: AppStatePayload }> => {
-    const user: AuthUser = {
-      id: "local-android",
-      name: "SpendTrace Mobile",
-      email: "Offline Vault • On Device",
-      avatar: null,
-      provider: "google",
-    };
-    const state = await mutate((s) => ({ ...s, auth_user: user }));
-    return { user, state };
+    const res = await mobileBridge.gdriveConnect();
+    return { user: res.state.auth_user!, state: res.state };
   },
 
-  authCancelLogin: async () => true,
+  authCancelLogin: async () => {
+    const native = getNativeHelperPlugin();
+    if (native) await native.cancelGoogleAuth().catch(() => {});
+    return true;
+  },
 
-  authLogout: () => loadState(),
+  authLogout: () => {
+    saveGoogleTokens(null);
+    return mutate((s) => ({
+      ...s,
+      auth_user: null,
+      gdrive_connected: false,
+      gdrive_token_configured: false,
+      gdrive_email: "",
+    }));
+  },
 
   checkForUpdates: async (): Promise<UpdateCheckResult> => {
     let activeVer = APP_VERSION;
@@ -1415,9 +1638,32 @@ export const mobileBridge = {
   exportExecutivePdf: async (scope: "month" | "year", year: number, month: number) => {
     const s = await loadState();
     const label = scope === "year" ? `${year} Annual` : `${MONTHS_FULL[month - 1]} ${year}`;
-    const ctx = buildCompactContext(s, year, month).replace(/\n/g, "<br/>");
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>SpendTrace ${label} Report</title><style>body{font-family:sans-serif;padding:24px;color:#0f172a;}</style></head><body><h1>SpendTrace Executive Report — ${label}</h1><div>${ctx}</div></body></html>`;
-    downloadBlobFile(`SpendTrace-Report-${label.replace(/\s+/g, "-")}.html`, html, "text/html");
-    return `SpendTrace-Report-${label}.html`;
+    const start = scope === "year" ? year * 10000 + 101 : monthStartDate({ year, month });
+    const end = scope === "year" ? year * 10000 + 1231 : monthEndDate({ year, month });
+    const catMap = new Map(s.categories.map((c) => [c.id, c.name]));
+    const rows = s.expenses.filter((e) => e.date >= start && e.date <= end);
+    let totalDebits = 0;
+    let totalCredits = 0;
+    for (const r of rows) {
+      if (r.amount < 0) totalDebits += -r.amount;
+      else totalCredits += r.amount;
+    }
+    const fmt = (c: number) => `${s.currency}${(c / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const tableRows = rows
+      .map(
+        (r) =>
+          `<tr><td>${r.date}</td><td>${r.title}</td><td>${catMap.get(r.category_id) || "Other"}</td><td style="text-align:right;font-weight:700;color:${r.amount >= 0 ? "#0d9488" : "#0f172a"}">${r.amount >= 0 ? "+" : "-"}${fmt(Math.abs(r.amount))}</td></tr>`
+      )
+      .join("");
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>SpendTrace ${label} Report</title><style>body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;padding:28px;color:#0f172a;background:#fff;}h1{margin:0;color:#7c3aed;font-size:24px;}p.sub{margin:4px 0 18px;color:#64748b;font-size:13px;}.kpis{display:flex;gap:12px;margin-bottom:20px;}.kpi{flex:1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;}.kpi .lbl{font-size:11px;color:#64748b;text-transform:uppercase;}.kpi .val{font-size:18px;font-weight:800;margin-top:4px;}table{width:100%;border-collapse:collapse;font-size:12.5px;}th,td{padding:9px 8px;border-bottom:1px solid #e2e8f0;text-align:left;}th{background:#f1f5f9;font-size:11px;text-transform:uppercase;color:#475569;}</style></head><body><h1>SpendTrace Executive Report</h1><p class="sub">${label} &bull; Generated ${new Date().toLocaleDateString()}</p><div class="kpis"><div class="kpi"><div class="lbl">Total Debits</div><div class="val">${fmt(totalDebits)}</div></div><div class="kpi"><div class="lbl">Total Credits</div><div class="val" style="color:#0d9488">+${fmt(totalCredits)}</div></div><div class="kpi"><div class="lbl">Net Balance</div><div class="val">${fmt(totalCredits - totalDebits)}</div></div></div><table><thead><tr><th>Date</th><th>Title</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead><tbody>${tableRows || '<tr><td colspan="4" style="text-align:center;color:#94a3b8;padding:20px">No transactions in this period</td></tr>'}</tbody></table></body></html>`;
+
+    const jobName = `SpendTrace-${label.replace(/\s+/g, "-")}`;
+    const native = getNativeHelperPlugin();
+    if (native) {
+      await native.printHtmlToPdf({ html, jobName });
+      return `${jobName}.pdf`;
+    }
+    await downloadBlobFile(`${jobName}.html`, html, "text/html");
+    return `${jobName}.html`;
   },
 };

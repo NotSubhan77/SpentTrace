@@ -1,7 +1,7 @@
 {
-  "version": "0.00.14",
-  "notes": "SpendTrace v0.00.14 — Camera Scanner, Mobile Auto-Update & Zovio-Style Phone Link: | - Fixed Analytics calendar & Finance Hub invoice mobile UI | - Added live Camera capture inside Scan Receipt + Camera QR Scanner | - Added Live In-App Auto-Updater on Android (updates in ~2s without APK reinstall) | - Added Phone-First Windows ↔ Android QR Link & Wi-Fi Sync (Windows unlocks only when linked with Android)",
+  "version": "0.00.15",
+  "notes": "SpendTrace v0.00.15 — Mobile UX Overhaul, Native Google Auth/Drive & PDF Export: | - Added Search button beside Calendar on mobile header | - Replaced 'More' with sleek horizontal Liquid Glass slider for all 7 menus (auto-hides when keyboard opens!) | - Compacted AI page for huge chat space & clean keyboard typing | - Full-width mobile Settings buttons, clean option sliders & removed extra AI key card in Linked Devices | - Native Android Google Sign-In, Google Drive Cloud Backup/Restore & Native Save-to-PDF / File Share",
   "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz",
-  "sizeBytes": 891788,
-  "publishedAt": "2026-11-28T14:43:57.419Z"
+  "sizeBytes": 895401,
+  "publishedAt": "2026-11-28T16:50:19.082Z"
 }

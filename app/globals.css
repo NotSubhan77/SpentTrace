@@ -252,6 +252,10 @@
   display: none;
 }
 
+body.kb-open main {
+  padding-bottom: 8px !important;
+}
+
 /* Liquid Glass Primary Card — GPU-accelerated frosted surface (zero per-card backdrop-filter stalls!) */
 .m-card {
   position: relative;

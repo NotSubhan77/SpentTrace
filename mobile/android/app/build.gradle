@@ -1,14 +1,31 @@
 apply plugin: 'com.android.application'
 
+def localOauthClientId = ""
+def localOauthClientSecret = ""
+try {
+    def oauthFile = file('../../../electron/oauth.local.json')
+    if (oauthFile.exists()) {
+        def parsed = new groovy.json.JsonSlurper().parse(oauthFile)
+        def block = parsed.installed ?: parsed.web ?: parsed
+        localOauthClientId = (block.googleClientId ?: block.client_id ?: "").toString()
+        localOauthClientSecret = (block.googleClientSecret ?: block.client_secret ?: "").toString()
+    }
+} catch (Exception ignored) {}
+
 android {
     namespace "com.spendtrace.app"
     compileSdk rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig true
+    }
     defaultConfig {
         applicationId "com.spendtrace.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 15
+        versionName "0.00.15"
+        buildConfigField "String", "GOOGLE_CLIENT_ID", "\"${localOauthClientId}\""
+        buildConfigField "String", "GOOGLE_CLIENT_SECRET", "\"${localOauthClientSecret}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

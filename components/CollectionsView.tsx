@@ -387,13 +387,13 @@ export const CollectionsView = React.memo(function CollectionsView({
         </div>
       </form>
 
-      {/* 4. Dynamic Status Filter Pills + Search */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      {/* 4. Dynamic Status Filter Slider + Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="w-full sm:w-auto max-w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
           <button
             type="button"
             onClick={() => setFilter("all")}
-            className={`h-[31px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+            className={`h-[31px] px-3 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               filter === "all"
                 ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                 : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -404,7 +404,7 @@ export const CollectionsView = React.memo(function CollectionsView({
           <button
             type="button"
             onClick={() => setFilter("bought_month")}
-            className={`h-[31px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+            className={`h-[31px] px-3 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               filter === "bought_month"
                 ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                 : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -422,7 +422,7 @@ export const CollectionsView = React.memo(function CollectionsView({
                 key={st}
                 type="button"
                 onClick={() => setFilter(st)}
-                className={`h-[31px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                className={`h-[31px] px-3 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   active
                     ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                     : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -434,7 +434,7 @@ export const CollectionsView = React.memo(function CollectionsView({
           })}
         </div>
 
-        <div className="relative w-[210px]">
+        <div className="relative w-full sm:w-[210px] shrink-0">
           <Search
             size={14}
             className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"

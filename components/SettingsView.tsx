@@ -186,7 +186,6 @@ export const SettingsView = React.memo(function SettingsView({
   const [section, setSection] = useState<SettingsPageId>("general");
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
-  const [geminiKeyInput, setGeminiKeyInput] = useState(state.gemini_api_key || "");
   const isDesktop = isDesktopElectron();
 
   const [budgetStr, setBudgetStr] = useState(
@@ -311,9 +310,9 @@ export const SettingsView = React.memo(function SettingsView({
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-[232px_1fr] gap-3.5 md:gap-4 h-full min-h-0 items-stretch pb-1">
-      {/* Left Multi-Page Settings Navigation Rail — Full Height on Desktop, Horizontal Strip on Mobile */}
-      <div className="m-card p-2.5 md:p-3 md:h-full flex flex-col justify-between min-h-0">
-        <div className="flex md:block items-center gap-1.5 md:space-y-1 overflow-x-auto md:overflow-y-auto md:pr-0.5">
+      {/* Left Multi-Page Settings Navigation Rail — Full Height on Desktop, Smooth Slider on Mobile */}
+      <div className="m-card p-2 md:p-3 md:h-full flex flex-col justify-between min-h-0">
+        <div className="flex md:block items-center gap-1.5 md:space-y-1 overflow-x-auto no-scrollbar md:overflow-y-auto md:pr-0.5">
           <div className="hidden md:block px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
             Preferences
           </div>
@@ -427,7 +426,7 @@ export const SettingsView = React.memo(function SettingsView({
                   <button
                     type="button"
                     onClick={onAuthLogout}
-                    className="m-btn-secondary !h-[36px] !text-xs shrink-0"
+                    className="m-btn-secondary w-full sm:w-auto !h-[38px] sm:!h-[36px] !text-xs shrink-0"
                   >
                     <LogOut size={13} />
                     <span>Sign Out</span>
@@ -436,7 +435,7 @@ export const SettingsView = React.memo(function SettingsView({
                   <button
                     type="button"
                     onClick={onOpenLogin}
-                    className="m-btn-primary !h-[36px] !text-xs shrink-0"
+                    className="m-btn-primary w-full sm:w-auto !h-[38px] sm:!h-[36px] !text-xs shrink-0"
                   >
                     <LogIn size={13} />
                     <span>Sign in with Google</span>
@@ -445,7 +444,7 @@ export const SettingsView = React.memo(function SettingsView({
               </div>
 
               {/* Theme */}
-              <div className="m-elevated p-4 flex items-center justify-between gap-4 flex-wrap">
+              <div className="m-elevated p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div>
                   <div className="font-semibold text-[var(--text-primary)]">
                     Liquid Glass Theme
@@ -454,7 +453,7 @@ export const SettingsView = React.memo(function SettingsView({
                     Switch between Obsidian Dark Glass and Alabaster Light Glass with Violet, Indigo &amp; Rose accents
                   </div>
                 </div>
-                <div className="h-[38px] p-1 rounded-[12px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center">
+                <div className="h-[38px] p-1 rounded-[12px] bg-[var(--bg-input)] border border-[var(--border-subtle)] grid grid-cols-2 sm:inline-flex items-center w-full sm:w-auto">
                   {(
                     [
                       ["dark", "Obsidian Glass"],
@@ -477,18 +476,18 @@ export const SettingsView = React.memo(function SettingsView({
                 </div>
               </div>
 
-              {/* Currency (Auto-detected automatically on first launch; pick any to override) */}
+              {/* Currency (Horizontal Slider on Mobile, Wrapped Grid on Desktop) */}
               <div className="m-elevated p-4 space-y-3">
                 <div>
                   <div className="font-semibold text-[var(--text-primary)]">
                     Currency &amp; Formatting
                   </div>
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                    Automatically matched to your region — choose any currency below if you prefer another
+                    Automatically matched to your region — swipe to pick any currency
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
                   {GLOBAL_CURRENCIES.map((cur) => {
                     const active = state.currency === cur.symbol;
                     return (
@@ -497,7 +496,7 @@ export const SettingsView = React.memo(function SettingsView({
                         type="button"
                         onClick={() => onSetCurrency(cur.symbol)}
                         title={`${cur.name} (${cur.code})`}
-                        className={`h-[32px] px-2.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                        className={`h-[34px] px-3 rounded-full sm:rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1 ${
                           active
                             ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                             : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -512,7 +511,7 @@ export const SettingsView = React.memo(function SettingsView({
               </div>
 
               {/* Default Monthly Budget */}
-              <div className="m-elevated p-4 flex items-center justify-between gap-4 flex-wrap">
+              <div className="m-elevated p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div>
                   <div className="font-semibold text-[var(--text-primary)]">
                     Default Monthly Budget
@@ -521,12 +520,12 @@ export const SettingsView = React.memo(function SettingsView({
                     Fallback spending budget for months without a custom limit
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                   <input
                     type="text"
                     value={budgetStr}
                     onChange={(e) => setBudgetStr(e.target.value)}
-                    className="m-input w-[150px]"
+                    className="m-input w-full sm:w-[150px]"
                   />
                   <button
                     type="button"
@@ -534,7 +533,7 @@ export const SettingsView = React.memo(function SettingsView({
                       const parsed = parseMoneyInput(budgetStr);
                       if (parsed !== null && parsed >= 0) onSetDefaultBudget(parsed);
                     }}
-                    className="m-btn-primary"
+                    className="m-btn-primary w-full sm:w-auto"
                   >
                     <Check size={14} />
                     <span>Save</span>
@@ -661,7 +660,7 @@ export const SettingsView = React.memo(function SettingsView({
                 })}
               </div>
 
-              <button type="submit" className="m-btn-primary">
+              <button type="submit" className="m-btn-primary w-full sm:w-auto">
                 <Plus size={15} />
                 <span>Add Category</span>
               </button>
@@ -769,12 +768,12 @@ export const SettingsView = React.memo(function SettingsView({
                   Back up your SpendTrace SQLite vault to Google Drive — just like WhatsApp Cloud Backup
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={onBackup} className="m-btn-secondary !h-[34px] !text-xs">
+              <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+                <button type="button" onClick={onBackup} className="m-btn-secondary w-full sm:w-auto !h-[36px] !text-xs">
                   <Download size={14} />
                   <span>Export File</span>
                 </button>
-                <button type="button" onClick={onRestore} className="m-btn-secondary !h-[34px] !text-xs">
+                <button type="button" onClick={onRestore} className="m-btn-secondary w-full sm:w-auto !h-[36px] !text-xs">
                   <Upload size={14} />
                   <span>Import File</span>
                 </button>
@@ -782,8 +781,8 @@ export const SettingsView = React.memo(function SettingsView({
             </div>
 
             {/* WhatsApp-Style Backup Summary & Primary Action Card */}
-            <div className="m-elevated p-5 space-y-4">
-              <div className="flex items-start justify-between gap-4 flex-wrap">
+            <div className="m-elevated p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-[12px] bg-[var(--bg-card)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
                     <Cloud size={18} className="text-[var(--text-primary)]" />
@@ -807,12 +806,12 @@ export const SettingsView = React.memo(function SettingsView({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
                     disabled={backupBusy}
                     onClick={handleWhatsAppStyleBackup}
-                    className="m-btn-primary"
+                    className="m-btn-primary w-full sm:w-auto"
                   >
                     <CloudUpload size={15} />
                     <span>{backupBusy ? "Backing Up..." : "Back Up Now"}</span>
@@ -822,7 +821,7 @@ export const SettingsView = React.memo(function SettingsView({
                       type="button"
                       disabled={backupBusy}
                       onClick={handleGdriveRestore}
-                      className="m-btn-secondary"
+                      className="m-btn-secondary w-full sm:w-auto"
                       title="Restore your latest SpendTrace backup directly from Google Drive"
                     >
                       <CloudDownload size={15} />
@@ -833,7 +832,7 @@ export const SettingsView = React.memo(function SettingsView({
               </div>
 
               {/* Google Account Row */}
-              <div className="pt-3.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 flex-wrap">
+              <div className="pt-3.5 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="text-xs font-semibold text-[var(--text-primary)]">
                     Google Account
@@ -852,7 +851,7 @@ export const SettingsView = React.memo(function SettingsView({
                       await onGdriveDisconnect();
                       setBackupMsg("Signed out of Google Drive.");
                     }}
-                    className="m-btn-secondary !h-[34px] !text-xs"
+                    className="m-btn-secondary w-full sm:w-auto !h-[38px] sm:!h-[34px] !text-xs"
                   >
                     <Unlink size={13.5} />
                     <span>Disconnect</span>
@@ -862,7 +861,7 @@ export const SettingsView = React.memo(function SettingsView({
                     type="button"
                     disabled={gdriveConnecting}
                     onClick={handleGdriveConnect}
-                    className="m-btn-primary !h-[36px] !text-xs"
+                    className="m-btn-primary w-full sm:w-auto !h-[38px] sm:!h-[36px] !text-xs"
                   >
                     <Link2 size={14} />
                     <span>
@@ -872,12 +871,12 @@ export const SettingsView = React.memo(function SettingsView({
                 )}
               </div>
 
-              {/* Auto-Backup Frequency Row */}
+              {/* Auto-Backup Frequency Slider */}
               <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-2">
                 <div className="text-xs font-semibold text-[var(--text-primary)]">
                   Back up to Google Drive Automatically
                 </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
                   {BACKUP_CADENCES.map((c) => {
                     const active = state.auto_backup_days === c.days;
                     return (
@@ -885,7 +884,7 @@ export const SettingsView = React.memo(function SettingsView({
                         key={c.days}
                         type="button"
                         onClick={() => onSetPref("auto_backup_days", String(c.days))}
-                        className={`h-[32px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        className={`h-[32px] px-3 rounded-full sm:rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                           active
                             ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                             : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -898,28 +897,30 @@ export const SettingsView = React.memo(function SettingsView({
                 </div>
               </div>
 
-              {/* Local Snapshot Folder */}
-              <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center gap-2 flex-wrap">
-                <span className="text-[11px] text-[var(--text-muted)] font-mono truncate flex-1 min-w-[200px]">
-                  Local snapshots: {state.auto_backup_dir}
-                </span>
-                <button
-                  type="button"
-                  onClick={onOpenBackupFolder}
-                  className="m-btn-secondary !h-[30px] !px-2.5 !text-[11px]"
-                >
-                  <ExternalLink size={12} />
-                  <span>Open Folder</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onPickBackupFolder}
-                  className="m-btn-secondary !h-[30px] !px-2.5 !text-[11px]"
-                >
-                  <FolderOpen size={12} />
-                  <span>Change</span>
-                </button>
-              </div>
+              {/* Local Snapshot Folder (Desktop Only) */}
+              {isDesktop && (
+                <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] text-[var(--text-muted)] font-mono truncate flex-1 min-w-[200px]">
+                    Local snapshots: {state.auto_backup_dir}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenBackupFolder}
+                    className="m-btn-secondary !h-[30px] !px-2.5 !text-[11px]"
+                  >
+                    <ExternalLink size={12} />
+                    <span>Open Folder</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onPickBackupFolder}
+                    className="m-btn-secondary !h-[30px] !px-2.5 !text-[11px]"
+                  >
+                    <FolderOpen size={12} />
+                    <span>Change</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {backupMsg && (
@@ -929,14 +930,14 @@ export const SettingsView = React.memo(function SettingsView({
             )}
 
             {/* Danger Zone */}
-            <div className="pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 flex-wrap">
+            <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
                 <ShieldAlert size={15} className="text-[var(--red)] shrink-0" />
                 <span>
                   Permanently erase all local data (requires typing <strong>SpendTrace</strong>).
                 </span>
               </div>
-              <button type="button" onClick={onRequestResetBlank} className="m-btn-danger">
+              <button type="button" onClick={onRequestResetBlank} className="m-btn-danger w-full sm:w-auto">
                 <span>Start Fresh Blank</span>
               </button>
             </div>
@@ -999,11 +1000,11 @@ export const SettingsView = React.memo(function SettingsView({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex flex-col gap-2">
                       <button
                         type="button"
                         onClick={onOpenQrScanner}
-                        className="m-btn-primary"
+                        className="m-btn-primary w-full sm:w-auto"
                       >
                         <QrCode size={15} />
                         <span>
@@ -1012,7 +1013,7 @@ export const SettingsView = React.memo(function SettingsView({
                       </button>
 
                       {state.linked_desktop && (
-                        <>
+                        <div className="grid grid-cols-2 sm:flex items-center gap-2">
                           <button
                             type="button"
                             disabled={syncBusy}
@@ -1026,7 +1027,7 @@ export const SettingsView = React.memo(function SettingsView({
                                 setSyncBusy(false);
                               }
                             }}
-                            className="m-btn-secondary"
+                            className="m-btn-secondary w-full sm:w-auto"
                           >
                             <Wifi size={14} className={syncBusy ? "animate-pulse" : ""} />
                             <span>{syncBusy ? "Syncing..." : "Sync Now"}</span>
@@ -1038,12 +1039,12 @@ export const SettingsView = React.memo(function SettingsView({
                               await onUnlinkDevice();
                               setSyncMsg("Unlinked & locked Windows PC.");
                             }}
-                            className="m-btn-danger"
+                            className="m-btn-danger w-full sm:w-auto"
                           >
                             <Unlink size={14} />
                             <span>Unlink PC</span>
                           </button>
-                        </>
+                        </div>
                       )}
                     </div>
 
@@ -1052,40 +1053,6 @@ export const SettingsView = React.memo(function SettingsView({
                         {syncMsg}
                       </div>
                     )}
-                  </div>
-
-                  {/* Mobile AI Key (Auto-synced from Windows on Link!) */}
-                  <div className="m-elevated p-4 space-y-2.5">
-                    <div>
-                      <div className="text-[13.5px] font-bold text-[var(--text-primary)]">
-                        SpendTrace Mobile AI Engine
-                      </div>
-                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                        {state.gemini_api_key
-                          ? "Active! Automatically synced from your linked Windows SpendTrace (or custom key)."
-                          : "Link your Windows PC above to enable SpendTrace AI automatically, or paste a Gemini API key below."}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="password"
-                        value={geminiKeyInput}
-                        onChange={(e) => setGeminiKeyInput(e.target.value)}
-                        placeholder={state.gemini_api_key ? "•••••••••••• (Configured)" : "Optional Gemini API Key"}
-                        className="m-input flex-1"
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await onSetPref("gemini_api_key", geminiKeyInput.trim());
-                          setSyncMsg("Mobile AI key saved!");
-                        }}
-                        className="m-btn-secondary shrink-0"
-                      >
-                        <Check size={14} />
-                        <span>Save</span>
-                      </button>
-                    </div>
                   </div>
                 </>
               ) : (
@@ -1158,7 +1125,7 @@ export const SettingsView = React.memo(function SettingsView({
                   <button
                     type="button"
                     onClick={onLockNow}
-                    className="m-btn-primary !h-[36px] !text-xs"
+                    className="m-btn-primary w-full sm:w-auto !h-[38px] sm:!h-[36px] !text-xs"
                   >
                     <Lock size={14} />
                     <span>Lock App Now</span>
@@ -1167,7 +1134,7 @@ export const SettingsView = React.memo(function SettingsView({
               </div>
 
               {/* PIN Setup / Change / Remove Card */}
-              <div className="m-elevated p-5 space-y-4">
+              <div className="m-elevated p-4 sm:p-5 space-y-4">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
                     <Lock size={18} />
@@ -1179,12 +1146,12 @@ export const SettingsView = React.memo(function SettingsView({
                     <div className="text-xs text-[var(--text-muted)] mt-0.5">
                       {state.pin_enabled
                         ? "Your financial vault is locked on every launch. Enter a new PIN below to change it or remove protection."
-                        : "Set a 4–6 digit numeric PIN to prevent unauthorized access on shared computers."}
+                        : "Set a 4–6 digit numeric PIN to prevent unauthorized access on shared devices."}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 flex-wrap pt-1">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
                   <input
                     type="password"
                     inputMode="numeric"
@@ -1195,7 +1162,7 @@ export const SettingsView = React.memo(function SettingsView({
                       setPinMsg(null);
                     }}
                     placeholder={state.pin_enabled ? "Enter new 4–6 digit PIN" : "Enter 4–6 digit PIN"}
-                    className="m-input w-[210px]"
+                    className="m-input w-full sm:w-[210px]"
                   />
                   <button
                     type="button"
@@ -1208,7 +1175,7 @@ export const SettingsView = React.memo(function SettingsView({
                       setPinInput("");
                       setPinMsg("App Lock PIN saved securely!");
                     }}
-                    className="m-btn-primary"
+                    className="m-btn-primary w-full sm:w-auto"
                   >
                     <Check size={14} />
                     <span>{state.pin_enabled ? "Update PIN" : "Enable App Lock"}</span>
@@ -1220,7 +1187,7 @@ export const SettingsView = React.memo(function SettingsView({
                         await onClearAppPin();
                         setPinMsg("PIN protection removed.");
                       }}
-                      className="m-btn-danger"
+                      className="m-btn-danger w-full sm:w-auto"
                     >
                       <span>Remove PIN</span>
                     </button>
@@ -1234,19 +1201,19 @@ export const SettingsView = React.memo(function SettingsView({
                 )}
               </div>
 
-              {/* Idle Auto-Lock Timeout Card */}
-              <div className="m-elevated p-5 space-y-3">
+              {/* Idle Auto-Lock Timeout Slider */}
+              <div className="m-elevated p-4 sm:p-5 space-y-3">
                 <div>
                   <div className="text-[13.5px] font-bold text-[var(--text-primary)]">
                     Idle Auto-Lock Timeout
                   </div>
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
                     {state.pin_enabled
-                      ? "Automatically lock SpendTrace after a period of keyboard & mouse inactivity"
+                      ? "Automatically lock SpendTrace after a period of inactivity"
                       : "Enable a PIN above to activate automatic inactivity locking"}
                   </div>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
                   {[
                     [0, "Startup Only"],
                     [1, "1 Minute"],
@@ -1261,7 +1228,7 @@ export const SettingsView = React.memo(function SettingsView({
                         type="button"
                         disabled={!state.pin_enabled}
                         onClick={() => onSetPref("pin_idle_minutes", String(mins))}
-                        className={`h-[34px] px-3.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                        className={`h-[34px] px-3.5 rounded-full sm:rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                           active && state.pin_enabled
                             ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                             : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -1274,15 +1241,15 @@ export const SettingsView = React.memo(function SettingsView({
                 </div>
               </div>
 
-              {/* Native Windows Reminders & Budget Alerts Card */}
-              <div className="m-elevated p-5 flex items-center justify-between gap-4 flex-wrap">
+              {/* Reminders & Budget Alerts Card */}
+              <div className="m-elevated p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-[12px] bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--accent)] flex items-center justify-center shrink-0">
                     <Bell size={18} />
                   </div>
                   <div>
                     <div className="text-[13.5px] font-bold text-[var(--text-primary)]">
-                      Windows Reminders &amp; Budget Cap Alerts
+                      Reminders &amp; Budget Cap Alerts
                     </div>
                     <div className="text-xs text-[var(--text-muted)] mt-0.5">
                       Notify 2 days before Recurring Bills or Invoices are due, and when categories cross 80% or 100% cap
@@ -1294,7 +1261,7 @@ export const SettingsView = React.memo(function SettingsView({
                   onClick={() =>
                     onSetPref("notifications_enabled", state.notifications_enabled ? "0" : "1")
                   }
-                  className={`h-[36px] px-4 rounded-xl text-xs font-bold border cursor-pointer transition-colors shrink-0 ${
+                  className={`w-full sm:w-auto h-[38px] sm:h-[36px] px-4 rounded-xl text-xs font-bold border cursor-pointer transition-colors shrink-0 ${
                     state.notifications_enabled
                       ? "bg-[var(--green-soft)] border-[var(--green)]/40 text-[var(--green)]"
                       : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)]"
@@ -1367,7 +1334,7 @@ export const SettingsView = React.memo(function SettingsView({
                   type="button"
                   disabled={checkingUpdate}
                   onClick={handleCheckUpdate}
-                  className="m-btn-primary"
+                  className="m-btn-primary w-full sm:w-auto"
                 >
                   <RefreshCw size={14} className={checkingUpdate ? "animate-spin" : ""} />
                   <span>{checkingUpdate ? "Checking..." : "Check for Updates"}</span>
