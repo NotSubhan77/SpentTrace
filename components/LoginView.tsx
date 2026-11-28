@@ -74,7 +74,7 @@ export function LoginView({
       <button
         type="button"
         onClick={onToggleTheme}
-        title="Switch Ocean Glass / Glacier Mint Glass theme"
+        title="Switch Obsidian Glass / Alabaster Glass theme"
         className="fixed top-5 right-5 m-icon-btn !w-[40px] !h-[40px] !rounded-full glass-pill"
       >
         {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
@@ -85,7 +85,7 @@ export function LoginView({
         initial={{ opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.22, ease: "easeOut" }}
-        className="m-card w-full max-w-[400px] p-9 flex flex-col items-center text-center gap-6"
+        className="m-card w-full max-w-[400px] p-7 sm:p-9 flex flex-col items-center text-center gap-6"
       >
         <div className="flex flex-col items-center gap-3">
           <SpendTraceLogo size={58} />

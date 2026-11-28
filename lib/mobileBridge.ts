@@ -27,9 +27,13 @@ const STORAGE_KEY = "spendtrace_mobile_vault_v1";
 const PIN_HASH_KEY = "spendtrace_mobile_pin_hash_v1";
 const GDRIVE_TOKEN_KEY = "spendtrace_mobile_gdrive_tokens_v1";
 const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
+const LAST_ACCOUNT_EMAIL_KEY = "spendtrace_last_account_email_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.19";
+const APP_VERSION = "0.00.20";
+
+let liveSyncInFlight = false;
+let liveSyncQueued = false;
 
 function readLastSyncedHash(): string {
   try {
@@ -197,13 +201,51 @@ function computeVaultHash(s: AppStatePayload): string {
   return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
 }
 
+function dedupeStateArrays(s: AppStatePayload): AppStatePayload {
+  const seenExpId = new Set<string>();
+  const seenLinked = new Set<string>();
+  const expenses = (Array.isArray(s.expenses) ? s.expenses : []).filter((e) => {
+    if (!e || !e.id || seenExpId.has(e.id)) return false;
+    if (e.linked_item_id) {
+      if (seenLinked.has(e.linked_item_id)) return false;
+      seenLinked.add(e.linked_item_id);
+    }
+    seenExpId.add(e.id);
+    return true;
+  });
+
+  const seenInvId = new Set<string>();
+  const seenInvSig = new Set<string>();
+  const invoices = (Array.isArray(s.invoices) ? s.invoices : []).filter((inv) => {
+    if (!inv || !inv.id || seenInvId.has(inv.id)) return false;
+    const sig = `${String(inv.invoice_number || "").trim().toLowerCase()}|${String(inv.client_name || "").trim().toLowerCase()}|${Number(inv.amount || 0)}`;
+    if (seenInvSig.has(sig)) return false;
+    seenInvId.add(inv.id);
+    seenInvSig.add(sig);
+    return true;
+  });
+
+  const seenItemId = new Set<string>();
+  const seenItemSig = new Set<string>();
+  const collection_items = (Array.isArray(s.collection_items) ? s.collection_items : []).filter((it) => {
+    if (!it || !it.id || seenItemId.has(it.id)) return false;
+    const sig = `${it.collection_id}|${String(it.name || "").trim().toLowerCase()}|${Number(it.price || 0)}`;
+    if (seenItemSig.has(sig)) return false;
+    seenItemId.add(it.id);
+    seenItemSig.add(sig);
+    return true;
+  });
+
+  return { ...s, expenses, invoices, collection_items };
+}
+
 function applyRemoteSnapshot(
   local: AppStatePayload,
   remote: AppStatePayload,
   nowIso: string,
   geminiApiKey?: string
 ): AppStatePayload {
-  return {
+  return dedupeStateArrays({
     ...local,
     currency: remote.currency || local.currency,
     default_monthly_budget: remote.default_monthly_budget ?? local.default_monthly_budget,
@@ -226,7 +268,7 @@ function applyRemoteSnapshot(
     linked_desktop: local.linked_desktop
       ? { ...local.linked_desktop, lastSync: nowIso }
       : local.linked_desktop,
-  };
+  });
 }
 
 type OtaProgressCb = (data: { percent: number; receivedBytes: number; totalBytes: number }) => void;
@@ -1362,13 +1404,29 @@ export const mobileBridge = {
       avatar: res.avatar || null,
       provider: "google",
     };
-    const state = await mutate((s) => ({
-      ...s,
-      auth_user: user,
-      gdrive_connected: true,
-      gdrive_token_configured: true,
-      gdrive_email: res.email,
-    }));
+    const nextEmail = String(res.email || "").trim().toLowerCase();
+    const prevEmail =
+      typeof localStorage !== "undefined"
+        ? (localStorage.getItem(LAST_ACCOUNT_EMAIL_KEY) || "").trim().toLowerCase()
+        : "";
+    if (typeof localStorage !== "undefined" && nextEmail) {
+      localStorage.setItem(LAST_ACCOUNT_EMAIL_KEY, nextEmail);
+    }
+    // If signing in with a DIFFERENT Google account, isolate its vault cleanly instead of mixing accounts!
+    const switchingAccounts = Boolean(prevEmail && nextEmail && prevEmail !== nextEmail);
+    if (switchingAccounts) {
+      saveLastSyncedHash("");
+    }
+    const state = await mutate(
+      (s) => ({
+        ...(switchingAccounts ? createInitialState() : s),
+        auth_user: user,
+        gdrive_connected: true,
+        gdrive_token_configured: true,
+        gdrive_email: res.email,
+      }),
+      false
+    );
     return { email: res.email, state };
   },
 
@@ -1474,15 +1532,36 @@ export const mobileBridge = {
     return true;
   },
 
-  authLogout: () => {
+  authLogout: async () => {
+    const cur = await loadState();
+    const desk = cur.linked_desktop;
+    if (desk && desk.host) {
+      try {
+        await fetch(`http://${desk.host}:${desk.port}/unlink`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-SpendTrace-Token": desk.sessionToken || "",
+          },
+          body: JSON.stringify({ sessionToken: desk.sessionToken || "" }),
+        });
+      } catch {
+        // ignore if Windows PC is offline
+      }
+    }
     saveGoogleTokens(null);
-    return mutate((s) => ({
-      ...s,
-      auth_user: null,
-      gdrive_connected: false,
-      gdrive_token_configured: false,
-      gdrive_email: "",
-    }));
+    saveLastSyncedHash("");
+    return mutate(
+      (s) => ({
+        ...s,
+        auth_user: null,
+        gdrive_connected: false,
+        gdrive_token_configured: false,
+        gdrive_email: "",
+        linked_desktop: null,
+      }),
+      false
+    );
   },
 
   checkForUpdates: async (): Promise<UpdateCheckResult> => {
@@ -1714,9 +1793,17 @@ export const mobileBridge = {
     direction?: "pulled" | "pushed";
     state?: AppStatePayload;
   }> => {
+    if (liveSyncInFlight) {
+      liveSyncQueued = true;
+      return { changed: false };
+    }
+    liveSyncInFlight = true;
+    liveSyncQueued = false;
+
     const cur = await loadState();
     const desk = cur.linked_desktop;
-    if (!desk || !desk.host || !desk.sessionToken) {
+    if (!cur.auth_user || !desk || !desk.host || !desk.sessionToken) {
+      liveSyncInFlight = false;
       return { changed: false };
     }
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -1816,6 +1903,11 @@ export const mobileBridge = {
       return { changed: false };
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
+      liveSyncInFlight = false;
+      if (liveSyncQueued) {
+        liveSyncQueued = false;
+        scheduleBackgroundPush();
+      }
     }
   },
 

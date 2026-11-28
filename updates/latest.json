@@ -1,7 +1,7 @@
 {
-  "version": "0.00.19",
-  "notes": "v0.00.19: Real-time bidirectional PC <-> Phone live sync (1.5s auto-pull + instant push for invoices, expenses, lists & deletes) + bulletproof zero-lock Live OTA updater.",
-  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v0.00.19/updates/bundle.json.gz",
-  "sizeBytes": 913358,
-  "publishedAt": "2026-11-28T17:54:29.580Z"
+  "version": "0.00.20",
+  "notes": "v0.00.20: Mobile Sign Out now immediately returns to Google Sign-In screen (hiding all data & locking PC), plus complete zero-duplicate LAN sync & global sync mutex.",
+  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v0.00.20/updates/bundle.json.gz",
+  "sizeBytes": 917338,
+  "publishedAt": "2026-11-28T18:08:02.886Z"
 }

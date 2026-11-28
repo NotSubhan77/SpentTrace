@@ -221,6 +221,108 @@ function applyPrefsFromIncoming(db, incoming) {
 }
 
 /**
+ * Direct SQL upsert for v2_collection_items WITHOUT triggering syncLinkedExpenseForItem(),
+ * so LAN sync never spawns duplicate expenses with fresh random UUIDs!
+ */
+function rawUpsertCollectionItem(db, it) {
+  db.conn
+    .prepare(
+      `INSERT INTO v2_collection_items(id, collection_id, name, price, subtitle, notes, status, purchased_month, purchased_date)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         collection_id=excluded.collection_id, name=excluded.name, price=excluded.price,
+         subtitle=excluded.subtitle, notes=excluded.notes, status=excluded.status,
+         purchased_month=excluded.purchased_month, purchased_date=excluded.purchased_date`
+    )
+    .run(
+      it.id,
+      it.collection_id,
+      it.name,
+      Math.trunc(it.price || 0),
+      it.subtitle || "",
+      it.notes || "",
+      String(it.status || "Wishlist").trim(),
+      it.purchased_month ?? null,
+      it.purchased_date == null ? null : Math.trunc(it.purchased_date)
+    );
+}
+
+/**
+ * Removes accidental sync duplicates in SQLite (e.g. duplicate linked_item_id expenses,
+ * duplicate invoices with same number+client+amount, duplicate collections/accounts by name).
+ */
+function dedupeDb(db) {
+  try {
+    // 1. Only 1 expense allowed per linked_item_id
+    const exps = db.getExpenses();
+    const seenLinked = new Set();
+    for (const e of exps) {
+      if (e.linked_item_id) {
+        if (seenLinked.has(e.linked_item_id)) {
+          db.conn.prepare("DELETE FROM v2_expenses WHERE id = ?").run(e.id);
+        } else {
+          seenLinked.add(e.linked_item_id);
+        }
+      }
+    }
+
+    // 2. Deduplicate invoices with identical invoice_number + client_name + amount
+    const invs = db.getInvoices();
+    const seenInv = new Set();
+    for (const inv of invs) {
+      const k = `${String(inv.invoice_number || "").trim().toLowerCase()}|${String(inv.client_name || "").trim().toLowerCase()}|${Number(inv.amount || 0)}`;
+      if (seenInv.has(k)) {
+        db.conn.prepare("DELETE FROM v2_invoices WHERE id = ?").run(inv.id);
+      } else {
+        seenInv.add(k);
+      }
+    }
+
+    // 3. Deduplicate collection items with identical collection_id + name + price
+    const items = db.getCollectionItems();
+    const seenItem = new Set();
+    for (const it of items) {
+      const k = `${it.collection_id}|${String(it.name || "").trim().toLowerCase()}|${Number(it.price || 0)}`;
+      if (seenItem.has(k)) {
+        db.conn.prepare("DELETE FROM v2_collection_items WHERE id = ?").run(it.id);
+      } else {
+        seenItem.add(k);
+      }
+    }
+
+    // 4. Deduplicate collections by lowercase name (remap items before deleting dup)
+    const cols = db.getCollections();
+    const seenCols = new Map();
+    for (const c of cols) {
+      const k = String(c.name || "").trim().toLowerCase();
+      if (seenCols.has(k)) {
+        const keepId = seenCols.get(k);
+        db.conn.prepare("UPDATE v2_collection_items SET collection_id = ? WHERE collection_id = ?").run(keepId, c.id);
+        db.conn.prepare("DELETE FROM v2_collections WHERE id = ?").run(c.id);
+      } else {
+        seenCols.set(k, c.id);
+      }
+    }
+
+    // 5. Deduplicate accounts by lowercase name (remap expenses before deleting dup)
+    const accs = db.getAccounts();
+    const seenAccs = new Map();
+    for (const a of accs) {
+      const k = String(a.name || "").trim().toLowerCase();
+      if (seenAccs.has(k)) {
+        const keepId = seenAccs.get(k);
+        db.conn.prepare("UPDATE v2_expenses SET account_id = ? WHERE account_id = ?").run(keepId, a.id);
+        db.conn.prepare("DELETE FROM v2_accounts WHERE id = ?").run(a.id);
+      } else {
+        seenAccs.set(k, a.id);
+      }
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+/**
  * Authoritative snapshot push (used when Phone mutated strictly after last sync, so creates + edits + deletes all sync!).
  */
 function replaceVaultInDb(db, incoming) {
@@ -272,7 +374,7 @@ function replaceVaultInDb(db, incoming) {
     syncTable(
       incoming.collection_items,
       () => db.getCollectionItems(),
-      (i) => db.upsertCollectionItem(i),
+      (i) => rawUpsertCollectionItem(db, i),
       (id) => db.conn.prepare("DELETE FROM v2_collection_items WHERE id = ?").run(id)
     );
 
@@ -330,6 +432,7 @@ function replaceVaultInDb(db, incoming) {
       }
     }
 
+    dedupeDb(db);
     db.conn.exec("COMMIT");
   } catch (err) {
     try { db.conn.exec("ROLLBACK"); } catch { /* ignore */ }
@@ -338,35 +441,122 @@ function replaceVaultInDb(db, incoming) {
 }
 
 /**
- * Union-upsert merge (used on initial QR pairing or when both devices edited while offline).
+ * Smart deduplicating union-upsert merge (used on initial QR pairing or when both devices edited offline).
+ * Prevents duplicate categories, accounts, collections, items, invoices, and linked expenses across UUIDs!
  */
 function mergeVaultIntoDb(db, incoming) {
   if (!incoming || typeof incoming !== "object") return;
   const cur = db.buildStatePayload();
 
+  // Categories: map by lowercase name to prevent duplicates
+  const catIdRemap = new Map();
   if (Array.isArray(incoming.categories)) {
-    const existingNames = new Set(cur.categories.map((c) => c.name.toLowerCase()));
-    const existingIds = new Set(cur.categories.map((c) => c.id));
+    const byName = new Map(cur.categories.map((c) => [c.name.trim().toLowerCase(), c.id]));
+    const byId = new Set(cur.categories.map((c) => c.id));
     for (const c of incoming.categories) {
-      if (c && c.id && c.name && (existingIds.has(c.id) || !existingNames.has(c.name.toLowerCase()))) {
+      if (!c || !c.id || !c.name) continue;
+      const k = c.name.trim().toLowerCase();
+      if (byId.has(c.id)) {
         try { db.upsertCategory(c); } catch { /* ignore */ }
+      } else if (byName.has(k)) {
+        catIdRemap.set(c.id, byName.get(k));
+      } else {
+        try { db.upsertCategory(c); byName.set(k, c.id); } catch { /* ignore */ }
       }
     }
   }
 
+  // Accounts: map by lowercase name
+  const accIdRemap = new Map();
   if (Array.isArray(incoming.accounts)) {
+    const byName = new Map(cur.accounts.map((a) => [a.name.trim().toLowerCase(), a.id]));
+    const byId = new Set(cur.accounts.map((a) => a.id));
     for (const a of incoming.accounts) {
-      if (a && a.id && a.name) {
+      if (!a || !a.id || !a.name) continue;
+      const k = a.name.trim().toLowerCase();
+      if (byId.has(a.id)) {
         try { db.upsertAccount(a); } catch { /* ignore */ }
+      } else if (byName.has(k)) {
+        accIdRemap.set(a.id, byName.get(k));
+      } else {
+        try { db.upsertAccount(a); byName.set(k, a.id); } catch { /* ignore */ }
       }
     }
   }
 
-  if (Array.isArray(incoming.expenses)) {
-    for (const e of incoming.expenses) {
-      if (e && e.id && e.title) {
-        try { db.upsertExpense(e); } catch { /* ignore */ }
+  // Collections: map by lowercase name (prevents duplicate Game Library / Studio Equipment across presets!)
+  const colIdRemap = new Map();
+  if (Array.isArray(incoming.collections)) {
+    const byName = new Map(cur.collections.map((c) => [c.name.trim().toLowerCase(), c.id]));
+    const byId = new Set(cur.collections.map((c) => c.id));
+    for (const c of incoming.collections) {
+      if (!c || !c.id || !c.name) continue;
+      const k = c.name.trim().toLowerCase();
+      const remappedCat = catIdRemap.get(c.default_category_id) || c.default_category_id;
+      if (byId.has(c.id)) {
+        try { db.upsertCollection({ ...c, default_category_id: remappedCat }); } catch { /* ignore */ }
+      } else if (byName.has(k)) {
+        colIdRemap.set(c.id, byName.get(k));
+      } else {
+        try {
+          db.upsertCollection({ ...c, default_category_id: remappedCat });
+          byName.set(k, c.id);
+        } catch { /* ignore */ }
       }
+    }
+  }
+
+  // Collection items: raw SQL upsert (NO side-effect duplicate expense!) + dedupe by (collection_id, name, price)
+  if (Array.isArray(incoming.collection_items)) {
+    const existingKeys = new Set(
+      cur.collection_items.map((i) => `${i.collection_id}|${i.name.trim().toLowerCase()}|${Number(i.price || 0)}`)
+    );
+    const byId = new Set(cur.collection_items.map((i) => i.id));
+    for (const i of incoming.collection_items) {
+      if (!i || !i.id || !i.name) continue;
+      const cid = colIdRemap.get(i.collection_id) || i.collection_id;
+      const k = `${cid}|${i.name.trim().toLowerCase()}|${Number(i.price || 0)}`;
+      if (byId.has(i.id) || !existingKeys.has(k)) {
+        try {
+          rawUpsertCollectionItem(db, { ...i, collection_id: cid });
+          existingKeys.add(k);
+        } catch { /* ignore */ }
+      }
+    }
+  }
+
+  // Expenses: dedupe by linked_item_id AND exact (date, amount, title, notes)
+  if (Array.isArray(incoming.expenses)) {
+    const byId = new Set(cur.expenses.map((e) => e.id));
+    const existingLinked = new Set(cur.expenses.filter((e) => e.linked_item_id).map((e) => e.linked_item_id));
+    const existingSigs = new Set(
+      cur.expenses.map(
+        (e) => `${Number(e.date)}|${Number(e.amount)}|${String(e.title || "").trim().toLowerCase()}|${String(e.notes || "").trim().toLowerCase()}`
+      )
+    );
+    for (const e of incoming.expenses) {
+      if (!e || !e.id || !e.title) continue;
+      const remapped = {
+        ...e,
+        category_id: catIdRemap.get(e.category_id) || e.category_id,
+        account_id: accIdRemap.get(e.account_id) || e.account_id,
+      };
+      if (byId.has(remapped.id)) {
+        try { db.upsertExpense(remapped); } catch { /* ignore */ }
+        continue;
+      }
+      if (remapped.linked_item_id && existingLinked.has(remapped.linked_item_id)) {
+        continue;
+      }
+      const sig = `${Number(remapped.date)}|${Number(remapped.amount)}|${String(remapped.title || "").trim().toLowerCase()}|${String(remapped.notes || "").trim().toLowerCase()}`;
+      if (existingSigs.has(sig)) {
+        continue;
+      }
+      try {
+        db.upsertExpense(remapped);
+        if (remapped.linked_item_id) existingLinked.add(remapped.linked_item_id);
+        existingSigs.add(sig);
+      } catch { /* ignore */ }
     }
   }
 
@@ -378,62 +568,76 @@ function mergeVaultIntoDb(db, incoming) {
     }
   }
 
-  if (Array.isArray(incoming.collections)) {
-    for (const c of incoming.collections) {
-      if (c && c.id && c.name) {
-        try { db.upsertCollection(c); } catch { /* ignore */ }
-      }
-    }
-  }
-
-  if (Array.isArray(incoming.collection_items)) {
-    for (const i of incoming.collection_items) {
-      if (i && i.id && i.name) {
-        try { db.upsertCollectionItem(i); } catch { /* ignore */ }
-      }
-    }
-  }
-
   if (incoming.collection_month_budgets && typeof incoming.collection_month_budgets === "object") {
     for (const [key, cents] of Object.entries(incoming.collection_month_budgets)) {
-      const [colId, ym] = String(key).split("|");
+      const [rawColId, ym] = String(key).split("|");
+      const colId = colIdRemap.get(rawColId) || rawColId;
       if (colId && ym && typeof cents === "number" && cents >= 0) {
         try { db.setCollectionMonthBudget(colId, ym, cents); } catch { /* ignore */ }
       }
     }
   }
 
+  // Goals: dedupe by lowercase name
   if (Array.isArray(incoming.goals)) {
+    const byId = new Set(cur.goals.map((g) => g.id));
+    const byName = new Set(cur.goals.map((g) => g.name.trim().toLowerCase()));
     for (const g of incoming.goals) {
-      if (g && g.id && g.name) {
-        try { db.upsertGoal(g); } catch { /* ignore */ }
+      if (!g || !g.id || !g.name) continue;
+      const k = g.name.trim().toLowerCase();
+      if (byId.has(g.id) || !byName.has(k)) {
+        try { db.upsertGoal(g); byName.add(k); } catch { /* ignore */ }
       }
     }
   }
 
+  // Subscriptions: dedupe by (name, amount, billing_day)
   if (Array.isArray(incoming.subscriptions)) {
+    const byId = new Set(cur.subscriptions.map((s) => s.id));
+    const sigs = new Set(cur.subscriptions.map((s) => `${s.name.trim().toLowerCase()}|${Number(s.amount)}|${Number(s.billing_day)}`));
     for (const s of incoming.subscriptions) {
-      if (s && s.id && s.name) {
-        try { db.upsertSubscription(s); } catch { /* ignore */ }
+      if (!s || !s.id || !s.name) continue;
+      const k = `${s.name.trim().toLowerCase()}|${Number(s.amount)}|${Number(s.billing_day)}`;
+      if (byId.has(s.id) || !sigs.has(k)) {
+        try {
+          db.upsertSubscription({ ...s, category_id: catIdRemap.get(s.category_id) || s.category_id });
+          sigs.add(k);
+        } catch { /* ignore */ }
       }
     }
   }
 
+  // Invoices: dedupe by (invoice_number, client_name, amount)
   if (Array.isArray(incoming.invoices)) {
+    const byId = new Set(cur.invoices.map((inv) => inv.id));
+    const sigs = new Set(
+      cur.invoices.map(
+        (inv) => `${String(inv.invoice_number || "").trim().toLowerCase()}|${String(inv.client_name || "").trim().toLowerCase()}|${Number(inv.amount || 0)}`
+      )
+    );
     for (const inv of incoming.invoices) {
-      if (inv && inv.id) {
-        try { db.upsertInvoice(inv); } catch { /* ignore */ }
+      if (!inv || !inv.id) continue;
+      const k = `${String(inv.invoice_number || "").trim().toLowerCase()}|${String(inv.client_name || "").trim().toLowerCase()}|${Number(inv.amount || 0)}`;
+      if (byId.has(inv.id) || !sigs.has(k)) {
+        try { db.upsertInvoice(inv); sigs.add(k); } catch { /* ignore */ }
       }
     }
   }
 
+  // IOUs: dedupe by (person, direction, amount, date)
   if (Array.isArray(incoming.ious)) {
+    const byId = new Set(cur.ious.map((x) => x.id));
+    const sigs = new Set(cur.ious.map((x) => `${x.person.trim().toLowerCase()}|${x.direction}|${Number(x.amount)}|${Number(x.date)}`));
     for (const x of incoming.ious) {
-      if (x && x.id && x.person) {
-        try { db.upsertIou(x); } catch { /* ignore */ }
+      if (!x || !x.id || !x.person) continue;
+      const k = `${x.person.trim().toLowerCase()}|${x.direction}|${Number(x.amount)}|${Number(x.date)}`;
+      if (byId.has(x.id) || !sigs.has(k)) {
+        try { db.upsertIou(x); sigs.add(k); } catch { /* ignore */ }
       }
     }
   }
+
+  dedupeDb(db);
 }
 
 class LanSyncServer {

@@ -440,21 +440,20 @@ export default function SpendTraceApp() {
   // Zovio-style Phone-First Gate: Windows ONLY opens once linked with Android phone via QR code!
   const needsPhoneLinkGate = Boolean(hasDesktopLanHost && state && !state.linked_phone);
   // Desktop NEVER shows Google Sign-In — Windows uses QR Phone Linking exclusively!
-  // On Android mobile, allow offline-first access unless user taps "Sign in with Google".
-  const shouldShowLogin = Boolean(!isDesktop && state && showLoginOverride);
+  // Android Mobile gates on Google Sign-In: signing out immediately returns to LoginView & hides all data!
+  const shouldShowLogin = Boolean(!isDesktop && state && (!state.auth_user || showLoginOverride));
 
   // Real-time Bidirectional PC ↔ Phone Live Sync (every 1.5s + instant on focus/visibility):
   // Pulls PC creates/edits/deletes onto Phone, pushes Phone mutations to PC, and detects Desktop unlinks live!
   const linkedDesktopHost = state?.linked_desktop?.host ?? null;
   const linkedDesktopPort = state?.linked_desktop?.port ?? null;
   const linkedDesktopToken = state?.linked_desktop?.sessionToken ?? null;
+  const mobileSignedIn = Boolean(state?.auth_user);
   useEffect(() => {
-    if (isDesktop || !linkedDesktopHost || !linkedDesktopPort || !linkedDesktopToken) return;
+    if (isDesktop || !mobileSignedIn || !linkedDesktopHost || !linkedDesktopPort || !linkedDesktopToken) return;
     let cancelled = false;
-    let inFlight = false;
     const syncNow = async () => {
-      if (cancelled || inFlight) return;
-      inFlight = true;
+      if (cancelled) return;
       try {
         const res = await api.liveSyncTick();
         if (!cancelled && res.changed && res.state) {
@@ -462,8 +461,6 @@ export default function SpendTraceApp() {
         }
       } catch {
         // ignore transient network errors
-      } finally {
-        inFlight = false;
       }
     };
     syncNow();
@@ -479,7 +476,7 @@ export default function SpendTraceApp() {
       window.removeEventListener("focus", onResume);
       document.removeEventListener("visibilitychange", onResume);
     };
-  }, [isDesktop, linkedDesktopHost, linkedDesktopPort, linkedDesktopToken, applyNewState]);
+  }, [isDesktop, mobileSignedIn, linkedDesktopHost, linkedDesktopPort, linkedDesktopToken, applyNewState]);
 
   return (
     <div className="relative h-[100dvh] w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
@@ -488,7 +485,7 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.19"}
+          appVersion={state.app_version || "0.00.20"}
           availableUpdate={availableUpdate}
           onOpenUpdate={() => availableUpdate && setPendingUpdate(availableUpdate)}
           onToggleTheme={() =>
@@ -510,7 +507,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.19"}
+          appVersion={state.app_version || "0.00.20"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -546,7 +543,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.19"}
+            appVersion={state.app_version || "0.00.20"}
             authUser={state.auth_user}
             isDesktop={isDesktop}
             linkedPhone={state.linked_phone ?? null}
