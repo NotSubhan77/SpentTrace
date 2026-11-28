@@ -68,6 +68,9 @@ const {
   loginWithGoogle,
   cancelGoogleLogin,
 } = loadHotModule("googleAuth.js");
+const { LanSyncServer } = loadHotModule("lanSync.js");
+
+let lanServer = null;
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -1159,6 +1162,32 @@ function registerIpc() {
     await shell.openPath(res.filePath);
     return res.filePath;
   });
+
+  // ---- Phone-First LAN QR Pairing & Sync (Zovio-style Windows Companion Gate) ----
+  ipcMain.handle("lan_get_pair_info", async () => {
+    if (!lanServer) throw new Error("LAN Pairing Server not initialized.");
+    return lanServer.start();
+  });
+
+  ipcMain.handle("lan_rotate_pair_info", async () => {
+    if (!lanServer) throw new Error("LAN Pairing Server not initialized.");
+    await lanServer.start();
+    return lanServer.rotatePairingSession();
+  });
+
+  ipcMain.handle("lan_unlink_phone", async () => {
+    db.setPref("linked_phone_id", "");
+    db.setPref("linked_phone_name", "");
+    db.setPref("linked_phone_token", "");
+    db.setPref("linked_phone_at", "");
+    db.setPref("linked_phone_last_sync", "");
+    if (lanServer) lanServer.rotatePairingSession();
+    const nextState = db.buildStatePayload();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("phone_link_changed", nextState);
+    }
+    return nextState;
+  });
 }
 
 // ---- Feature #5: Native Windows Reminders & Category Budget Alerts ----
@@ -1288,6 +1317,18 @@ app.whenReady().then(() => {
 
   registerProtocol();
   registerIpc();
+
+  lanServer = new LanSyncServer(
+    db,
+    (nextState) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("phone_link_changed", nextState);
+      }
+    },
+    () => getPublisherConfig().geminiApiKey || db.getPref("gemini_api_key") || ""
+  );
+  lanServer.start().catch(() => {});
+
   createWindow();
 
   // Defer background backup & bill reminder checks after boot so startup stays instant

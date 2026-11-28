@@ -207,6 +207,32 @@ export interface ExchangeRateResult {
   live: boolean;
 }
 
+export interface LanPairInfo {
+  ip: string;
+  port: number;
+  code: string;
+  token: string;
+  deviceName: string;
+  qrPayload: string;
+  url: string;
+}
+
+export interface LinkedPhoneInfo {
+  id: string;
+  name: string;
+  linkedAt: string;
+  lastSync: string;
+}
+
+export interface LinkedDesktopInfo {
+  host: string;
+  port: number;
+  name: string;
+  sessionToken: string;
+  linkedAt: string;
+  lastSync: string;
+}
+
 export interface AppStatePayload {
   app_version: string;
   update_repo: string;
@@ -232,6 +258,8 @@ export interface AppStatePayload {
   pin_enabled: boolean;
   pin_idle_minutes: number;
   notifications_enabled: boolean;
+  linked_phone?: LinkedPhoneInfo | null;
+  linked_desktop?: LinkedDesktopInfo | null;
   gemini_api_key: string;
   installed_presets: string[];
   categories: Category[];

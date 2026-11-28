@@ -464,14 +464,14 @@ export const HubView = React.memo(function HubView({
 
   return (
     <div className="space-y-4 pb-16">
-      {/* Sub-tab Segmented Bar + Executive PDF Export Actions */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="h-[42px] p-1 rounded-[14px] glass-pill inline-flex items-center gap-1 flex-wrap">
+      {/* Sub-tab Segmented Bar (Single Horizontal Scroll Row — ZERO overlap on mobile!) + Executive PDF Actions */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar p-1 rounded-[14px] glass-pill flex items-center gap-1 flex-nowrap">
           {(
             [
-              ["invoices", "Pro Invoices", FileText],
+              ["invoices", "Invoices", FileText],
               ["tax_pnl", "P&L & Tax", Scale],
-              ["accounts_calc", "Wallets & Calc", Calculator],
+              ["accounts_calc", "Wallets", Calculator],
               ["people_ious", "People & IOUs", Users],
             ] as [HubTab, string, React.ComponentType<{ size?: number }>][]
           ).map(([id, label, Icon]) => {
@@ -481,24 +481,24 @@ export const HubView = React.memo(function HubView({
                 key={id}
                 type="button"
                 onClick={() => setSubTab(id)}
-                className={`h-full px-3.5 rounded-[10px] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                className={`h-[34px] px-3 sm:px-3.5 rounded-[10px] text-xs font-semibold inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   active
                     ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Icon size={14} />
+                <Icon size={13.5} />
                 <span>{label}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onExportPdf("month")}
-            className="m-btn-secondary !h-[36px] !text-xs"
+            className="m-btn-secondary !h-[34px] !text-xs whitespace-nowrap"
             title="Export Branded Monthly Executive PDF Report"
           >
             <Download size={13} />
@@ -507,11 +507,11 @@ export const HubView = React.memo(function HubView({
           <button
             type="button"
             onClick={() => onExportPdf("year")}
-            className="m-btn-secondary !h-[36px] !text-xs"
+            className="m-btn-secondary !h-[34px] !text-xs whitespace-nowrap"
             title="Export Full-Year Executive PDF Report"
           >
             <FileText size={13} />
-            <span>{activeMonth.year} Annual PDF</span>
+            <span>{activeMonth.year} PDF</span>
           </button>
         </div>
       </div>
@@ -519,35 +519,35 @@ export const HubView = React.memo(function HubView({
       {/* TAB 1: PRO MULTI-SECTOR INVOICE GENERATOR */}
       {subTab === "invoices" && (
         <div className="space-y-3.5">
-          {/* KPI Summary */}
-          <div className="grid grid-cols-3 gap-3.5 items-stretch">
-            <div className="m-card p-5 h-[112px] flex flex-col justify-between">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">
+          {/* KPI Summary (2+1 compact grid on mobile, 3-col on desktop) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch">
+            <div className="m-card p-3.5 sm:p-5 min-h-[96px] sm:h-[112px] flex flex-col justify-between">
+              <span className="text-[11.5px] sm:text-xs font-medium text-[var(--text-secondary)]">
                 Total Invoiced
               </span>
-              <span className="text-2xl font-bold">
+              <span className="text-[19px] sm:text-2xl font-bold truncate">
                 {formatMoney(totalInvoiced, state.currency, state.privacy_mode)}
               </span>
               <span className="text-[11px] text-[var(--text-muted)]">
                 {state.invoices.length} invoice(s)
               </span>
             </div>
-            <div className="m-card p-5 h-[112px] flex flex-col justify-between">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">
+            <div className="m-card p-3.5 sm:p-5 min-h-[96px] sm:h-[112px] flex flex-col justify-between">
+              <span className="text-[11.5px] sm:text-xs font-medium text-[var(--text-secondary)]">
                 Collected (Paid)
               </span>
-              <span className="text-2xl font-bold">
+              <span className="text-[19px] sm:text-2xl font-bold truncate">
                 {formatMoney(totalCollected, state.currency, state.privacy_mode)}
               </span>
-              <span className="text-[11px] text-[var(--text-muted)]">
+              <span className="text-[11px] text-[var(--text-muted)] truncate">
                 Auto-synced to Credits
               </span>
             </div>
-            <div className="m-card p-5 h-[112px] flex flex-col justify-between">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">
+            <div className="col-span-2 sm:col-span-1 m-card p-3.5 sm:p-5 min-h-[96px] sm:h-[112px] flex flex-col justify-between">
+              <span className="text-[11.5px] sm:text-xs font-medium text-[var(--text-secondary)]">
                 Outstanding Receivables
               </span>
-              <span className="text-2xl font-bold">
+              <span className="text-[19px] sm:text-2xl font-bold truncate">
                 {formatMoney(totalOutstanding, state.currency, state.privacy_mode)}
               </span>
               <span className="text-[11px] text-[var(--text-muted)]">Awaiting settlement</span>
@@ -586,7 +586,7 @@ export const HubView = React.memo(function HubView({
             {showBizProfile && (
               <form
                 onSubmit={handleSaveBizProfile}
-                className="grid grid-cols-4 gap-2.5 pt-3.5 mt-3 border-t border-[var(--border-subtle)]"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3.5 mt-3 border-t border-[var(--border-subtle)]"
               >
                 <input
                   type="text"
@@ -645,7 +645,7 @@ export const HubView = React.memo(function HubView({
             </div>
 
             {/* Client & Meta Grid */}
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <input
                 type="text"
                 value={invClient}
@@ -676,7 +676,7 @@ export const HubView = React.memo(function HubView({
               />
             </div>
 
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <input
                 type="text"
                 value={invClientAddr}
@@ -745,7 +745,7 @@ export const HubView = React.memo(function HubView({
                   return (
                     <div
                       key={line.id}
-                      className="grid grid-cols-[1fr_80px_130px_120px_34px] gap-2 items-center"
+                      className="grid grid-cols-[1fr_1fr_auto_auto] md:grid-cols-[1fr_80px_130px_120px_34px] gap-2 items-center"
                     >
                       <input
                         type="text"
@@ -757,8 +757,8 @@ export const HubView = React.memo(function HubView({
                             )
                           )
                         }
-                        placeholder="Service, product, consultation, hours..."
-                        className="m-input !h-[35px]"
+                        placeholder="Service, product, consultation..."
+                        className="m-input !h-[35px] col-span-4 md:col-span-1 w-full"
                       />
                       <input
                         type="number"
@@ -771,7 +771,7 @@ export const HubView = React.memo(function HubView({
                           )
                         }
                         placeholder="Qty"
-                        className="m-input !h-[35px] text-center"
+                        className="m-input !h-[35px] text-center w-full"
                       />
                       <input
                         type="text"
@@ -784,9 +784,9 @@ export const HubView = React.memo(function HubView({
                           )
                         }
                         placeholder="Unit Rate"
-                        className="m-input !h-[35px]"
+                        className="m-input !h-[35px] w-full"
                       />
-                      <div className="text-right text-xs font-bold text-[var(--text-primary)] pr-1">
+                      <div className="text-right text-xs font-bold text-[var(--text-primary)] pr-1 whitespace-nowrap">
                         {formatMoney(rowTotal, state.currency, state.privacy_mode)}
                       </div>
                       <button
@@ -795,7 +795,7 @@ export const HubView = React.memo(function HubView({
                         onClick={() =>
                           setInvLines((prev) => prev.filter((_, i) => i !== idx))
                         }
-                        className="m-icon-btn !w-[34px] !h-[34px] hover:!text-[var(--red)] disabled:opacity-30"
+                        className="m-icon-btn !w-[34px] !h-[34px] hover:!text-[var(--red)] disabled:opacity-30 shrink-0"
                         title="Remove row"
                       >
                         <Trash2 size={14} />
@@ -807,7 +807,7 @@ export const HubView = React.memo(function HubView({
             </div>
 
             {/* Bottom Summary: Tax/GST, Discount, Terms, & Live Grand Total */}
-            <div className="grid grid-cols-[1.35fr_1fr] gap-4 items-start">
+            <div className="grid grid-cols-1 md:grid-cols-[1.35fr_1fr] gap-4 items-start">
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
@@ -1047,7 +1047,7 @@ export const HubView = React.memo(function HubView({
             </button>
           </div>
 
-          <div className="grid grid-cols-4 gap-3 items-stretch">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-stretch">
             <div className="m-card p-4 h-[112px] flex flex-col justify-between">
               <span className="text-xs text-[var(--text-secondary)]">
                 Gross Revenue ({scopeLabel})
@@ -1094,7 +1094,7 @@ export const HubView = React.memo(function HubView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3.5 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
             <div className="m-card p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-[15px] font-bold">Tax Reserve Estimator</h3>
@@ -1195,7 +1195,7 @@ export const HubView = React.memo(function HubView({
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
               {accountBalances.map((acc) => (
                 <div
                   key={acc.id}
@@ -1350,7 +1350,7 @@ export const HubView = React.memo(function HubView({
           </div>
 
           {/* 4 Symmetric Cross-Industry Calculators (2x2 Grid) */}
-          <div className="grid grid-cols-2 gap-3.5 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
             <div className="m-card p-5 flex flex-col justify-between min-h-[268px]">
               <div className="space-y-2.5">
                 <h3 className="text-[14.5px] font-bold">Expense &amp; Bill Splitter</h3>
@@ -1639,7 +1639,7 @@ export const HubView = React.memo(function HubView({
 
         return (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-3.5 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-stretch">
               <div className="m-card p-5 h-[112px] flex flex-col justify-between">
                 <span className="text-xs font-medium text-[var(--text-secondary)]">
                   Owed to You (Lent)

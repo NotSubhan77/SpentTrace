@@ -1,7 +1,7 @@
 {
-  "version": "0.00.13",
-  "notes": "SpendTrace v0.00.13 — Ultra-Fast Performance, App Lock Tab & Credit Scanner Fix: | - Instant (<50ms) tab switching between Dashboard, Transactions & all pages via Keep-Alive tabs and GPU-optimized Liquid Glass | - Dedicated 'App Lock' section in Settings for PIN Protection, Idle Auto-Lock & Windows Alerts | - Fixed Scan Receipt, Record Entry & Smart Import when Credits is selected (respects Debit/Credit toggle and detects incoming UPI payments)",
+  "version": "0.00.14",
+  "notes": "SpendTrace v0.00.14 — Camera Scanner, Mobile Auto-Update & Zovio-Style Phone Link: | - Fixed Analytics calendar & Finance Hub invoice mobile UI | - Added live Camera capture inside Scan Receipt + Camera QR Scanner | - Added Live In-App Auto-Updater on Android (updates in ~2s without APK reinstall) | - Added Phone-First Windows ↔ Android QR Link & Wi-Fi Sync (Windows unlocks only when linked with Android)",
   "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/bundle.json.gz",
-  "sizeBytes": 790499,
-  "publishedAt": "2026-11-28T13:53:09.989Z"
+  "sizeBytes": 891788,
+  "publishedAt": "2026-11-28T14:43:57.419Z"
 }

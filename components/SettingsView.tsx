@@ -27,7 +27,12 @@ import {
   ShieldCheck,
   Lock,
   Bell,
+  Smartphone,
+  QrCode,
+  Monitor,
+  Wifi,
 } from "lucide-react";
+import { isDesktopElectron } from "@/lib/api";
 import {
   AppStatePayload,
   AppTheme,
@@ -44,7 +49,7 @@ import {
   parseMoneyInput,
 } from "@/lib/types";
 
-type SettingsPageId = "general" | "presets" | "categories" | "backups" | "applock" | "updates";
+type SettingsPageId = "general" | "presets" | "categories" | "backups" | "linked" | "applock" | "updates";
 
 const SETTINGS_NAV: {
   id: SettingsPageId;
@@ -57,6 +62,12 @@ const SETTINGS_NAV: {
     label: "General",
     desc: "Theme, currency & budget",
     icon: SlidersHorizontal,
+  },
+  {
+    id: "linked",
+    label: "Linked Devices",
+    desc: "Phone ↔ Windows QR sync",
+    icon: Smartphone,
   },
   {
     id: "presets",
@@ -127,6 +138,9 @@ interface SettingsViewProps {
   onSetAppPin: (pin: string) => Promise<void>;
   onClearAppPin: () => Promise<void>;
   onLockNow: () => void;
+  onOpenQrScanner: () => void;
+  onSyncDesktop: () => Promise<string | null>;
+  onUnlinkDevice: () => Promise<void>;
 }
 
 function formatFileSize(bytes: number): string {
@@ -165,8 +179,15 @@ export const SettingsView = React.memo(function SettingsView({
   onSetAppPin,
   onClearAppPin,
   onLockNow,
+  onOpenQrScanner,
+  onSyncDesktop,
+  onUnlinkDevice,
 }: SettingsViewProps) {
   const [section, setSection] = useState<SettingsPageId>("general");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [geminiKeyInput, setGeminiKeyInput] = useState(state.gemini_api_key || "");
+  const isDesktop = isDesktopElectron();
 
   const [budgetStr, setBudgetStr] = useState(
     (state.default_monthly_budget / 100).toFixed(2)
@@ -289,11 +310,11 @@ export const SettingsView = React.memo(function SettingsView({
     : "Never";
 
   return (
-    <div className="grid grid-cols-[232px_1fr] gap-4 h-full min-h-0 items-stretch pb-1">
-      {/* Left Multi-Page Settings Navigation Rail — Full Height */}
-      <div className="m-card p-3 h-full flex flex-col justify-between min-h-0">
-        <div className="space-y-1 overflow-y-auto pr-0.5">
-          <div className="px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+    <div className="grid grid-cols-1 md:grid-cols-[232px_1fr] gap-3.5 md:gap-4 h-full min-h-0 items-stretch pb-1">
+      {/* Left Multi-Page Settings Navigation Rail — Full Height on Desktop, Horizontal Strip on Mobile */}
+      <div className="m-card p-2.5 md:p-3 md:h-full flex flex-col justify-between min-h-0">
+        <div className="flex md:block items-center gap-1.5 md:space-y-1 overflow-x-auto md:overflow-y-auto md:pr-0.5">
+          <div className="hidden md:block px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
             Preferences
           </div>
           {SETTINGS_NAV.map(({ id, label, desc, icon: Icon }) => {
@@ -303,7 +324,7 @@ export const SettingsView = React.memo(function SettingsView({
                 key={id}
                 type="button"
                 onClick={() => setSection(id)}
-                className={`w-full px-3 py-2.5 rounded-[12px] text-left flex items-center gap-2.5 cursor-pointer transition-colors border ${
+                className={`shrink-0 md:w-full px-3 py-2 md:py-2.5 rounded-[12px] text-left flex items-center gap-2 md:gap-2.5 cursor-pointer transition-colors border ${
                   active
                     ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)] shadow-sm"
                     : "bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -313,9 +334,9 @@ export const SettingsView = React.memo(function SettingsView({
                   <Icon size={16} />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[13px] font-semibold leading-tight truncate">{label}</div>
+                  <div className="text-[12.5px] md:text-[13px] font-semibold leading-tight whitespace-nowrap md:truncate">{label}</div>
                   <div
-                    className={`text-[10.5px] truncate mt-0.5 ${
+                    className={`hidden md:block text-[10.5px] truncate mt-0.5 ${
                       active ? "opacity-75" : "text-[var(--text-muted)]"
                     }`}
                   >
@@ -327,7 +348,7 @@ export const SettingsView = React.memo(function SettingsView({
           })}
         </div>
 
-        <div className="pt-3 mt-3 border-t border-[var(--border-subtle)] space-y-1.5 px-1 shrink-0">
+        <div className="hidden md:block pt-3 mt-3 border-t border-[var(--border-subtle)] space-y-1.5 px-1 shrink-0">
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-[var(--text-muted)]">Version</span>
             <span className="font-bold text-[var(--accent)]">v{state.app_version}</span>
@@ -536,7 +557,7 @@ export const SettingsView = React.memo(function SettingsView({
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-stretch">
               {WORKSPACE_PRESETS.map((preset) => {
                 const installed = state.installed_presets.includes(preset.key);
                 return (
@@ -646,7 +667,7 @@ export const SettingsView = React.memo(function SettingsView({
               </button>
             </form>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {state.categories.map((c) => {
                 const spent = catSpendThisMonth.get(c.id) ?? 0;
                 const limit = c.monthly_limit ?? 0;
@@ -918,6 +939,192 @@ export const SettingsView = React.memo(function SettingsView({
               <button type="button" onClick={onRequestResetBlank} className="m-btn-danger">
                 <span>Start Fresh Blank</span>
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* PAGE: LINKED DEVICES (Zovio-Style Phone ↔ Windows QR Link & Wi-Fi Sync!) */}
+        {section === "linked" && (
+          <div className="m-card p-5 sm:p-6 h-full min-h-0 overflow-y-auto flex flex-col justify-between gap-6">
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
+                      Linked Devices
+                    </h2>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        (isDesktop ? state.linked_phone : state.linked_desktop)
+                          ? "bg-[var(--green-soft)] text-[var(--green)]"
+                          : "bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      {(isDesktop ? state.linked_phone : state.linked_desktop)
+                        ? "Linked"
+                        : "Not Linked"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-1">
+                    {isDesktop
+                      ? "Windows SpendTrace stays locked until linked with your Android phone via QR code (just like Zovio)."
+                      : "Scan the QR code on Windows SpendTrace to unlock your PC & sync your vault privately over Wi-Fi."}
+                  </p>
+                </div>
+              </div>
+
+              {!isDesktop ? (
+                <>
+                  {/* Android Primary Device View */}
+                  <div className="m-elevated p-5 space-y-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+                        <Monitor size={18} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[14px] font-bold text-[var(--text-primary)]">
+                          {state.linked_desktop
+                            ? state.linked_desktop.name
+                            : "No Windows PC Linked Yet"}
+                        </div>
+                        <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                          {state.linked_desktop
+                            ? `Wi-Fi: ${state.linked_desktop.host}:${state.linked_desktop.port} • Last synced: ${
+                                state.linked_desktop.lastSync
+                                  ? new Date(state.linked_desktop.lastSync).toLocaleTimeString()
+                                  : "Just now"
+                              }`
+                            : "Open SpendTrace on Windows to see the QR code, then tap Link Windows PC below."}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={onOpenQrScanner}
+                        className="m-btn-primary"
+                      >
+                        <QrCode size={15} />
+                        <span>
+                          {state.linked_desktop ? "Link Another PC (Scan QR)" : "Link Windows PC (Scan QR)"}
+                        </span>
+                      </button>
+
+                      {state.linked_desktop && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={syncBusy}
+                            onClick={async () => {
+                              setSyncBusy(true);
+                              setSyncMsg(null);
+                              try {
+                                const msg = await onSyncDesktop();
+                                if (msg) setSyncMsg(msg);
+                              } finally {
+                                setSyncBusy(false);
+                              }
+                            }}
+                            className="m-btn-secondary"
+                          >
+                            <Wifi size={14} className={syncBusy ? "animate-pulse" : ""} />
+                            <span>{syncBusy ? "Syncing..." : "Sync Now"}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onUnlinkDevice();
+                              setSyncMsg("Unlinked & locked Windows PC.");
+                            }}
+                            className="m-btn-danger"
+                          >
+                            <Unlink size={14} />
+                            <span>Unlink PC</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    {syncMsg && (
+                      <div className="text-xs font-medium text-[var(--accent)] px-3 py-2 rounded-lg bg-[var(--accent-soft)]">
+                        {syncMsg}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Mobile AI Key (Auto-synced from Windows on Link!) */}
+                  <div className="m-elevated p-4 space-y-2.5">
+                    <div>
+                      <div className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                        SpendTrace Mobile AI Engine
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                        {state.gemini_api_key
+                          ? "Active! Automatically synced from your linked Windows SpendTrace (or custom key)."
+                          : "Link your Windows PC above to enable SpendTrace AI automatically, or paste a Gemini API key below."}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="password"
+                        value={geminiKeyInput}
+                        onChange={(e) => setGeminiKeyInput(e.target.value)}
+                        placeholder={state.gemini_api_key ? "•••••••••••• (Configured)" : "Optional Gemini API Key"}
+                        className="m-input flex-1"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onSetPref("gemini_api_key", geminiKeyInput.trim());
+                          setSyncMsg("Mobile AI key saved!");
+                        }}
+                        className="m-btn-secondary shrink-0"
+                      >
+                        <Check size={14} />
+                        <span>Save</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                /* Windows Companion View */
+                <div className="m-elevated p-5 space-y-4">
+                  <div className="flex items-start justify-between gap-4 flex-wrap">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-[12px] bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green)]/30 flex items-center justify-center shrink-0">
+                        <Smartphone size={18} />
+                      </div>
+                      <div>
+                        <div className="text-[14px] font-bold text-[var(--text-primary)]">
+                          {state.linked_phone?.name || "Android Phone"}
+                        </div>
+                        <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                          Linked:{" "}
+                          {state.linked_phone?.linkedAt
+                            ? new Date(state.linked_phone.linkedAt).toLocaleString()
+                            : "Active"}
+                          {state.linked_phone?.lastSync
+                            ? ` • Last Wi-Fi Sync: ${new Date(
+                                state.linked_phone.lastSync
+                              ).toLocaleTimeString()}`
+                            : ""}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onUnlinkDevice}
+                      className="m-btn-danger"
+                    >
+                      <Unlink size={14} />
+                      <span>Unlink &amp; Lock Windows</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

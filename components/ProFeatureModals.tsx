@@ -10,6 +10,8 @@ import {
   FileSpreadsheet,
   AlertTriangle,
   Sparkles,
+  Camera,
+  Image as ImageIcon,
 } from "lucide-react";
 import {
   Account,
@@ -93,6 +95,7 @@ export function ReceiptScannerModal({
   onError: (msg: string) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const userLockedTypeRef = useRef(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -152,23 +155,16 @@ export function ReceiptScannerModal({
     setTaxDeductible(false);
   };
 
-  const processFile = async (file: File) => {
-    if (!file) return;
+  const scanDataUrl = async (dataUrl: string, mimeType: string, fileName: string) => {
     setScanning(true);
     setScanned(false);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(new Error("Could not read file."));
-        reader.readAsDataURL(file);
-      });
-      if (file.type.startsWith("image/")) {
+      if (mimeType.startsWith("image/")) {
         setPreviewUrl(dataUrl);
       } else {
         setPreviewUrl(null);
       }
-      const res = await api.aiScanReceipt(dataUrl, file.type || "image/png", file.name);
+      const res = await api.aiScanReceipt(dataUrl, mimeType || "image/png", fileName);
       setTitle(res.title);
       setAmountStr(res.amount > 0 ? res.amount.toFixed(2) : "");
       setDateStr(res.date);
@@ -190,6 +186,56 @@ export function ReceiptScannerModal({
     } finally {
       setScanning(false);
     }
+  };
+
+  const processFile = async (file: File) => {
+    if (!file) return;
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Could not read file."));
+        reader.readAsDataURL(file);
+      });
+      await scanDataUrl(dataUrl, file.type || "image/png", file.name);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleOpenCamera = async () => {
+    // Use native Android Camera plugin when running inside Capacitor!
+    const cap = (window as unknown as {
+      Capacitor?: {
+        Plugins?: {
+          Camera?: {
+            getPhoto: (opts: Record<string, unknown>) => Promise<{ dataUrl?: string; base64String?: string; format?: string }>;
+          };
+        };
+      };
+    }).Capacitor;
+    if (cap?.Plugins?.Camera?.getPhoto) {
+      try {
+        const photo = await cap.Plugins.Camera.getPhoto({
+          quality: 85,
+          allowEditing: false,
+          resultType: "dataUrl",
+          source: "CAMERA",
+        });
+        const dataUrl =
+          photo.dataUrl ||
+          (photo.base64String ? `data:image/${photo.format || "jpeg"};base64,${photo.base64String}` : "");
+        if (dataUrl) {
+          await scanDataUrl(dataUrl, `image/${photo.format || "jpeg"}`, "camera-receipt.jpg");
+        }
+        return;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (msg.toLowerCase().includes("cancel")) return;
+        // Fallback to HTML capture input below
+      }
+    }
+    cameraInputRef.current?.click();
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -254,6 +300,41 @@ export function ReceiptScannerModal({
             Credit (Income)
           </button>
         </div>
+
+        {/* Direct Camera & Gallery Action Buttons */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            disabled={scanning}
+            onClick={handleOpenCamera}
+            className="m-btn-primary w-full !h-[42px]"
+          >
+            <Camera size={16} />
+            <span>Take Photo</span>
+          </button>
+          <button
+            type="button"
+            disabled={scanning}
+            onClick={() => fileInputRef.current?.click()}
+            className="m-btn-secondary w-full !h-[42px]"
+          >
+            <ImageIcon size={16} className="text-[var(--accent)]" />
+            <span>Gallery / PDF</span>
+          </button>
+        </div>
+
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) processFile(f);
+            e.target.value = "";
+          }}
+        />
 
         <div
           onDragOver={(e) => {
@@ -334,7 +415,7 @@ export function ReceiptScannerModal({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-xs text-[var(--text-secondary)] block mb-1">
                   {isIncome ? "Sender / Source / Title" : "Merchant / Title"}
@@ -359,7 +440,7 @@ export function ReceiptScannerModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
                 <label className="text-xs text-[var(--text-secondary)] block mb-1">Date</label>
                 <input

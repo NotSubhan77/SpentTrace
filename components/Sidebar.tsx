@@ -67,7 +67,7 @@ export const Sidebar = React.memo(function Sidebar({
   onOpenLogin,
 }: SidebarProps) {
   return (
-    <aside className="w-[244px] shrink-0 h-[calc(100%-20px)] my-2.5 ml-2.5 rounded-[22px] flex flex-col glass-sidebar px-3.5 py-4 select-none">
+    <aside className="relative hidden md:flex w-[244px] shrink-0 h-[calc(100%-20px)] my-2.5 ml-2.5 rounded-[22px] flex-col glass-sidebar px-3.5 py-4 select-none">
       {/* 1. Brand Header */}
       <div className="flex items-center gap-2.5 px-1.5 mb-5 shrink-0">
         <SpendTraceLogo size={34} />

@@ -87,7 +87,7 @@ export function MonthPicker({
 
       {/* Compact Fixed-Width Segmented Liquid Glass Month Pill */}
       <div
-        className={`h-[38px] inline-flex items-center rounded-full glass-pill transition-colors ${
+        className={`h-[34px] sm:h-[38px] inline-flex items-center rounded-full glass-pill transition-colors ${
           open ? "!border-[var(--border-strong)]" : ""
         }`}
       >
@@ -95,9 +95,9 @@ export function MonthPicker({
           type="button"
           onClick={() => onChangeMonth(addMonths(activeMonth, -1))}
           title="Previous month"
-          className="h-full w-9 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-l-full cursor-pointer transition-colors"
+          className="h-full w-6 sm:w-9 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-l-full cursor-pointer transition-colors"
         >
-          <ChevronLeft size={15} />
+          <ChevronLeft size={14} />
         </button>
 
         <div className="w-px h-4 bg-[var(--border-outer)]" />
@@ -106,15 +106,18 @@ export function MonthPicker({
           type="button"
           onClick={() => setOpen((v) => !v)}
           title="Open 12-Month Calendar Picker"
-          className="h-full px-3.5 flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors whitespace-nowrap"
+          className="h-full px-2 sm:px-3.5 flex items-center gap-1 sm:gap-2 text-[12px] sm:text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors whitespace-nowrap"
         >
-          <Calendar size={14} className="text-[var(--accent)]" />
-          <span>
+          <Calendar size={13} className="text-[var(--accent)] shrink-0" />
+          <span className="sm:hidden">
+            {MONTHS_SHORT[activeMonth.month - 1]} &apos;{String(activeMonth.year).slice(-2)}
+          </span>
+          <span className="hidden sm:inline">
             {MONTHS_FULL[activeMonth.month - 1]} {activeMonth.year}
           </span>
           <ChevronDown
-            size={13}
-            className={`text-[var(--text-muted)] transition-transform duration-200 ${
+            size={12}
+            className={`hidden sm:block text-[var(--text-muted)] transition-transform duration-200 ${
               open ? "rotate-180" : ""
             }`}
           />
@@ -126,13 +129,13 @@ export function MonthPicker({
           type="button"
           onClick={() => onChangeMonth(addMonths(activeMonth, 1))}
           title="Next month"
-          className="h-full w-9 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-r-full cursor-pointer transition-colors"
+          className="h-full w-6 sm:w-9 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-r-full cursor-pointer transition-colors"
         >
-          <ChevronRight size={15} />
+          <ChevronRight size={14} />
         </button>
       </div>
 
-      {/* Animated 12-Month Calendar Picker Popover (glass-popover keeps true absolute positioning!) */}
+      {/* Animated 12-Month Calendar Picker Popover (glass-popover keeps true positioning!) */}
       <AnimatePresence>
         {open && (
           <motion.div
@@ -140,7 +143,7 @@ export function MonthPicker({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.97 }}
             transition={{ duration: 0.14, ease: "easeOut" }}
-            className="absolute right-0 top-[46px] z-[90] w-[364px] glass-popover p-4 shadow-2xl"
+            className="fixed sm:absolute right-3 sm:right-0 top-[62px] sm:top-[46px] z-[90] w-[min(356px,calc(100vw-24px))] glass-popover p-4 shadow-2xl"
           >
             {/* Year Header */}
             <div className="flex items-center justify-between mb-3.5">

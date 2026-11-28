@@ -1,9 +1,18 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "SpendTrace — Universal Finance",
-  description: "Liquid Glass personal & business finance desktop app built with Next.js, React, Electron & SQLite",
+  description: "Liquid Glass personal & business finance app built with Next.js, React, Electron & Android",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: "cover",
+  themeColor: "#050508",
 };
 
 export default function RootLayout({

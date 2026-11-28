@@ -102,6 +102,7 @@ export const DashboardView = React.memo(function DashboardView({
   onOpenReceiptScanner,
 }: DashboardViewProps) {
   const [magicInput, setMagicInput] = useState("");
+  const [mobileLogMode, setMobileLogMode] = useState<"ai" | "manual">("ai");
   const [isIncome, setIsIncome] = useState(false);
   const [title, setTitle] = useState("");
   const [amountStr, setAmountStr] = useState("");
@@ -253,51 +254,51 @@ export const DashboardView = React.memo(function DashboardView({
 
   return (
     <div className="space-y-3.5 pb-24">
-      {/* 1. Symmetrical 3-Column Hero KPI Cards */}
-      <div className="grid grid-cols-3 gap-3.5 items-stretch">
-        <div className="m-card p-5 flex flex-col justify-between min-h-[132px]">
-          <div className="flex items-center justify-between">
-            <span className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+      {/* 1. Symmetrical Hero KPI Cards (compact 2+1 grid on mobile, 3-col on desktop!) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 md:gap-3.5 items-stretch">
+        <div className="m-card p-3.5 sm:p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[132px]">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[var(--text-secondary)] truncate">
               {MONTHS_SHORT[activeMonth.month - 1]} Budget
             </span>
             <button
               type="button"
               onClick={onEditMonthBudget}
               title="Edit monthly budget"
-              className="m-icon-btn !w-7 !h-7"
+              className="m-icon-btn !w-7 !h-7 shrink-0"
             >
-              <Pencil size={14} />
+              <Pencil size={13} />
             </button>
           </div>
-          <div className="text-[28px] font-bold tracking-tight text-[var(--text-primary)] my-1">
+          <div className="text-[20px] sm:text-[28px] font-bold tracking-tight text-[var(--text-primary)] my-0.5 sm:my-1 truncate">
             {formatMoney(budget, state.currency, state.privacy_mode)}
           </div>
-          <div className="text-xs text-[var(--text-muted)]">
+          <div className="text-[11px] sm:text-xs text-[var(--text-muted)] truncate">
             Income: {formatMoney(income, state.currency, state.privacy_mode)}
           </div>
         </div>
 
-        <div className="m-card p-5 flex flex-col justify-between min-h-[132px]">
+        <div className="m-card p-3.5 sm:p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[132px]">
           <div className="flex items-center justify-between h-7">
-            <span className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+            <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[var(--text-secondary)] truncate">
               Spent in {MONTHS_SHORT[activeMonth.month - 1]}
             </span>
           </div>
-          <div className="text-[28px] font-bold tracking-tight text-[var(--text-primary)] my-1">
+          <div className="text-[20px] sm:text-[28px] font-bold tracking-tight text-[var(--text-primary)] my-0.5 sm:my-1 truncate">
             {formatMoney(spent, state.currency, state.privacy_mode)}
           </div>
-          <div className="text-xs font-medium" style={{ color: barColor }}>
+          <div className="text-[11px] sm:text-xs font-medium truncate" style={{ color: barColor }}>
             {Math.round(pct * 100)}% of budget used
           </div>
         </div>
 
-        <div className="m-card p-5 flex flex-col justify-between min-h-[132px]">
+        <div className="col-span-2 sm:col-span-1 m-card p-4 sm:p-5 flex flex-col justify-between min-h-[108px] sm:min-h-[132px]">
           <div className="flex items-center justify-between h-7">
-            <span className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+            <span className="text-[12px] sm:text-[12.5px] font-medium text-[var(--text-secondary)]">
               Remaining Left
             </span>
             <span
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
                 remaining >= 0
                   ? "bg-[var(--green-soft)] text-[var(--green)]"
                   : "bg-[var(--red-soft)] text-[var(--red)]"
@@ -307,7 +308,7 @@ export const DashboardView = React.memo(function DashboardView({
             </span>
           </div>
           <div
-            className={`text-[28px] font-bold tracking-tight my-1 ${
+            className={`text-[24px] sm:text-[28px] font-bold tracking-tight my-1 truncate ${
               remaining >= 0 ? "text-[var(--green)]" : "text-[var(--red)]"
             }`}
           >
@@ -322,6 +323,32 @@ export const DashboardView = React.memo(function DashboardView({
         </div>
       </div>
 
+      {/* Mobile Quick Log Mode Switcher (shows 1 clean card at a time on phone; both visible on Desktop!) */}
+      <div className="md:hidden h-[36px] p-1 rounded-[12px] glass-pill grid grid-cols-2 gap-1">
+        <button
+          type="button"
+          onClick={() => setMobileLogMode("ai")}
+          className={`rounded-[8px] text-xs font-semibold cursor-pointer transition-colors ${
+            mobileLogMode === "ai"
+              ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
+              : "text-[var(--text-secondary)]"
+          }`}
+        >
+          AI &amp; Scan Receipt
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileLogMode("manual")}
+          className={`rounded-[8px] text-xs font-semibold cursor-pointer transition-colors ${
+            mobileLogMode === "manual"
+              ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
+              : "text-[var(--text-secondary)]"
+          }`}
+        >
+          Manual Quick Log
+        </button>
+      </div>
+
       {/* 2. SpendTrace AI Natural-Language Quick Log */}
       <form
         onSubmit={async (e) => {
@@ -331,10 +358,10 @@ export const DashboardView = React.memo(function DashboardView({
           setMagicInput("");
           await onMagicLog(s);
         }}
-        className="m-card px-4 py-3"
+        className={`m-card px-3.5 sm:px-4 py-3 ${mobileLogMode === "ai" ? "block" : "hidden md:block"}`}
       >
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex-1">
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+          <div className="relative w-full sm:flex-1 min-w-0">
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] pointer-events-none">
               <SpendTracePulseSvg size={15} />
             </span>
@@ -342,32 +369,37 @@ export const DashboardView = React.memo(function DashboardView({
               type="text"
               value={magicInput}
               onChange={(e) => setMagicInput(e.target.value)}
-              placeholder='SpendTrace AI quick log: "Coffee $6 and Client AWS bill $48 deductible"'
+              placeholder='AI quick log: "Coffee 120, Uber 250"'
               className="m-input w-full !pl-9"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenReceiptScanner(isIncome)}
-            title="Scan Receipt or UPI Screenshot with AI Vision"
-            className="m-btn-secondary shrink-0"
-          >
-            <ScanLine size={15} className="text-[var(--accent)]" />
-            <span>Scan</span>
-          </button>
-          <button type="submit" disabled={aiBusy} className="m-btn-primary shrink-0">
-            <SpendTracePulseSvg size={15} />
-            <span>{aiBusy ? "Parsing..." : "AI Log"}</span>
-          </button>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => onOpenReceiptScanner(isIncome)}
+              title="Scan Receipt or UPI Screenshot with AI Vision"
+              className="m-btn-secondary flex-1 sm:flex-none shrink-0"
+            >
+              <ScanLine size={15} className="text-[var(--accent)]" />
+              <span>Scan</span>
+            </button>
+            <button type="submit" disabled={aiBusy} className="m-btn-primary flex-1 sm:flex-none shrink-0">
+              <SpendTracePulseSvg size={15} />
+              <span>{aiBusy ? "Parsing..." : "AI Log"}</span>
+            </button>
+          </div>
         </div>
         {magicStatus && (
           <div className="mt-2 text-xs font-medium text-[var(--accent)]">{magicStatus}</div>
         )}
       </form>
 
-      {/* 3. Manual Quick Log Bar (100% Pixel-Exact 38px Horizontal Symmetry!) */}
-      <form onSubmit={handleManualSubmit} className="m-card px-4 py-3">
-        <div className="flex items-center gap-2.5">
+      {/* 3. Manual Quick Log Bar (Clean Mobile Stack + Pixel-Exact Desktop Row!) */}
+      <form
+        onSubmit={handleManualSubmit}
+        className={`m-card px-3.5 sm:px-4 py-3 ${mobileLogMode === "manual" ? "block" : "hidden md:block"}`}
+      >
+        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
           {/* Segmented Out | In Toggle */}
           <div className="h-[38px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center shrink-0">
             <button
@@ -410,24 +442,24 @@ export const DashboardView = React.memo(function DashboardView({
 
           <input
             type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Title or store..."
-            className="m-input flex-1 min-w-[160px]"
+            value={amountStr}
+            onChange={(e) => setAmountStr(e.target.value)}
+            placeholder="Amount"
+            className="m-input flex-1 sm:flex-none sm:w-[112px] min-w-[90px]"
           />
 
           <input
             type="text"
-            value={amountStr}
-            onChange={(e) => setAmountStr(e.target.value)}
-            placeholder="0.00"
-            className="m-input w-[112px] shrink-0"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Title or store..."
+            className="m-input w-full sm:w-auto sm:flex-1 sm:min-w-[160px] order-first sm:order-none"
           />
 
           <select
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
-            className="m-input w-[160px] shrink-0 cursor-pointer"
+            className="m-input flex-1 sm:flex-none sm:w-[160px] min-w-[120px] cursor-pointer"
           >
             {state.categories.map((c) => (
               <option key={c.id} value={c.id} className="bg-[#16181e] text-white">
@@ -457,8 +489,8 @@ export const DashboardView = React.memo(function DashboardView({
       </form>
 
       {/* 4. Symmetrical 2-Column Charts Row */}
-      <div className="grid grid-cols-2 gap-3.5 items-stretch">
-        <div className="m-card p-5 h-[296px] flex flex-col">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
+        <div className="m-card p-4 sm:p-5 min-h-[260px] sm:h-[296px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
             <span className="text-[15px] font-semibold text-[var(--text-primary)]">
               Spending Breakdown
@@ -473,7 +505,7 @@ export const DashboardView = React.memo(function DashboardView({
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 flex items-center justify-center gap-6 px-2">
+          <div className="flex-1 min-h-0 flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6 px-2">
             <div className="relative w-[178px] h-[178px] shrink-0">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
@@ -665,7 +697,7 @@ export const DashboardView = React.memo(function DashboardView({
       </div>
 
       {/* 5. Symmetrical 2-Column Bottom Row: Collections + Recent Activity */}
-      <div className="grid grid-cols-2 gap-3.5 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
         <div className="m-card p-5 h-[296px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
             <div className="flex items-center gap-2">

@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.13";
+const APP_DISPLAY_VERSION = "0.00.14";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 function getActiveDisplayVersion() {
@@ -1374,6 +1374,16 @@ class SpendTraceDb {
       dbSizeBytes = 0;
     }
 
+    const linkedPhoneId = this.getPref("linked_phone_id") || "";
+    const linkedPhone = linkedPhoneId
+      ? {
+          id: linkedPhoneId,
+          name: this.getPref("linked_phone_name") || "Android Phone",
+          linkedAt: this.getPref("linked_phone_at") || "",
+          lastSync: this.getPref("linked_phone_last_sync") || "",
+        }
+      : null;
+
     return {
       app_version: getActiveDisplayVersion(),
       update_repo: updateRepo,
@@ -1404,6 +1414,7 @@ class SpendTraceDb {
       pin_enabled: Boolean(this.getPref("app_pin_hash")),
       pin_idle_minutes: Number(this.getPref("pin_idle_minutes") || 0),
       notifications_enabled: this.getPref("notifications_enabled") !== "0",
+      linked_phone: linkedPhone,
       gemini_api_key: geminiKey,
       installed_presets: this.getInstalledPresets(),
       categories: this.getCategories(),

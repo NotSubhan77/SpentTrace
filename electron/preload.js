@@ -81,4 +81,12 @@ contextBridge.exposeInMainWorld("spendtrace", {
   settleIou: (id, payCents) => ipcRenderer.invoke("settle_iou", { id, payCents }),
   exportExecutivePdf: (scope, year, month) =>
     ipcRenderer.invoke("export_executive_pdf", { scope, year, month }),
+  getLanPairInfo: () => ipcRenderer.invoke("lan_get_pair_info"),
+  rotateLanPairInfo: () => ipcRenderer.invoke("lan_rotate_pair_info"),
+  unlinkLinkedPhone: () => ipcRenderer.invoke("lan_unlink_phone"),
+  onPhoneLinkChanged: (cb) => {
+    const handler = (_event, nextState) => cb(nextState);
+    ipcRenderer.on("phone_link_changed", handler);
+    return () => ipcRenderer.removeListener("phone_link_changed", handler);
+  },
 });

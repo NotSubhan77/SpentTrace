@@ -1,0 +1,22 @@
+{
+  "appId": "com.spendtrace.app",
+  "appName": "SpendTrace",
+  "webDir": "../out",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "backgroundColor": "#050508",
+    "allowMixedContent": true,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": true
+  },
+  "plugins": {
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#050508",
+      "overlaysWebView": false
+    }
+  }
+}

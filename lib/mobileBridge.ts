@@ -1,0 +1,1423 @@
+import {
+  Account,
+  AppStatePayload,
+  AuthUser,
+  Category,
+  Cents,
+  Collection,
+  CollectionItem,
+  ExchangeRateResult,
+  Expense,
+  Invoice,
+  IouRecord,
+  MONTHS_FULL,
+  SavingsGoal,
+  ScannedReceipt,
+  SmartImportRow,
+  Subscription,
+  UpdateCheckResult,
+  WorkspacePresetKey,
+  monthAsYm,
+  monthEndDate,
+  monthStartDate,
+  todayIntDate,
+} from "./types";
+
+const STORAGE_KEY = "spendtrace_mobile_vault_v1";
+const PIN_HASH_KEY = "spendtrace_mobile_pin_hash_v1";
+const IDB_NAME = "SpendTraceMobileDB";
+const IDB_STORE = "vault";
+const APP_VERSION = "0.00.14";
+
+type OtaProgressCb = (data: { percent: number; receivedBytes: number; totalBytes: number }) => void;
+const otaProgressListeners = new Set<OtaProgressCb>();
+
+interface CapacitorOtaPlugin {
+  getActiveVersion: () => Promise<{ version: string; builtinVersion: string }>;
+  applyOtaBundle: (opts: { bundleUrl: string }) => Promise<{ version: string; path: string }>;
+  addListener?: (
+    eventName: string,
+    cb: (data: { percent: number; receivedBytes: number; totalBytes: number }) => void
+  ) => Promise<{ remove: () => void }>;
+}
+
+function getNativeOtaPlugin(): CapacitorOtaPlugin | null {
+  if (typeof window === "undefined") return null;
+  const cap = (window as unknown as {
+    Capacitor?: { Plugins?: { SpendTraceOta?: CapacitorOtaPlugin } };
+  }).Capacitor;
+  return cap?.Plugins?.SpendTraceOta || null;
+}
+
+function compareSemver(a: string, b: string): number {
+  const pa = String(a || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
+function mergeById<T extends { id: string }>(localArr: T[], remoteArr: T[] | undefined): T[] {
+  if (!Array.isArray(remoteArr)) return localArr;
+  const map = new Map<string, T>();
+  for (const item of remoteArr) {
+    if (item && item.id) map.set(item.id, item);
+  }
+  for (const item of localArr) {
+    if (item && item.id && !map.has(item.id)) map.set(item.id, item);
+  }
+  return Array.from(map.values());
+}
+
+const GEMINI_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+  "gemini-2.0-flash-lite",
+  "gemini-1.5-flash",
+];
+
+function detectLocaleCurrency(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    const lang = (typeof navigator !== "undefined" ? navigator.language : "") || "";
+    if (tz.includes("Kolkata") || tz.includes("Calcutta") || lang.endsWith("-IN")) return "₹";
+    if (tz.includes("London") || lang === "en-GB") return "£";
+    if (tz.includes("Europe/")) return "€";
+    if (tz.includes("Tokyo") || lang.startsWith("ja")) return "¥";
+    if (tz.includes("Dubai")) return "AED ";
+    if (tz.includes("Toronto")) return "C$";
+    if (tz.includes("Sydney") || tz.includes("Melbourne")) return "A$";
+    return "₹";
+  } catch {
+    return "₹";
+  }
+}
+
+function defaultCategories(): Category[] {
+  return [
+    { id: "cat_food", name: "Food & Dining", color: "#A78BFA", monthly_limit: null },
+    { id: "cat_groceries", name: "Groceries", color: "#2DD4BF", monthly_limit: null },
+    { id: "cat_transport", name: "Transport", color: "#818CF8", monthly_limit: null },
+    { id: "cat_bills", name: "Utilities & Bills", color: "#FBBF24", monthly_limit: null },
+    { id: "cat_shopping", name: "Shopping", color: "#F472B6", monthly_limit: null },
+    { id: "cat_health", name: "Health", color: "#34D399", monthly_limit: null },
+    { id: "cat_subs", name: "Subscriptions", color: "#C084FC", monthly_limit: null },
+    { id: "cat_other", name: "Other", color: "#94A3B8", monthly_limit: null },
+    { id: "cat_income", name: "Income", color: "#2DD4BF", monthly_limit: null },
+  ];
+}
+
+function createInitialState(): AppStatePayload {
+  const cur = detectLocaleCurrency();
+  const isInr = cur === "₹";
+  return {
+    app_version: APP_VERSION,
+    update_repo: "NotSubhan77/SpentTrace",
+    db_path: "Android On-Device Vault (Offline SQLite/IDB)",
+    db_size_bytes: 0,
+    theme: "dark",
+    currency: cur,
+    detected_currency: cur,
+    privacy_mode: false,
+    default_monthly_budget: isInr ? 2500000 : 150000,
+    tax_rate_pct: 18,
+    auto_backup_days: 0,
+    auto_backup_dir: "On-Device Storage",
+    detected_gdrive_dir: "",
+    business_profile: { name: "", email: "", tax_id: "", address: "" },
+    last_backup_at: "",
+    gdrive_token_configured: false,
+    gdrive_connected: false,
+    gdrive_email: "",
+    gdrive_client_configured: false,
+    gdrive_client_id: "",
+    auth_user: {
+      id: "local-android",
+      name: "SpendTrace Mobile",
+      email: "Offline Vault • On Device",
+      avatar: null,
+      provider: "google",
+    },
+    pin_enabled: false,
+    pin_idle_minutes: 0,
+    notifications_enabled: true,
+    gemini_api_key: "",
+    installed_presets: [],
+    categories: defaultCategories(),
+    expenses: [],
+    monthly_budgets: {},
+    collections: [],
+    collection_items: [],
+    collection_month_budgets: {},
+    goals: [],
+    subscriptions: [],
+    accounts: [
+      {
+        id: "acc_main",
+        name: "Main Wallet",
+        account_type: "Bank",
+        opening_balance: 0,
+        notes: "Primary mobile wallet",
+      },
+    ],
+    invoices: [],
+    ious: [],
+  };
+}
+
+let memoryState: AppStatePayload | null = null;
+let idbPromise: Promise<IDBDatabase | null> | null = null;
+
+function openIdb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  if (idbPromise) return idbPromise;
+  idbPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return idbPromise;
+}
+
+async function readIdb(): Promise<string | null> {
+  const db = await openIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get("state");
+      req.onsuccess = () => resolve(typeof req.result === "string" ? req.result : null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function writeIdb(json: string): Promise<void> {
+  const db = await openIdb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put(json, "state");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function loadState(): Promise<AppStatePayload> {
+  if (memoryState) return memoryState;
+  let raw: string | null = null;
+  try {
+    raw = await readIdb();
+  } catch {
+    // fallback to localStorage
+  }
+  if (!raw && typeof localStorage !== "undefined") {
+    raw = localStorage.getItem(STORAGE_KEY);
+  }
+  const base = createInitialState();
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      const loaded: AppStatePayload = {
+        ...base,
+        ...parsed,
+        app_version: APP_VERSION,
+        db_size_bytes: raw.length,
+        business_profile: { ...base.business_profile, ...(parsed.business_profile || {}) },
+        categories: Array.isArray(parsed.categories) && parsed.categories.length > 0 ? parsed.categories : base.categories,
+        accounts: Array.isArray(parsed.accounts) && parsed.accounts.length > 0 ? parsed.accounts : base.accounts,
+        expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+        collections: Array.isArray(parsed.collections) ? parsed.collections : [],
+        collection_items: Array.isArray(parsed.collection_items) ? parsed.collection_items : [],
+        goals: Array.isArray(parsed.goals) ? parsed.goals : [],
+        subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
+        invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
+        ious: Array.isArray(parsed.ious) ? parsed.ious : [],
+        installed_presets: Array.isArray(parsed.installed_presets) ? parsed.installed_presets : [],
+        monthly_budgets: parsed.monthly_budgets || {},
+        collection_month_budgets: parsed.collection_month_budgets || {},
+      };
+      if (!loaded.auth_user) {
+        loaded.auth_user = base.auth_user;
+      }
+      memoryState = loaded;
+      return loaded;
+    } catch {
+      // ignore corrupted storage
+    }
+  }
+  memoryState = base;
+  await persistState(memoryState);
+  return memoryState;
+}
+
+async function persistState(next: AppStatePayload): Promise<AppStatePayload> {
+  const sortedExpenses = [...next.expenses].sort((a, b) => b.date - a.date);
+  const finalized: AppStatePayload = {
+    ...next,
+    app_version: APP_VERSION,
+    expenses: sortedExpenses,
+  };
+  const json = JSON.stringify(finalized);
+  finalized.db_size_bytes = json.length;
+  memoryState = finalized;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(STORAGE_KEY, json);
+    }
+  } catch {
+    // ignore quota error, IndexedDB handles large vaults
+  }
+  await writeIdb(json);
+  return finalized;
+}
+
+async function mutate(fn: (s: AppStatePayload) => AppStatePayload): Promise<AppStatePayload> {
+  const cur = await loadState();
+  const next = fn(cur);
+  return persistState(next);
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const buf = new TextEncoder().encode(text);
+    const hash = await crypto.subtle.digest("SHA-256", buf);
+    return Array.from(new Uint8Array(hash))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  // Fallback deterministic hash if insecure context
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
+function downloadBlobFile(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function pickLocalFile(accept: string): Promise<{ name: string; text: string } | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = accept;
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (!f) {
+        resolve(null);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve({ name: f.name, text: String(reader.result || "") });
+      reader.onerror = () => resolve(null);
+      reader.readAsText(f);
+    };
+    input.click();
+  });
+}
+
+function extractJsonBlock(raw: string, openChar: string, closeChar: string): string {
+  const s = raw.indexOf(openChar);
+  const e = raw.lastIndexOf(closeChar);
+  if (s === -1 || e === -1 || e <= s) return raw;
+  return raw.slice(s, e + 1);
+}
+
+async function callGeminiDirect(
+  apiKey: string,
+  systemPrompt: string,
+  parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>
+): Promise<string> {
+  const key = (apiKey || "").trim();
+  if (!key) {
+    throw new Error(
+      "Add your free Gemini API key in Settings → General (or sync from Windows SpendTrace) to use AI features on mobile."
+    );
+  }
+  let lastErr = "SpendTrace AI request failed.";
+  for (const model of GEMINI_MODELS) {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": key,
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: "user", parts }],
+          generationConfig: { temperature: 0.25, maxOutputTokens: 1000 },
+        }),
+      }
+    );
+    if (resp.ok) {
+      const json = await resp.json();
+      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) return String(text).trim();
+    } else {
+      lastErr = `AI HTTP ${resp.status} (${model})`;
+      if ([404, 429, 500, 503].includes(resp.status)) continue;
+      throw new Error(lastErr);
+    }
+  }
+  throw new Error(lastErr);
+}
+
+function buildCompactContext(state: AppStatePayload, year: number, month: number): string {
+  const m = { year, month };
+  const start = monthStartDate(m);
+  const end = monthEndDate(m);
+  const ym = monthAsYm(m);
+  const budget = state.monthly_budgets[ym] ?? state.default_monthly_budget;
+  let spent = 0;
+  let income = 0;
+  const catMap = new Map(state.categories.map((c) => [c.id, c.name]));
+  const monthRows: string[] = [];
+  for (const e of state.expenses) {
+    if (e.date >= start && e.date <= end) {
+      if (e.amount < 0) spent += -e.amount;
+      else income += e.amount;
+      if (monthRows.length < 30) {
+        monthRows.push(
+          `${e.date} | ${e.title} | ${catMap.get(e.category_id) || "Other"} | ${e.amount >= 0 ? "+" : "-"}${state.currency}${(Math.abs(e.amount) / 100).toFixed(2)}`
+        );
+      }
+    }
+  }
+  return [
+    `Month: ${MONTHS_FULL[month - 1]} ${year}`,
+    `Currency: ${state.currency}`,
+    `Monthly Budget: ${state.currency}${(budget / 100).toFixed(2)}`,
+    `Spent: ${state.currency}${(spent / 100).toFixed(2)} | Income: ${state.currency}${(income / 100).toFixed(2)} | Remaining: ${state.currency}${((budget - spent) / 100).toFixed(2)}`,
+    `Transactions:\n${monthRows.join("\n") || "None yet"}`,
+  ].join("\n");
+}
+
+const PRESET_PACKS: Record<
+  WorkspacePresetKey,
+  { cats: { name: string; color: string }[]; cols: { name: string; sector: string; desc: string; statuses: string[] }[] }
+> = {
+  personal_gamer: {
+    cats: [{ name: "Gaming", color: "#A78BFA" }, { name: "Tech & Gear", color: "#818CF8" }],
+    cols: [{ name: "Game Library", sector: "Gaming", desc: "Track wishlist & owned games", statuses: ["Wishlist", "Owned", "Purchased", "Playing", "Gifted"] }],
+  },
+  freelancer_creator: {
+    cats: [{ name: "SaaS & Tools", color: "#818CF8" }, { name: "Client Gear", color: "#F472B6" }],
+    cols: [{ name: "Studio Equipment", sector: "Creator", desc: "Camera, mic & lighting gear", statuses: ["Planned", "Owned", "Purchased", "Rented", "Sold"] }],
+  },
+  small_business: {
+    cats: [{ name: "Cloud & Ops", color: "#818CF8" }, { name: "Marketing", color: "#F472B6" }, { name: "Payroll", color: "#FBBF24" }],
+    cols: [{ name: "Office Procurement", sector: "Business", desc: "Hardware & team supplies", statuses: ["To Procure", "In Stock", "Purchased", "Returned"] }],
+  },
+  student: {
+    cats: [{ name: "Campus & Books", color: "#A78BFA" }, { name: "Hostel & Mess", color: "#2DD4BF" }],
+    cols: [{ name: "Courses & Books", sector: "Education", desc: "Textbooks, courses & certifications", statuses: ["Wishlist", "Enrolled", "Purchased", "Completed"] }],
+  },
+  retail_ecom: {
+    cats: [{ name: "Inventory COGS", color: "#FBBF24" }, { name: "Shipping", color: "#818CF8" }, { name: "Ads", color: "#F472B6" }],
+    cols: [{ name: "Inventory Restocks", sector: "Commerce", desc: "SKUs & supplier restocks", statuses: ["To Restock", "In Stock", "Purchased", "Sold Out"] }],
+  },
+  family_home: {
+    cats: [{ name: "Home & Rent", color: "#A78BFA" }, { name: "Kids & Education", color: "#2DD4BF" }],
+    cols: [{ name: "Home Upgrades", sector: "Household", desc: "Appliances & furniture wishlist", statuses: ["Planned", "Owned", "Purchased", "Gifted"] }],
+  },
+  healthcare_clinic: {
+    cats: [{ name: "Medical Supplies", color: "#2DD4BF" }, { name: "Lab & Diagnostics", color: "#818CF8" }],
+    cols: [{ name: "Clinical Stock", sector: "Medical", desc: "Supplies & equipment tracking", statuses: ["Requisition", "On Hand", "Purchased", "Expired"] }],
+  },
+  real_estate: {
+    cats: [{ name: "Maintenance", color: "#FBBF24" }, { name: "Property Tax", color: "#F472B6" }],
+    cols: [{ name: "Renovations", sector: "Property", desc: "Upgrades & contractor items", statuses: ["Planned", "In Progress", "Purchased", "Completed"] }],
+  },
+  hospitality_food: {
+    cats: [{ name: "Ingredients", color: "#2DD4BF" }, { name: "Staff & Kitchen", color: "#FBBF24" }],
+    cols: [{ name: "Kitchen Gear", sector: "Hospitality", desc: "Commercial appliances & tools", statuses: ["To Order", "In Use", "Purchased", "Replaced"] }],
+  },
+};
+
+function parseCsvRows(text: string, categories: Category[], existing: Expense[]): SmartImportRow[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+  const defaultCat = categories.find((c) => c.name !== "Income")?.id || categories[0]?.id || "";
+  const incomeCat = categories.find((c) => c.name.toLowerCase() === "income")?.id || defaultCat;
+  const rows: SmartImportRow[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(",").map((c) => c.replace(/^"|"$/g, "").trim());
+    if (cols.length < 2) continue;
+    let dateNum = todayIntDate();
+    let title = "";
+    let amt = 0;
+    for (const c of cols) {
+      const dm = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(c);
+      if (dm) {
+        dateNum = Number(dm[1]) * 10000 + Number(dm[2]) * 100 + Number(dm[3]);
+        continue;
+      }
+      const cleaned = c.replace(/[₹$€£,\s]/g, "");
+      if (/^[+-]?\d+(\.\d+)?$/.test(cleaned) && amt === 0) {
+        amt = Math.round(Number(cleaned) * 100);
+        continue;
+      }
+      if (!title && c.length > 1) title = c;
+    }
+    if (!title || amt === 0) continue;
+    const isDuplicate = existing.some(
+      (e) => e.date === dateNum && Math.abs(e.amount) === Math.abs(amt) && e.title.toLowerCase() === title.toLowerCase()
+    );
+    rows.push({
+      id: crypto.randomUUID(),
+      title,
+      category_id: amt > 0 ? incomeCat : defaultCat,
+      amount: amt,
+      date: dateNum,
+      notes: "Imported CSV",
+      tax_deductible: false,
+      isDuplicate,
+    });
+  }
+  return rows;
+}
+
+export const mobileBridge = {
+  getState: () => loadState(),
+
+  setPref: (key: string, value: string) =>
+    mutate((s) => {
+      const next = { ...s };
+      if (key === "theme") next.theme = value === "light" ? "light" : "dark";
+      else if (key === "currency") next.currency = value;
+      else if (key === "privacy_mode") next.privacy_mode = value === "1" || value === "true";
+      else if (key === "default_monthly_budget") next.default_monthly_budget = Math.max(0, Number(value) || 0);
+      else if (key === "tax_rate_pct") next.tax_rate_pct = Math.max(0, Number(value) || 0);
+      else if (key === "auto_backup_days") next.auto_backup_days = Math.max(0, Number(value) || 0);
+      else if (key === "pin_idle_minutes") next.pin_idle_minutes = Math.max(0, Number(value) || 0);
+      else if (key === "notifications_enabled") next.notifications_enabled = value === "1" || value === "true";
+      else if (key === "gemini_api_key") next.gemini_api_key = value.trim();
+      else if (key === "biz_name") next.business_profile = { ...next.business_profile, name: value };
+      else if (key === "biz_email") next.business_profile = { ...next.business_profile, email: value };
+      else if (key === "biz_tax_id") next.business_profile = { ...next.business_profile, tax_id: value };
+      else if (key === "biz_address") next.business_profile = { ...next.business_profile, address: value };
+      return next;
+    }),
+
+  detectCurrency: () =>
+    mutate((s) => {
+      const cur = detectLocaleCurrency();
+      return { ...s, currency: cur, detected_currency: cur };
+    }),
+
+  setMonthlyBudget: (ym: string, amount: Cents) =>
+    mutate((s) => ({
+      ...s,
+      monthly_budgets: { ...s.monthly_budgets, [ym]: Math.max(0, amount) },
+    })),
+
+  upsertExpense: (expense: Expense) =>
+    mutate((s) => {
+      const exists = s.expenses.some((e) => e.id === expense.id);
+      return {
+        ...s,
+        expenses: exists
+          ? s.expenses.map((e) => (e.id === expense.id ? expense : e))
+          : [expense, ...s.expenses],
+      };
+    }),
+
+  deleteExpense: (id: string) =>
+    mutate((s) => ({
+      ...s,
+      expenses: s.expenses.filter((e) => e.id !== id),
+    })),
+
+  upsertCategory: (category: Category) =>
+    mutate((s) => {
+      const exists = s.categories.some((c) => c.id === category.id);
+      return {
+        ...s,
+        categories: exists
+          ? s.categories.map((c) => (c.id === category.id ? category : c))
+          : [...s.categories, category],
+      };
+    }),
+
+  deleteCategory: (id: string) =>
+    mutate((s) => ({
+      ...s,
+      categories: s.categories.filter((c) => c.id !== id),
+    })),
+
+  upsertCollection: (collection: Collection) =>
+    mutate((s) => {
+      const exists = s.collections.some((c) => c.id === collection.id);
+      return {
+        ...s,
+        collections: exists
+          ? s.collections.map((c) => (c.id === collection.id ? collection : c))
+          : [...s.collections, collection],
+      };
+    }),
+
+  deleteCollection: (id: string) =>
+    mutate((s) => ({
+      ...s,
+      collections: s.collections.filter((c) => c.id !== id),
+      collection_items: s.collection_items.filter((i) => i.collection_id !== id),
+    })),
+
+  setCollectionMonthBudget: (collectionId: string, ym: string, amount: Cents) =>
+    mutate((s) => ({
+      ...s,
+      collection_month_budgets: {
+        ...s.collection_month_budgets,
+        [`${collectionId}|${ym}`]: Math.max(0, amount),
+      },
+    })),
+
+  upsertCollectionItem: (item: CollectionItem) =>
+    mutate((s) => {
+      const exists = s.collection_items.some((i) => i.id === item.id);
+      return {
+        ...s,
+        collection_items: exists
+          ? s.collection_items.map((i) => (i.id === item.id ? item : i))
+          : [item, ...s.collection_items],
+      };
+    }),
+
+  deleteCollectionItem: (id: string) =>
+    mutate((s) => ({
+      ...s,
+      collection_items: s.collection_items.filter((i) => i.id !== id),
+      expenses: s.expenses.filter((e) => e.linked_item_id !== id),
+    })),
+
+  purchaseItemInMonth: (itemId: string, collectionId: string, year: number, month: number) =>
+    mutate((s) => {
+      const item = s.collection_items.find((i) => i.id === itemId);
+      const col = s.collections.find((c) => c.id === collectionId);
+      if (!item || !col) return s;
+      const ym = monthAsYm({ year, month });
+      const date = year * 10000 + month * 100 + Math.min(28, new Date().getDate());
+      const updatedItem: CollectionItem = {
+        ...item,
+        status: "Purchased",
+        purchased_month: ym,
+        purchased_date: date,
+      };
+      const linkedExp: Expense = {
+        id: crypto.randomUUID(),
+        title: item.name,
+        category_id: col.default_category_id || s.categories[0]?.id || "",
+        amount: -Math.abs(item.price),
+        date,
+        notes: `${col.name}${item.subtitle ? ` • ${item.subtitle}` : ""}`,
+        linked_item_id: item.id,
+        tax_deductible: false,
+        account_id: s.accounts[0]?.id || "acc_main",
+        project: "",
+        reimbursable: false,
+      };
+      return {
+        ...s,
+        collection_items: s.collection_items.map((i) => (i.id === itemId ? updatedItem : i)),
+        expenses: [linkedExp, ...s.expenses.filter((e) => e.linked_item_id !== itemId)],
+      };
+    }),
+
+  unpurchaseItem: (itemId: string) =>
+    mutate((s) => {
+      const item = s.collection_items.find((i) => i.id === itemId);
+      if (!item) return s;
+      const col = s.collections.find((c) => c.id === item.collection_id);
+      const revertStatus = col?.wishlist_label || col?.status_options?.[0] || "Wishlist";
+      return {
+        ...s,
+        collection_items: s.collection_items.map((i) =>
+          i.id === itemId
+            ? { ...i, status: revertStatus, purchased_month: null, purchased_date: null }
+            : i
+        ),
+        expenses: s.expenses.filter((e) => e.linked_item_id !== itemId),
+      };
+    }),
+
+  upsertGoal: (goal: SavingsGoal) =>
+    mutate((s) => {
+      const exists = s.goals.some((g) => g.id === goal.id);
+      return {
+        ...s,
+        goals: exists ? s.goals.map((g) => (g.id === goal.id ? goal : g)) : [...s.goals, goal],
+      };
+    }),
+
+  deleteGoal: (id: string) =>
+    mutate((s) => ({ ...s, goals: s.goals.filter((g) => g.id !== id) })),
+
+  upsertSubscription: (subscription: Subscription) =>
+    mutate((s) => {
+      const exists = s.subscriptions.some((x) => x.id === subscription.id);
+      return {
+        ...s,
+        subscriptions: exists
+          ? s.subscriptions.map((x) => (x.id === subscription.id ? subscription : x))
+          : [...s.subscriptions, subscription],
+      };
+    }),
+
+  deleteSubscription: (id: string) =>
+    mutate((s) => ({ ...s, subscriptions: s.subscriptions.filter((x) => x.id !== id) })),
+
+  paySubscriptionMonth: (id: string, year: number, month: number) =>
+    mutate((s) => {
+      const sub = s.subscriptions.find((x) => x.id === id);
+      if (!sub) return s;
+      const ym = monthAsYm({ year, month });
+      const paid = new Set(sub.paid_months || []);
+      if (paid.has(ym)) return s;
+      paid.add(ym);
+      const day = Math.max(1, Math.min(28, sub.billing_day || 1));
+      const exp: Expense = {
+        id: crypto.randomUUID(),
+        title: `${sub.name} (Bill)`,
+        category_id: sub.category_id || s.categories[0]?.id || "",
+        amount: -Math.abs(sub.amount),
+        date: year * 10000 + month * 100 + day,
+        notes: `Recurring bill • ${ym}`,
+        linked_item_id: null,
+        tax_deductible: false,
+        account_id: s.accounts[0]?.id || "acc_main",
+        project: "",
+        reimbursable: false,
+      };
+      return {
+        ...s,
+        subscriptions: s.subscriptions.map((x) =>
+          x.id === id ? { ...x, paid_months: Array.from(paid) } : x
+        ),
+        expenses: [exp, ...s.expenses],
+      };
+    }),
+
+  upsertAccount: (account: Account) =>
+    mutate((s) => {
+      const exists = s.accounts.some((a) => a.id === account.id);
+      return {
+        ...s,
+        accounts: exists
+          ? s.accounts.map((a) => (a.id === account.id ? account : a))
+          : [...s.accounts, account],
+      };
+    }),
+
+  deleteAccount: (id: string) =>
+    mutate((s) => ({
+      ...s,
+      accounts: s.accounts.length > 1 ? s.accounts.filter((a) => a.id !== id) : s.accounts,
+    })),
+
+  transferBetweenAccounts: (fromId: string, toId: string, amount: Cents, note: string) =>
+    mutate((s) => {
+      const fromAcc = s.accounts.find((a) => a.id === fromId);
+      const toAcc = s.accounts.find((a) => a.id === toId);
+      if (!fromAcc || !toAcc || amount <= 0) return s;
+      const date = todayIntDate();
+      const catId = s.categories[0]?.id || "";
+      const outExp: Expense = {
+        id: crypto.randomUUID(),
+        title: `Transfer to ${toAcc.name}`,
+        category_id: catId,
+        amount: -Math.abs(amount),
+        date,
+        notes: note || "Wallet transfer",
+        linked_item_id: null,
+        tax_deductible: false,
+        account_id: fromId,
+        project: "",
+        reimbursable: false,
+      };
+      const inExp: Expense = {
+        id: crypto.randomUUID(),
+        title: `Transfer from ${fromAcc.name}`,
+        category_id: s.categories.find((c) => c.name === "Income")?.id || catId,
+        amount: Math.abs(amount),
+        date,
+        notes: note || "Wallet transfer",
+        linked_item_id: null,
+        tax_deductible: false,
+        account_id: toId,
+        project: "",
+        reimbursable: false,
+      };
+      return { ...s, expenses: [inExp, outExp, ...s.expenses] };
+    }),
+
+  upsertInvoice: (invoice: Invoice) =>
+    mutate((s) => {
+      const exists = s.invoices.some((inv) => inv.id === invoice.id);
+      return {
+        ...s,
+        invoices: exists
+          ? s.invoices.map((inv) => (inv.id === invoice.id ? invoice : inv))
+          : [invoice, ...s.invoices],
+      };
+    }),
+
+  deleteInvoice: (id: string) =>
+    mutate((s) => ({ ...s, invoices: s.invoices.filter((inv) => inv.id !== id) })),
+
+  markInvoicePaid: (id: string) =>
+    mutate((s) => {
+      const inv = s.invoices.find((x) => x.id === id);
+      if (!inv) return s;
+      const incCat = s.categories.find((c) => c.name === "Income")?.id || s.categories[0]?.id || "";
+      const exp: Expense = {
+        id: crypto.randomUUID(),
+        title: `Invoice ${inv.invoice_number} — ${inv.client_name}`,
+        category_id: incCat,
+        amount: Math.abs(inv.amount),
+        date: todayIntDate(),
+        notes: inv.project || "Invoice paid",
+        linked_item_id: null,
+        tax_deductible: false,
+        account_id: s.accounts[0]?.id || "acc_main",
+        project: inv.project || "",
+        reimbursable: false,
+      };
+      return {
+        ...s,
+        invoices: s.invoices.map((x) =>
+          x.id === id ? { ...x, status: "Paid", linked_expense_id: exp.id } : x
+        ),
+        expenses: [exp, ...s.expenses],
+      };
+    }),
+
+  unmarkInvoicePaid: (id: string) =>
+    mutate((s) => {
+      const inv = s.invoices.find((x) => x.id === id);
+      if (!inv) return s;
+      return {
+        ...s,
+        invoices: s.invoices.map((x) =>
+          x.id === id ? { ...x, status: "Sent", linked_expense_id: null } : x
+        ),
+        expenses: inv.linked_expense_id
+          ? s.expenses.filter((e) => e.id !== inv.linked_expense_id)
+          : s.expenses,
+      };
+    }),
+
+  exportInvoiceHtml: async (invoiceId: string) => {
+    const s = await loadState();
+    const inv = s.invoices.find((x) => x.id === invoiceId);
+    if (!inv) return false;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${inv.invoice_number}</title><style>body{font-family:sans-serif;padding:24px;max-width:720px;margin:auto;}</style></head><body><h1>Invoice ${inv.invoice_number}</h1><p><strong>Client:</strong> ${inv.client_name}</p><p><strong>Total:</strong> ${s.currency}${(inv.amount / 100).toFixed(2)}</p><p><strong>Status:</strong> ${inv.status}</p><p>${inv.notes || ""}</p></body></html>`;
+    downloadBlobFile(`${inv.invoice_number || "invoice"}.html`, html, "text/html");
+    return true;
+  },
+
+  exportTaxReportCsv: async (year: number) => {
+    const s = await loadState();
+    const rows = s.expenses.filter(
+      (e) => Math.floor(e.date / 10000) === year && e.tax_deductible
+    );
+    const csv = [
+      "Date,Title,Amount,Project,Notes",
+      ...rows.map((e) => `${e.date},"${e.title.replace(/"/g, '""')}",${(e.amount / 100).toFixed(2)},"${e.project}","${e.notes.replace(/"/g, '""')}"`),
+    ].join("\n");
+    downloadBlobFile(`SpendTrace-Tax-${year}.csv`, csv, "text/csv");
+    return true;
+  },
+
+  applyPreset: (preset: WorkspacePresetKey) =>
+    mutate((s) => {
+      const pack = PRESET_PACKS[preset];
+      if (!pack) return s;
+      const cats = [...s.categories];
+      for (const c of pack.cats) {
+        if (!cats.some((x) => x.name.toLowerCase() === c.name.toLowerCase())) {
+          cats.push({ id: crypto.randomUUID(), name: c.name, color: c.color, monthly_limit: null });
+        }
+      }
+      const cols = [...s.collections];
+      for (const col of pack.cols) {
+        if (!cols.some((x) => x.name.toLowerCase() === col.name.toLowerCase())) {
+          cols.push({
+            id: crypto.randomUUID(),
+            name: col.name,
+            description: col.desc,
+            color: "#A78BFA",
+            default_category_id: cats[0]?.id || "",
+            default_monthly_budget: s.currency === "₹" ? 500000 : 15000,
+            sector: col.sector,
+            wishlist_label: col.statuses[0] || "Wishlist",
+            owned_label: col.statuses[1] || "Owned",
+            status_options: col.statuses,
+          });
+        }
+      }
+      const installed = Array.from(new Set([...s.installed_presets, preset]));
+      return { ...s, categories: cats, collections: cols, installed_presets: installed };
+    }),
+
+  seedBlank: () => persistState(createInitialState()),
+
+  exportCsvDialog: async () => {
+    const s = await loadState();
+    const catMap = new Map(s.categories.map((c) => [c.id, c.name]));
+    const csv = [
+      "Date,Title,Category,Amount,TaxDeductible,Notes",
+      ...s.expenses.map(
+        (e) =>
+          `${e.date},"${e.title.replace(/"/g, '""')}","${catMap.get(e.category_id) || "Other"}",${(
+            e.amount / 100
+          ).toFixed(2)},${e.tax_deductible ? "Yes" : "No"},"${e.notes.replace(/"/g, '""')}"`
+      ),
+    ].join("\n");
+    downloadBlobFile(`SpendTrace-Ledger-${todayIntDate()}.csv`, csv, "text/csv");
+    return true;
+  },
+
+  importCsvDialog: async () => {
+    const picked = await pickLocalFile(".csv,text/csv");
+    if (!picked) return null;
+    const s = await loadState();
+    const rows = parseCsvRows(picked.text, s.categories, s.expenses).filter((r) => !r.isDuplicate);
+    return mobileBridge.smartImportCommit(rows);
+  },
+
+  backupDbDialog: async () => {
+    const s = await loadState();
+    downloadBlobFile(
+      `SpendTrace-Vault-${todayIntDate()}.json`,
+      JSON.stringify(s, null, 2),
+      "application/json"
+    );
+    await mutate((cur) => ({ ...cur, last_backup_at: new Date().toISOString() }));
+    return true;
+  },
+
+  restoreDbDialog: async () => {
+    const picked = await pickLocalFile(".json,application/json");
+    if (!picked) return null;
+    const parsed = JSON.parse(picked.text);
+    if (!parsed || !Array.isArray(parsed.expenses)) {
+      throw new Error("Invalid SpendTrace vault backup JSON file.");
+    }
+    return persistState({ ...createInitialState(), ...parsed });
+  },
+
+  pickBackupFolder: async () => null,
+
+  runAutoBackupNow: async () => {
+    await mobileBridge.backupDbDialog();
+    const state = await loadState();
+    return {
+      dest: "Downloads/SpendTrace-Vault.json",
+      cloudUploaded: false,
+      timestamp: new Date().toISOString(),
+      state,
+    };
+  },
+
+  openBackupFolder: async () => {},
+
+  gdriveConnect: async () => {
+    throw new Error(
+      "Use Export/Import Vault or Sync with Windows PC on Android. Direct Google Drive OAuth uses Windows desktop."
+    );
+  },
+
+  gdriveDisconnect: () => loadState(),
+
+  uploadBackupGdrive: async () => {
+    throw new Error("Use Export Vault or Wi-Fi Sync with Windows PC on Android.");
+  },
+
+  gdriveRestoreLatest: async () => {
+    throw new Error("Use Import Vault or Wi-Fi Sync with Windows PC on Android.");
+  },
+
+  authGoogleLogin: async (): Promise<{ user: AuthUser; state: AppStatePayload }> => {
+    const user: AuthUser = {
+      id: "local-android",
+      name: "SpendTrace Mobile",
+      email: "Offline Vault • On Device",
+      avatar: null,
+      provider: "google",
+    };
+    const state = await mutate((s) => ({ ...s, auth_user: user }));
+    return { user, state };
+  },
+
+  authCancelLogin: async () => true,
+
+  authLogout: () => loadState(),
+
+  checkForUpdates: async (): Promise<UpdateCheckResult> => {
+    let activeVer = APP_VERSION;
+    const nativeOta = getNativeOtaPlugin();
+    if (nativeOta) {
+      try {
+        const v = await nativeOta.getActiveVersion();
+        if (v?.version) activeVer = v.version;
+      } catch {
+        // fallback to APP_VERSION
+      }
+    }
+    try {
+      const resp = await fetch(
+        `https://raw.githubusercontent.com/NotSubhan77/SpentTrace/main/updates/latest.json?t=${Date.now()}`,
+        { cache: "no-store" }
+      );
+      if (!resp.ok) throw new Error("Offline");
+      const m = await resp.json();
+      const latest = String(m.version || activeVer).replace(/^v/i, "").trim();
+      const updateAvailable = compareSemver(latest, activeVer) > 0;
+      return {
+        currentVersion: activeVer,
+        latestVersion: latest,
+        updateAvailable,
+        releaseNotes: updateAvailable
+          ? String(m.notes || `SpendTrace v${latest} live mobile update available.`)
+          : `SpendTrace Mobile v${activeVer} is already up to date.`,
+        downloadUrl: updateAvailable && m.bundleUrl ? String(m.bundleUrl) : null,
+        htmlUrl: "https://github.com/NotSubhan77/SpentTrace/releases",
+      };
+    } catch {
+      return {
+        currentVersion: activeVer,
+        latestVersion: activeVer,
+        updateAvailable: false,
+        releaseNotes: `SpendTrace Mobile v${activeVer} is up to date.`,
+        downloadUrl: null,
+        htmlUrl: null,
+      };
+    }
+  },
+
+  downloadAndInstallUpdate: async (downloadUrl: string) => {
+    const nativeOta = getNativeOtaPlugin();
+    if (!nativeOta) {
+      throw new Error("In-app Android OTA updater requires the installed SpendTrace APK.");
+    }
+    let handle: { remove: () => void } | null = null;
+    if (nativeOta.addListener) {
+      try {
+        handle = await nativeOta.addListener("otaProgress", (data) => {
+          otaProgressListeners.forEach((cb) => cb(data));
+        });
+      } catch {
+        // ignore listener failure
+      }
+    }
+    try {
+      const res = await nativeOta.applyOtaBundle({ bundleUrl: downloadUrl });
+      return { path: res.path || "Applied OTA" };
+    } finally {
+      if (handle) handle.remove();
+    }
+  },
+
+  onUpdateDownloadProgress: (cb: OtaProgressCb) => {
+    otaProgressListeners.add(cb);
+    return () => {
+      otaProgressListeners.delete(cb);
+    };
+  },
+
+  // ---- Phone-First Windows PC Linking & Wi-Fi Sync ----
+  pairWithWindowsDesktop: async (pair: {
+    host: string;
+    port: number;
+    code: string;
+    token?: string;
+    name?: string;
+  }): Promise<AppStatePayload> => {
+    const cur = await loadState();
+    const phoneId = cur.auth_user?.id || "android-phone";
+    const phoneName =
+      typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent)
+        ? "Android Phone"
+        : "SpendTrace Mobile";
+
+    const resp = await fetch(`http://${pair.host}:${pair.port}/pair`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: pair.code,
+        token: pair.token || "",
+        phoneId,
+        phoneName,
+        vault: cur,
+      }),
+    });
+    const json = await resp.json();
+    if (!resp.ok || !json.ok) {
+      throw new Error(json.error || `Could not pair with Windows (${resp.status}).`);
+    }
+
+    const remote = json.mergedState as AppStatePayload | undefined;
+    const nowIso = json.syncedAt || new Date().toISOString();
+    return mutate((s) => ({
+      ...s,
+      currency: remote?.currency || s.currency,
+      default_monthly_budget: remote?.default_monthly_budget ?? s.default_monthly_budget,
+      gemini_api_key: json.geminiApiKey || s.gemini_api_key,
+      categories: mergeById(s.categories, remote?.categories),
+      accounts: mergeById(s.accounts, remote?.accounts),
+      expenses: mergeById(s.expenses, remote?.expenses),
+      monthly_budgets: { ...(remote?.monthly_budgets || {}), ...s.monthly_budgets },
+      collections: mergeById(s.collections, remote?.collections),
+      collection_items: mergeById(s.collection_items, remote?.collection_items),
+      goals: mergeById(s.goals, remote?.goals),
+      subscriptions: mergeById(s.subscriptions, remote?.subscriptions),
+      invoices: mergeById(s.invoices, remote?.invoices),
+      ious: mergeById(s.ious, remote?.ious),
+      linked_desktop: {
+        host: pair.host,
+        port: pair.port,
+        name: String(json.desktopName || pair.name || "Windows PC"),
+        sessionToken: String(json.sessionToken || ""),
+        linkedAt: nowIso,
+        lastSync: nowIso,
+      },
+    }));
+  },
+
+  syncWithWindowsDesktop: async (): Promise<AppStatePayload> => {
+    const cur = await loadState();
+    const desk = cur.linked_desktop;
+    if (!desk || !desk.host || !desk.sessionToken) {
+      throw new Error("No Windows PC linked yet. Scan the QR code on Windows first.");
+    }
+    const resp = await fetch(`http://${desk.host}:${desk.port}/sync`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-SpendTrace-Token": desk.sessionToken,
+      },
+      body: JSON.stringify({ sessionToken: desk.sessionToken, vault: cur }),
+    });
+    const json = await resp.json();
+    if (!resp.ok || !json.ok) {
+      throw new Error(json.error || `Wi-Fi Sync failed (${resp.status}).`);
+    }
+    const remote = json.mergedState as AppStatePayload | undefined;
+    const nowIso = json.syncedAt || new Date().toISOString();
+    return mutate((s) => ({
+      ...s,
+      gemini_api_key: json.geminiApiKey || s.gemini_api_key,
+      categories: mergeById(s.categories, remote?.categories),
+      accounts: mergeById(s.accounts, remote?.accounts),
+      expenses: mergeById(s.expenses, remote?.expenses),
+      monthly_budgets: { ...(remote?.monthly_budgets || {}), ...s.monthly_budgets },
+      collections: mergeById(s.collections, remote?.collections),
+      collection_items: mergeById(s.collection_items, remote?.collection_items),
+      goals: mergeById(s.goals, remote?.goals),
+      subscriptions: mergeById(s.subscriptions, remote?.subscriptions),
+      invoices: mergeById(s.invoices, remote?.invoices),
+      ious: mergeById(s.ious, remote?.ious),
+      linked_desktop: s.linked_desktop ? { ...s.linked_desktop, lastSync: nowIso } : null,
+    }));
+  },
+
+  unlinkWindowsDesktop: async (): Promise<AppStatePayload> => {
+    const cur = await loadState();
+    const desk = cur.linked_desktop;
+    if (desk && desk.host) {
+      try {
+        await fetch(`http://${desk.host}:${desk.port}/unlink`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-SpendTrace-Token": desk.sessionToken || "",
+          },
+          body: JSON.stringify({ sessionToken: desk.sessionToken || "" }),
+        });
+      } catch {
+        // Still clear local link if PC is offline
+      }
+    }
+    return mutate((s) => ({ ...s, linked_desktop: null }));
+  },
+
+  openExternalUrl: async (url: string) => {
+    if (typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer");
+  },
+
+  aiChat: async (year: number, month: number, question: string) => {
+    const s = await loadState();
+    const ctx = buildCompactContext(s, year, month);
+    return callGeminiDirect(
+      s.gemini_api_key,
+      "You are SpendTrace AI, a concise personal & business finance assistant. Use exact numbers from the user's live context.",
+      [{ text: `${ctx}\n\nUser Question: ${question}` }]
+    );
+  },
+
+  aiInsights: async (year: number, month: number) => {
+    const s = await loadState();
+    const ctx = buildCompactContext(s, year, month);
+    return callGeminiDirect(
+      s.gemini_api_key,
+      "Give 3 concise, high-impact financial insights & budget tips in markdown based strictly on the provided snapshot.",
+      [{ text: ctx }]
+    );
+  },
+
+  aiMagicLog: async (year: number, month: number, sentence: string) => {
+    const s = await loadState();
+    const catList = s.categories.map((c) => c.name).join(", ");
+    const today = `${year}-${String(month).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`;
+    const raw = await callGeminiDirect(
+      s.gemini_api_key,
+      `Parse the user's sentence into a raw JSON array of transactions: [{"title":"...","amount":123.45,"is_income":false,"category":"one of [${catList}]","tax_deductible":false,"date":"YYYY-MM-DD","notes":""}]. Default date: ${today}. Return ONLY JSON array.`,
+      [{ text: sentence }]
+    );
+    const items = JSON.parse(extractJsonBlock(raw, "[", "]"));
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error("Could not parse transactions from that sentence.");
+    }
+    const newExps: Expense[] = items.map((it) => {
+      const cat =
+        s.categories.find((c) => c.name.toLowerCase() === String(it.category || "").toLowerCase()) ||
+        s.categories[0];
+      const cents = Math.round(Math.abs(Number(it.amount || 0)) * 100);
+      const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(it.date || today));
+      const dt = dm ? Number(dm[1]) * 10000 + Number(dm[2]) * 100 + Number(dm[3]) : todayIntDate();
+      return {
+        id: crypto.randomUUID(),
+        title: String(it.title || "Entry").trim(),
+        category_id: cat?.id || "",
+        amount: it.is_income ? cents : -cents,
+        date: dt,
+        notes: String(it.notes || "Logged via SpendTrace AI"),
+        linked_item_id: null,
+        tax_deductible: Boolean(it.tax_deductible),
+        account_id: s.accounts[0]?.id || "acc_main",
+        project: "",
+        reimbursable: false,
+      };
+    });
+    const state = await mutate((cur) => ({ ...cur, expenses: [...newExps, ...cur.expenses] }));
+    return { count: newExps.length, state };
+  },
+
+  aiGenerateStatuses: async (name: string, sector: string, description: string) => {
+    const s = await loadState();
+    const raw = await callGeminiDirect(
+      s.gemini_api_key,
+      'Return ONLY a raw JSON array of 5-6 concise 1-2 word lifecycle statuses for this collection (planned first, owned second, include "Purchased").',
+      [{ text: `Collection: ${name}\nSector: ${sector}\nDescription: ${description}` }]
+    );
+    const arr = JSON.parse(extractJsonBlock(raw, "[", "]"));
+    return Array.isArray(arr) ? arr.map(String) : ["Wishlist", "Owned", "Purchased", "Gifted", "Refunded"];
+  },
+
+  aiAnalyticsConclusion: async (year: number, month: number) => {
+    const s = await loadState();
+    const ctx = buildCompactContext(s, year, month);
+    return callGeminiDirect(
+      s.gemini_api_key,
+      "Write a crisp 1-sentence Overall Verdict + 3 actionable bullets under 110 words based on the live financial snapshot.",
+      [{ text: ctx }]
+    );
+  },
+
+  aiScanReceipt: async (
+    base64Data: string,
+    mimeType: string
+  ): Promise<ScannedReceipt> => {
+    const s = await loadState();
+    const catList = s.categories.map((c) => c.name).join(", ");
+    const today = new Date().toISOString().slice(0, 10);
+    const clean = String(base64Data || "").replace(/^data:[^;]+;base64,/, "");
+    const raw = await callGeminiDirect(
+      s.gemini_api_key,
+      `Inspect the receipt/UPI screenshot and return ONLY raw JSON: {"title":"merchant/sender","amount":123.45,"date":"YYYY-MM-DD","category":"exact from [${catList}]","is_income":false,"tax_deductible":false,"currency_code":"INR","notes":"short ref"}. Set is_income=true if payment received/credited/refund/salary. Default date: ${today}.`,
+      [
+        { inlineData: { mimeType: mimeType || "image/png", data: clean } },
+        { text: "Extract details as JSON." },
+      ]
+    );
+    const parsed = JSON.parse(extractJsonBlock(raw, "{", "}"));
+    const matchedCat = s.categories.find(
+      (c) => c.name.toLowerCase() === String(parsed.category || "").toLowerCase()
+    );
+    return {
+      title: String(parsed.title || "Scanned Receipt").trim(),
+      amount: Math.abs(Number(parsed.amount || 0)) || 0,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.date || "")) ? String(parsed.date) : today,
+      category: String(parsed.category || ""),
+      category_id: matchedCat?.id || s.categories[0]?.id || "",
+      is_income: Boolean(parsed.is_income),
+      tax_deductible: Boolean(parsed.tax_deductible),
+      currency_code: String(parsed.currency_code || "INR").toUpperCase().slice(0, 3),
+      notes: String(parsed.notes || "Scanned via SpendTrace Mobile AI").trim(),
+      receipt_path: "",
+    };
+  },
+
+  smartImportPreview: async () => {
+    const picked = await pickLocalFile(".csv,text/csv");
+    if (!picked) return null;
+    const s = await loadState();
+    const rows = parseCsvRows(picked.text, s.categories, s.expenses);
+    return { fileName: picked.name, rows };
+  },
+
+  smartImportCommit: (rows: SmartImportRow[]) =>
+    mutate((s) => {
+      const additions: Expense[] = rows.map((r) => ({
+        id: r.id || crypto.randomUUID(),
+        title: r.title,
+        category_id: r.category_id || s.categories[0]?.id || "",
+        amount: r.amount,
+        date: r.date,
+        notes: r.notes || "Imported",
+        linked_item_id: null,
+        tax_deductible: Boolean(r.tax_deductible),
+        account_id: s.accounts[0]?.id || "acc_main",
+        project: "",
+        reimbursable: false,
+      }));
+      return { ...s, expenses: [...additions, ...s.expenses] };
+    }),
+
+  getExchangeRates: async (base: string): Promise<ExchangeRateResult> => {
+    const code = (base || "USD").toUpperCase();
+    try {
+      const resp = await fetch(`https://open.er-api.com/v6/latest/${code}`);
+      if (resp.ok) {
+        const json = await resp.json();
+        if (json?.rates) {
+          return {
+            base: code,
+            rates: json.rates,
+            updatedAt: new Date().toISOString(),
+            live: true,
+          };
+        }
+      }
+    } catch {
+      // offline fallback below
+    }
+    return {
+      base: code,
+      rates: { INR: 84.5, USD: 1, EUR: 0.92, GBP: 0.79, AED: 3.67 },
+      updatedAt: new Date().toISOString(),
+      live: false,
+    };
+  },
+
+  setAppPin: async (pin: string) => {
+    const hash = await sha256Hex(`spendtrace_salt_v1:${pin}`);
+    if (typeof localStorage !== "undefined") localStorage.setItem(PIN_HASH_KEY, hash);
+    return mutate((s) => ({ ...s, pin_enabled: true }));
+  },
+
+  verifyAppPin: async (pin: string) => {
+    const stored = typeof localStorage !== "undefined" ? localStorage.getItem(PIN_HASH_KEY) : null;
+    if (!stored) return true;
+    const hash = await sha256Hex(`spendtrace_salt_v1:${pin}`);
+    return hash === stored;
+  },
+
+  clearAppPin: async () => {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(PIN_HASH_KEY);
+    return mutate((s) => ({ ...s, pin_enabled: false }));
+  },
+
+  upsertIou: (iou: IouRecord) =>
+    mutate((s) => {
+      const exists = s.ious.some((x) => x.id === iou.id);
+      return {
+        ...s,
+        ious: exists ? s.ious.map((x) => (x.id === iou.id ? iou : x)) : [iou, ...s.ious],
+      };
+    }),
+
+  deleteIou: (id: string) =>
+    mutate((s) => ({ ...s, ious: s.ious.filter((x) => x.id !== id) })),
+
+  settleIou: (id: string, payCents?: Cents) =>
+    mutate((s) => {
+      const iou = s.ious.find((x) => x.id === id);
+      if (!iou) return s;
+      const remaining = Math.max(0, iou.amount - iou.paid_amount);
+      const delta = payCents && payCents > 0 ? Math.min(remaining, payCents) : remaining;
+      const nextPaid = iou.paid_amount + delta;
+      const settled = nextPaid >= iou.amount;
+      const exp: Expense = {
+        id: crypto.randomUUID(),
+        title: `${iou.direction === "lent" ? "Settled from" : "Repaid to"} ${iou.person}`,
+        category_id:
+          iou.direction === "lent"
+            ? s.categories.find((c) => c.name === "Income")?.id || s.categories[0]?.id || ""
+            : s.categories[0]?.id || "",
+        amount: iou.direction === "lent" ? delta : -delta,
+        date: todayIntDate(),
+        notes: iou.note || "IOU Settlement",
+        linked_item_id: null,
+        tax_deductible: false,
+        account_id: s.accounts[0]?.id || "acc_main",
+        project: "",
+        reimbursable: false,
+      };
+      return {
+        ...s,
+        ious: s.ious.map((x) =>
+          x.id === id
+            ? { ...x, paid_amount: nextPaid, settled, settled_expense_id: exp.id }
+            : x
+        ),
+        expenses: delta > 0 ? [exp, ...s.expenses] : s.expenses,
+      };
+    }),
+
+  exportExecutivePdf: async (scope: "month" | "year", year: number, month: number) => {
+    const s = await loadState();
+    const label = scope === "year" ? `${year} Annual` : `${MONTHS_FULL[month - 1]} ${year}`;
+    const ctx = buildCompactContext(s, year, month).replace(/\n/g, "<br/>");
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>SpendTrace ${label} Report</title><style>body{font-family:sans-serif;padding:24px;color:#0f172a;}</style></head><body><h1>SpendTrace Executive Report — ${label}</h1><div>${ctx}</div></body></html>`;
+    downloadBlobFile(`SpendTrace-Report-${label.replace(/\s+/g, "-")}.html`, html, "text/html");
+    return `SpendTrace-Report-${label}.html`;
+  },
+};

@@ -43,7 +43,7 @@ function ModalShell({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-md p-4"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md p-3.5 sm:p-4"
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) onClose();
             }}
@@ -54,7 +54,7 @@ function ModalShell({
               exit={{ opacity: 0, scale: 0.95, y: 8 }}
               transition={{ type: "spring", stiffness: 420, damping: 32 }}
               style={{ background: "var(--bg-card-solid)" }}
-              className="w-full max-w-[460px] m-card p-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+              className="w-full max-w-[460px] m-card p-5 pb-6 shadow-2xl max-h-[86dvh] overflow-y-auto"
             >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-[16px] font-bold text-[var(--text-primary)]">{title}</h3>
@@ -255,7 +255,7 @@ export function TransactionModal({
           />
         </div>
 
-        <div className="grid grid-cols-[1fr_104px_132px] gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_104px_132px] gap-2">
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">
               Amount (math works)
@@ -308,7 +308,7 @@ export function TransactionModal({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">Category</label>
             <select
@@ -341,7 +341,7 @@ export function TransactionModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">
               Project / Client / Dept
@@ -572,7 +572,7 @@ export function CollectionModal({
         }}
         className="space-y-3"
       >
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">Name</label>
             <input
@@ -617,10 +617,10 @@ export function CollectionModal({
               type="button"
               disabled={aiBusy || !name.trim()}
               onClick={handleAiStatuses}
-              className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="h-8 px-3 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <SpendTracePulseSvg size={12} />
-              <span>{aiBusy ? "Generating..." : "AI Suggest Statuses"}</span>
+              <span>{aiBusy ? "Generating..." : "AI Suggest"}</span>
             </button>
           </div>
 
@@ -671,7 +671,7 @@ export function CollectionModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">
               Monthly Allowance
@@ -792,7 +792,7 @@ export function ItemEditModal({
               className="m-input w-full"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="text-xs text-[var(--text-secondary)] block mb-1">Price</label>
               <input
@@ -925,7 +925,7 @@ export function GoalModal({
             className="m-input w-full"
           />
         </div>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">
               Target Amount
@@ -1060,7 +1060,7 @@ export function SubModal({
             className="m-input w-full"
           />
         </div>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label className="text-xs text-[var(--text-secondary)] block mb-1">
               Monthly Cost

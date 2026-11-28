@@ -112,11 +112,11 @@ export const TransactionsView = React.memo(function TransactionsView({
   return (
     <div className="space-y-3.5 pb-24">
       {/* 1. Liquid Glass Two-Part Switcher: Debits (Default) | Credits */}
-      <div className="grid grid-cols-2 gap-3 items-stretch">
+      <div className="grid grid-cols-2 gap-2.5 md:gap-3 items-stretch">
         <button
           type="button"
           onClick={() => onChangeLedgerSide("debits")}
-          className={`relative overflow-hidden p-4 rounded-[18px] m-card text-left flex items-center justify-between cursor-pointer transition-colors duration-150 ${
+          className={`relative overflow-hidden p-3 sm:p-4 rounded-[18px] m-card text-left flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition-colors duration-150 ${
             ledgerSide === "debits"
               ? "!border-[var(--border-strong)] ring-1 ring-[var(--border-strong)]"
               : "opacity-75 hover:opacity-100 hover:!border-[var(--border-strong)]"
@@ -125,31 +125,31 @@ export const TransactionsView = React.memo(function TransactionsView({
           {ledgerSide === "debits" && (
             <div className="pointer-events-none absolute inset-0 rounded-[18px] bg-[var(--accent-soft)]" />
           )}
-          <div className="relative z-10 flex items-center gap-3">
+          <div className="relative z-10 flex items-center gap-2.5 sm:gap-3">
             <div
-              className={`w-10 h-10 rounded-[12px] flex items-center justify-center border transition-colors ${
+              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-[10px] sm:rounded-[12px] flex items-center justify-center border shrink-0 transition-colors ${
                 ledgerSide === "debits"
                   ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] border-[var(--border-strong)] shadow-sm"
                   : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-outer)]"
               }`}
             >
-              <ArrowUpRight size={18} />
+              <ArrowUpRight size={16} />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[14.5px] font-bold text-[var(--text-primary)]">Debits</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[13.5px] sm:text-[14.5px] font-bold text-[var(--text-primary)]">Debits</span>
                 {ledgerSide === "debits" && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--text-primary)]">
+                  <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--text-primary)]">
                     Active
                   </span>
                 )}
               </div>
-              <div className="text-[11.5px] text-[var(--text-muted)]">
+              <div className="text-[11px] sm:text-[11.5px] text-[var(--text-muted)]">
                 {debitRows.length} outflow{debitRows.length === 1 ? "" : "s"}
               </div>
             </div>
           </div>
-          <div className="relative z-10 text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
+          <div className="relative z-10 text-[17px] sm:text-[20px] font-bold tracking-tight text-[var(--text-primary)] truncate">
             {formatMoney(totalDebits, state.currency, state.privacy_mode)}
           </div>
         </button>
@@ -157,7 +157,7 @@ export const TransactionsView = React.memo(function TransactionsView({
         <button
           type="button"
           onClick={() => onChangeLedgerSide("credits")}
-          className={`relative overflow-hidden p-4 rounded-[18px] m-card text-left flex items-center justify-between cursor-pointer transition-colors duration-150 ${
+          className={`relative overflow-hidden p-3 sm:p-4 rounded-[18px] m-card text-left flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition-colors duration-150 ${
             ledgerSide === "credits"
               ? "!border-[var(--border-strong)] ring-1 ring-[var(--border-strong)]"
               : "opacity-75 hover:opacity-100 hover:!border-[var(--border-strong)]"
@@ -166,75 +166,75 @@ export const TransactionsView = React.memo(function TransactionsView({
           {ledgerSide === "credits" && (
             <div className="pointer-events-none absolute inset-0 rounded-[18px] bg-[var(--accent-soft)]" />
           )}
-          <div className="relative z-10 flex items-center gap-3">
+          <div className="relative z-10 flex items-center gap-2.5 sm:gap-3">
             <div
-              className={`w-10 h-10 rounded-[12px] flex items-center justify-center border transition-colors ${
+              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-[10px] sm:rounded-[12px] flex items-center justify-center border shrink-0 transition-colors ${
                 ledgerSide === "credits"
                   ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] border-[var(--border-strong)] shadow-sm"
                   : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-outer)]"
               }`}
             >
-              <ArrowDownLeft size={18} />
+              <ArrowDownLeft size={16} />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[14.5px] font-bold text-[var(--text-primary)]">Credits</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[13.5px] sm:text-[14.5px] font-bold text-[var(--text-primary)]">Credits</span>
                 {ledgerSide === "credits" && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--text-primary)]">
+                  <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--text-primary)]">
                     Active
                   </span>
                 )}
               </div>
-              <div className="text-[11.5px] text-[var(--text-muted)]">
+              <div className="text-[11px] sm:text-[11.5px] text-[var(--text-muted)]">
                 {creditRows.length} inflow{creditRows.length === 1 ? "" : "s"}
               </div>
             </div>
           </div>
-          <div className="relative z-10 text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
+          <div className="relative z-10 text-[17px] sm:text-[20px] font-bold tracking-tight text-[var(--text-primary)] truncate">
             +{formatMoney(totalCredits, state.currency, state.privacy_mode)}
           </div>
         </button>
       </div>
 
-      {/* 2. Unified Symmetrical Filter Bar */}
-      <div className="m-card p-4 space-y-3">
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="relative flex-1 min-w-[200px]">
+      {/* 2. Clean Compact Filter & Action Strip (zero clutter on mobile!) */}
+      <div className="m-card p-3 sm:p-4 space-y-2.5 sm:space-y-3">
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+          <div className="relative flex-1 min-w-[160px]">
             <Search
-              size={15}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
             />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={`Search ${ledgerSide}, project, client or notes...`}
-              className="m-input w-full !pl-9"
+              placeholder={`Search ${ledgerSide}...`}
+              className="m-input w-full !h-[36px] !pl-8 !text-[13px]"
             />
           </div>
 
-          <div className="h-[38px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center shrink-0">
+          <div className="h-[36px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center shrink-0">
             <button
               type="button"
               onClick={() => setAllTime(false)}
-              className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
+              className={`h-full px-2.5 sm:px-3 rounded-[7px] text-[11.5px] sm:text-xs font-semibold cursor-pointer transition-colors ${
                 !allTime
                   ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              {MONTHS_SHORT[activeMonth.month - 1]} {activeMonth.year}
+              {MONTHS_SHORT[activeMonth.month - 1]}
             </button>
             <button
               type="button"
               onClick={() => setAllTime(true)}
-              className={`h-full px-3 rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
+              className={`h-full px-2.5 sm:px-3 rounded-[7px] text-[11.5px] sm:text-xs font-semibold cursor-pointer transition-colors ${
                 allTime
                   ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              All Time
+              All
             </button>
           </div>
 
@@ -242,7 +242,7 @@ export const TransactionsView = React.memo(function TransactionsView({
             <select
               value={filterAcc}
               onChange={(e) => setFilterAcc(e.target.value)}
-              className="m-input w-[150px] shrink-0 cursor-pointer"
+              className="m-input !h-[36px] w-[128px] sm:w-[150px] shrink-0 cursor-pointer !text-xs"
             >
               <option value="all" className="bg-[#111216] text-white">
                 All Wallets
@@ -260,66 +260,67 @@ export const TransactionsView = React.memo(function TransactionsView({
               type="button"
               onClick={() => setTaxOnly((v) => !v)}
               title="Filter Business / Tax-Deductible Debits only"
-              className={`w-[38px] h-[38px] rounded-[10px] flex items-center justify-center border cursor-pointer transition-colors shrink-0 ${
+              className={`w-[36px] h-[36px] rounded-[10px] flex items-center justify-center border cursor-pointer transition-colors shrink-0 ${
                 taxOnly
                   ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                   : "bg-[var(--bg-input)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              <Briefcase size={16} />
+              <Briefcase size={15} />
             </button>
           )}
-
-          <div className="flex items-center gap-1.5 ml-auto flex-wrap">
-            <button
-              type="button"
-              onClick={() => onOpenReceiptScanner(ledgerSide === "credits")}
-              className="m-btn-secondary"
-              title={
-                ledgerSide === "credits"
-                  ? "Scan payment received / credit screenshot with AI Vision"
-                  : "Scan receipt or UPI screenshot with AI Vision"
-              }
-            >
-              <ScanLine size={15} className="text-[var(--accent)]" />
-              <span>{ledgerSide === "credits" ? "Scan Credit" : "Scan Receipt"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSmartImport}
-              className="m-btn-secondary"
-              title="Smart Bank / UPI CSV Importer with duplicate check & AI categorization"
-            >
-              <FileSpreadsheet size={15} />
-              <span>Smart Import</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onExportPdf("month")}
-              className="m-btn-secondary"
-              title="Export Branded Monthly Executive PDF Report"
-            >
-              <FileText size={15} />
-              <span>PDF Report</span>
-            </button>
-            <button
-              type="button"
-              onClick={onExportCsv}
-              className="m-btn-secondary"
-              title="Export to CSV"
-            >
-              <Download size={15} />
-              <span>CSV</span>
-            </button>
-          </div>
         </div>
 
-        {/* Category Filter Chips */}
-        <div className="flex items-center gap-2 flex-wrap">
+        {/* Single-Row Scrollable Quick Tools Strip */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button
+            type="button"
+            onClick={() => onOpenReceiptScanner(ledgerSide === "credits")}
+            className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
+            title={
+              ledgerSide === "credits"
+                ? "Scan payment received / credit screenshot with AI Vision"
+                : "Scan receipt or UPI screenshot with AI Vision"
+            }
+          >
+            <ScanLine size={13.5} className="text-[var(--accent)]" />
+            <span>{ledgerSide === "credits" ? "Scan Credit" : "Scan"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSmartImport}
+            className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
+            title="Smart Bank / UPI CSV Importer"
+          >
+            <FileSpreadsheet size={13.5} />
+            <span>Import CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onExportPdf("month")}
+            className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
+            title="Export Monthly PDF Report"
+          >
+            <FileText size={13.5} />
+            <span>PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={onExportCsv}
+            className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
+            title="Export to CSV"
+          >
+            <Download size={13.5} />
+            <span>CSV</span>
+          </button>
+        </div>
+
+        {/* Single-Row Horizontal Scrollable Category Chips */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
           <button
             type="button"
             onClick={() => setFilterCat(null)}
-            className={`h-[30px] px-3 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
+            className={`h-[28px] px-3 rounded-full text-[11.5px] font-medium border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
               filterCat === null
                 ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                 : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -334,7 +335,7 @@ export const TransactionsView = React.memo(function TransactionsView({
                 key={c.id}
                 type="button"
                 onClick={() => setFilterCat(active ? null : c.id)}
-                className={`h-[30px] px-3 rounded-lg text-xs font-medium border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`h-[28px] px-3 rounded-full text-[11.5px] font-medium border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                   active
                     ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
                     : "bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -392,7 +393,7 @@ export const TransactionsView = React.memo(function TransactionsView({
             return (
               <div
                 key={e.id}
-                className="m-row-card px-4 py-3 flex items-center justify-between gap-4 hover:border-[var(--border-strong)] transition-colors"
+                className="m-row-card px-3.5 md:px-4 py-3 flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap hover:border-[var(--border-strong)] transition-colors"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] shrink-0">

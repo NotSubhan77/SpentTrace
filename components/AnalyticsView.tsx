@@ -408,7 +408,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
       </div>
 
       {/* Row 1: 6-Month Bars + Daily Burn Curve — EQUAL 300px height */}
-      <div className="grid grid-cols-2 gap-3.5 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
         <div className="m-card p-5 h-[300px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
             <span className="text-[15px] font-semibold">Income vs. Spending (6 Months)</span>
@@ -561,7 +561,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
       </div>
 
       {/* Row 2: At-a-Glance Category Limits vs Actual + Weekday-Aligned Daily Heatmap & Donut */}
-      <div className="grid grid-cols-2 gap-3.5 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
         <div className="m-card p-5 h-[356px] flex flex-col">
           <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
             <div className="flex items-center gap-2">
@@ -730,12 +730,12 @@ export const AnalyticsView = React.memo(function AnalyticsView({
           </div>
         </div>
 
-        <div className="m-card p-5 h-[356px] flex flex-col">
-          <div className="flex items-center justify-between mb-3 shrink-0">
-            <span className="text-[15px] font-semibold">
+        <div className="m-card p-4 sm:p-5 min-h-[356px] sm:h-[356px] flex flex-col">
+          <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+            <span className="text-[14.5px] sm:text-[15px] font-semibold">
               {MONTHS_SHORT[activeMonth.month - 1]} Daily Intensity Calendar
             </span>
-            <span className="text-[11px] text-[var(--text-muted)]">
+            <span className="text-[11px] text-[var(--text-muted)] shrink-0">
               {hoveredDay !== null
                 ? `${MONTHS_SHORT[activeMonth.month - 1]} ${hoveredDay + 1}: ${formatMoney(
                     Math.round((dailySpend[hoveredDay] || 0) * 100),
@@ -746,18 +746,18 @@ export const AnalyticsView = React.memo(function AnalyticsView({
             </span>
           </div>
 
-          <div className="flex-1 min-h-0 flex items-center justify-between gap-4">
-            <div className="space-y-1.5">
+          <div className="flex-1 min-h-0 flex flex-col sm:flex-row items-center justify-between gap-5 sm:gap-4">
+            <div className="space-y-1.5 w-full sm:w-auto max-w-[260px]">
               <div className="grid grid-cols-7 gap-1.5 text-center">
                 {WEEKDAYS.map((w, idx) => (
-                  <span key={idx} className="w-7 text-[10px] font-bold text-[var(--text-muted)]">
+                  <span key={idx} className="w-7 sm:w-7 mx-auto text-[10px] font-bold text-[var(--text-muted)]">
                     {w}
                   </span>
                 ))}
               </div>
               <div className="grid grid-cols-7 gap-1.5">
                 {Array.from({ length: firstWeekday }).map((_, idx) => (
-                  <div key={`pad-${idx}`} className="w-7 h-7" />
+                  <div key={`pad-${idx}`} className="w-7 h-7 mx-auto" />
                 ))}
                 {dailySpend.map((val, i) => {
                   const intensity = val > 0 ? 0.25 + (val / maxDay) * 0.75 : 0;
@@ -767,12 +767,13 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                       key={i}
                       onMouseEnter={() => setHoveredDay(i)}
                       onMouseLeave={() => setHoveredDay(null)}
+                      onClick={() => setHoveredDay((prev) => (prev === i ? null : i))}
                       title={`${MONTHS_SHORT[activeMonth.month - 1]} ${i + 1}: ${formatMoney(
                         Math.round(val * 100),
                         state.currency,
                         state.privacy_mode
                       )}`}
-                      className={`w-7 h-7 rounded-md flex items-center justify-center text-[10.5px] font-semibold border transition-transform hover:scale-110 cursor-default ${
+                      className={`w-7 h-7 mx-auto rounded-md flex items-center justify-center text-[10.5px] font-semibold border transition-transform hover:scale-110 cursor-pointer ${
                         isToday ? "ring-1 ring-[var(--accent)]" : "border-[var(--border-subtle)]"
                       }`}
                       style={{
@@ -844,7 +845,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
       </div>
 
       {/* Row 3: Upgraded Savings Goals (Custom Deposits!) + Smart Recurring Bills (Auto-Pay & Paid Lock!) */}
-      <div className="grid grid-cols-2 gap-3.5 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
         <div className="m-card p-5 h-[360px] flex flex-col">
           <div className="flex items-center justify-between mb-3 shrink-0">
             <div className="flex items-center gap-2">

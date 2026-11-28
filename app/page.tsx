@@ -20,9 +20,10 @@ import {
   monthEndDate,
   monthStartDate,
 } from "@/lib/types";
-import { api } from "@/lib/api";
+import { api, isDesktopElectron } from "@/lib/api";
 import { StartupSplash } from "@/components/BrandLogos";
 import { Sidebar } from "@/components/Sidebar";
+import { MobileNav } from "@/components/MobileNav";
 import { MonthPicker } from "@/components/MonthPicker";
 import { DashboardView } from "@/components/DashboardView";
 import { TransactionsView } from "@/components/TransactionsView";
@@ -32,6 +33,8 @@ import { HubView } from "@/components/HubView";
 import { AiView } from "@/components/AiView";
 import { SettingsView } from "@/components/SettingsView";
 import { LoginView } from "@/components/LoginView";
+import { DesktopLinkGate } from "@/components/DesktopLinkGate";
+import { QrScannerModal } from "@/components/QrScannerModal";
 import { CommandPalette } from "@/components/CommandPalette";
 import { PinLockScreen } from "@/components/PinLockScreen";
 import { ReceiptScannerModal, SmartImportModal } from "@/components/ProFeatureModals";
@@ -48,33 +51,40 @@ import {
   monthLabelFull,
 } from "@/components/Modals";
 
-const HEADER_META: Record<TabId, { title: string; subtitle: string }> = {
+const HEADER_META: Record<TabId, { title: string; mobileTitle: string; subtitle: string }> = {
   dashboard: {
     title: "Overview",
+    mobileTitle: "Overview",
     subtitle: "Your month, spending pace & SpendTrace AI quick log",
   },
   transactions: {
     title: "Transactions",
+    mobileTitle: "Ledger",
     subtitle: "Debits & Credits ledger, wallet filters, CSV & deductibles",
   },
   collections: {
     title: "Collections",
+    mobileTitle: "Lists",
     subtitle: "AI-tailored lifecycle planner for any industry — Wishlist, Owned, Gifted & Refunded",
   },
   analytics: {
     title: "Analytics & Goals",
+    mobileTitle: "Analytics",
     subtitle: "Interactive charts, category limits, savings goals & recurring bills",
   },
   hub: {
     title: "Finance Hub",
+    mobileTitle: "Hub",
     subtitle: "Invoices, P&L & Tax estimator, multi-wallet balances & calculators",
   },
   ai: {
     title: "SpendTrace AI",
+    mobileTitle: "AI",
     subtitle: "Live advisor for personal, freelance & business finances",
   },
   settings: {
     title: "Settings",
+    mobileTitle: "Settings",
     subtitle: "9 Industry presets, global currencies, Google Drive cloud backups, and updates",
   },
 };
@@ -151,6 +161,7 @@ export default function SpendTraceApp() {
   const [receiptDefaultCredit, setReceiptDefaultCredit] = useState(false);
   const [txDefaultCredit, setTxDefaultCredit] = useState(false);
   const [smartImportOpen, setSmartImportOpen] = useState(false);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
 
   const openReceiptScanner = useCallback((defaultCredit = false) => {
@@ -196,10 +207,16 @@ export default function SpendTraceApp() {
   }, [state?.pin_enabled, state?.pin_idle_minutes, appLocked]);
 
   useEffect(() => {
-    const unsub = api.onUpdateDownloadProgress((data) => {
+    const unsub1 = api.onUpdateDownloadProgress((data) => {
       setUpdateProgress(data.percent);
     });
-    return unsub;
+    const unsub2 = api.onPhoneLinkChanged((nextState) => {
+      setState(nextState);
+    });
+    return () => {
+      unsub1();
+      unsub2();
+    };
   }, []);
 
   const checkUpdatesSilently = useCallback(async (forcePopup = false) => {
@@ -417,13 +434,32 @@ export default function SpendTraceApp() {
   };
 
   const meta = HEADER_META[tab];
-  const shouldShowLogin = Boolean(state && (showLoginOverride || !state.auth_user));
+  const isDesktop = isDesktopElectron();
+  const hasDesktopLanHost =
+    isDesktop && typeof window !== "undefined" && Boolean(window.spendtrace?.getLanPairInfo);
+  // Zovio-style Phone-First Gate: Windows ONLY opens once linked with Android phone!
+  const needsPhoneLinkGate = Boolean(hasDesktopLanHost && state && !state.linked_phone);
+  const shouldShowLogin = Boolean(
+    !needsPhoneLinkGate && state && (showLoginOverride || !state.auth_user)
+  );
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
+    <div className="relative h-[100dvh] w-screen overflow-hidden flex material-canvas text-[var(--text-primary)]">
       <StartupSplash visible={splash} />
 
-      {state && state.pin_enabled && appLocked && (
+      {state && needsPhoneLinkGate && (
+        <DesktopLinkGate
+          theme={state.theme}
+          appVersion={state.app_version || "0.00.14"}
+          onToggleTheme={() =>
+            runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
+          }
+          getPairInfo={() => api.getLanPairInfo()}
+          rotatePairInfo={() => api.rotateLanPairInfo()}
+        />
+      )}
+
+      {state && !needsPhoneLinkGate && state.pin_enabled && appLocked && (
         <PinLockScreen
           userName={state.auth_user?.name}
           onVerify={(pin) => api.verifyAppPin(pin)}
@@ -434,7 +470,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.13"}
+          appVersion={state.app_version || "0.00.14"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -449,7 +485,7 @@ export default function SpendTraceApp() {
         />
       )}
 
-      {state && !shouldShowLogin && (
+      {state && !needsPhoneLinkGate && !shouldShowLogin && (
         <div className="relative z-10 flex w-full h-full overflow-hidden">
           <Sidebar
             tab={tab}
@@ -470,29 +506,30 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.13"}
+            appVersion={state.app_version || "0.00.14"}
             authUser={state.auth_user}
             onOpenLogin={() => setShowLoginOverride(true)}
           />
 
           <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
             {/* Top Header Bar (z-30 guarantees MonthPicker calendar always floats above main cards!) */}
-            <header className="relative z-30 shrink-0 px-6 pt-4 pb-3 flex items-center justify-between gap-4">
+            <header className="relative z-30 shrink-0 px-3.5 md:px-6 pt-[max(12px,env(safe-area-inset-top))] md:pt-4 pb-2.5 md:pb-3 flex items-center justify-between gap-2 md:gap-4">
               <div className="min-w-0">
-                <h1 className="text-[21px] font-bold tracking-tight text-[var(--text-primary)] leading-tight truncate">
-                  {meta.title}
+                <h1 className="text-[18px] md:text-[21px] font-bold tracking-tight text-[var(--text-primary)] leading-tight truncate">
+                  <span className="md:hidden">{meta.mobileTitle}</span>
+                  <span className="hidden md:inline">{meta.title}</span>
                 </h1>
-                <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                <p className="hidden sm:block text-xs text-[var(--text-muted)] truncate mt-0.5">
                   {meta.subtitle}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setCmdOpen(true)}
                   title="Open Command Palette (Ctrl+K)"
-                  className="h-[38px] px-3 rounded-full glass-pill inline-flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                  className="hidden sm:inline-flex h-[38px] px-3 rounded-full glass-pill items-center gap-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
                 >
                   <Search size={14} className="text-[var(--accent)]" />
                   <span className="hidden lg:inline">Search</span>
@@ -529,13 +566,13 @@ export default function SpendTraceApp() {
                     )
                   }
                   title="Hide or show amounts"
-                  className={`m-icon-btn !w-[38px] !h-[38px] !rounded-full glass-pill ${
+                  className={`m-icon-btn !w-[34px] !h-[34px] sm:!w-[38px] sm:!h-[38px] !rounded-full glass-pill ${
                     state.privacy_mode
                       ? "!text-[var(--text-primary)] !border-[var(--border-strong)]"
                       : ""
                   }`}
                 >
-                  {state.privacy_mode ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {state.privacy_mode ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
 
                 {state.pin_enabled && (
@@ -543,9 +580,9 @@ export default function SpendTraceApp() {
                     type="button"
                     onClick={() => setAppLocked(true)}
                     title="Lock SpendTrace with PIN"
-                    className="m-icon-btn !w-[38px] !h-[38px] !rounded-full glass-pill"
+                    className="m-icon-btn !w-[34px] !h-[34px] sm:!w-[38px] sm:!h-[38px] !rounded-full glass-pill"
                   >
-                    <Lock size={15} />
+                    <Lock size={14} />
                   </button>
                 )}
 
@@ -557,9 +594,9 @@ export default function SpendTraceApp() {
                     )
                   }
                   title="Switch Obsidian Glass / Alabaster Glass theme"
-                  className="m-icon-btn !w-[38px] !h-[38px] !rounded-full glass-pill"
+                  className="m-icon-btn !w-[34px] !h-[34px] sm:!w-[38px] sm:!h-[38px] !rounded-full glass-pill"
                 >
-                  {state.theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+                  {state.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
                 </button>
               </div>
             </header>
@@ -578,8 +615,8 @@ export default function SpendTraceApp() {
             )}
 
             <main
-              className={`relative z-10 flex-1 min-h-0 px-6 pb-4 ${
-                tab === "ai" || tab === "settings" ? "overflow-hidden" : "overflow-y-auto"
+              className={`relative z-10 flex-1 min-h-0 px-3.5 md:px-6 pb-28 md:pb-4 ${
+                tab === "ai" || tab === "settings" ? "md:overflow-hidden overflow-y-auto" : "overflow-y-auto"
               }`}
             >
               {/* Keep-Alive Tab Panels: once mounted, tabs hide via CSS (0 unmount, 0 Recharts rebuild = <15ms switching!) */}
@@ -974,6 +1011,21 @@ export default function SpendTraceApp() {
                     onSetAppPin={(pin) => runMutation(() => api.setAppPin(pin))}
                     onClearAppPin={() => runMutation(() => api.clearAppPin())}
                     onLockNow={() => setAppLocked(true)}
+                    onOpenQrScanner={() => setQrScannerOpen(true)}
+                    onSyncDesktop={async () => {
+                      try {
+                        setErrorBanner(null);
+                        const next = await api.syncWithWindowsDesktop();
+                        applyNewState(next);
+                        return "Synced successfully with Windows PC over Wi-Fi!";
+                      } catch (e) {
+                        setErrorBanner(e instanceof Error ? e.message : String(e));
+                        return null;
+                      }
+                    }}
+                    onUnlinkDevice={async () => {
+                      await runMutation(() => api.unlinkLinkedPhone());
+                    }}
                   />
                 </div>
               )}
@@ -1005,7 +1057,7 @@ export default function SpendTraceApp() {
                   background: "var(--glass-btn-bg)",
                   boxShadow: "var(--fab-shadow)",
                 }}
-                className="fixed bottom-6 right-6 z-40 h-[52px] pl-3 pr-5 rounded-full text-[var(--accent-btn-fg)] font-semibold text-[13.5px] inline-flex items-center gap-2.5 border border-[var(--border-strong)] cursor-pointer"
+                className="fixed bottom-[88px] right-4 md:bottom-6 md:right-6 z-40 h-[46px] md:h-[52px] pl-2.5 pr-4 md:pl-3 md:pr-5 rounded-full text-[var(--accent-btn-fg)] font-semibold text-[13px] md:text-[13.5px] inline-flex items-center gap-2 md:gap-2.5 border border-[var(--border-strong)] cursor-pointer"
               >
                 <span className="w-7 h-7 rounded-full bg-current/15 flex items-center justify-center">
                   <Plus size={16} strokeWidth={2.6} />
@@ -1200,6 +1252,36 @@ export default function SpendTraceApp() {
                 setErrorBanner(String(e));
               }
             }}
+          />
+          <QrScannerModal
+            open={qrScannerOpen}
+            onClose={() => setQrScannerOpen(false)}
+            onPairSubmit={async (pair) => {
+              const next = await api.pairWithWindowsDesktop(pair);
+              applyNewState(next);
+            }}
+          />
+
+          {/* Mobile Bottom Navigation Bar — outside flex wrapper so it always pins to bottom edge */}
+          <MobileNav
+            tab={tab}
+            onSelectTab={setTab}
+            collections={state.collections}
+            onSelectCollection={(id) => {
+              setActiveCollectionId(id);
+              setTab("collections");
+            }}
+            onNewCollection={() => {
+              setEditingCol(null);
+              setColModalOpen(true);
+            }}
+            onOpenReceiptScanner={() =>
+              openReceiptScanner(tab === "transactions" && txLedgerSide === "credits")
+            }
+            onOpenQrScanner={() => setQrScannerOpen(true)}
+            pinEnabled={state.pin_enabled}
+            onLockNow={() => setAppLocked(true)}
+            aiBusy={aiBusy}
           />
         </div>
       )}

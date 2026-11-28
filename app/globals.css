@@ -73,6 +73,14 @@
     --card-shadow: var(--glass-rim), 0 12px 34px -10px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
     --sidebar-shadow: var(--glass-rim), 0 16px 40px -12px rgba(15, 23, 42, 0.13);
     --fab-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.30), 0 14px 32px -4px rgba(15, 23, 42, 0.44), 0 4px 12px rgba(124, 58, 237, 0.24);
+    /* Liquid Glass Floating Bottom Dock (Light Mode) */
+    --bottom-dock-bg: linear-gradient(
+      160deg,
+      rgba(255, 255, 255, 0.84) 0%,
+      rgba(246, 247, 252, 0.72) 52%,
+      rgba(255, 255, 255, 0.80) 100%
+    );
+    --bottom-dock-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.08), 0 18px 40px -10px rgba(15, 23, 42, 0.28), 0 4px 12px rgba(124, 58, 237, 0.10);
     --sheen-line: linear-gradient(90deg, transparent 4%, rgba(255, 255, 255, 0.95) 26%, rgba(167, 139, 250, 0.42) 52%, rgba(244, 114, 182, 0.34) 74%, transparent 96%);
   }
 
@@ -148,6 +156,14 @@
     --card-shadow: var(--glass-rim), 0 18px 46px -14px rgba(0, 0, 0, 0.85), 0 2px 8px rgba(0, 0, 0, 0.45);
     --sidebar-shadow: var(--glass-rim), 0 20px 50px -12px rgba(0, 0, 0, 0.82);
     --fab-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.95), 0 14px 36px -4px rgba(167, 139, 250, 0.28), 0 8px 22px rgba(0, 0, 0, 0.78);
+    /* Liquid Glass Floating Bottom Dock (Dark Mode — True Apple-Style Translucent Refraction!) */
+    --bottom-dock-bg: linear-gradient(
+      160deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(16, 18, 28, 0.62) 48%,
+      rgba(12, 13, 22, 0.74) 100%
+    );
+    --bottom-dock-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.32), inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 20px 44px -8px rgba(0, 0, 0, 0.85), 0 4px 18px rgba(167, 139, 250, 0.18);
     --sheen-line: linear-gradient(90deg, transparent 4%, rgba(255, 255, 255, 0.34) 26%, rgba(167, 139, 250, 0.42) 52%, rgba(244, 114, 182, 0.32) 74%, transparent 96%);
   }
 
@@ -163,6 +179,8 @@
     font-family: "Segoe UI Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
   }
 }
 
@@ -179,14 +197,13 @@
   background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 28px 28px, 100% 100%;
 }
 
-/* Liquid Glass Floating Sidebar Rail */
+/* Liquid Glass Floating Sidebar Rail (Desktop — NO unlayered position so Tailwind utilities work!) */
 .glass-sidebar {
   background: var(--glass-sidebar-bg);
   border: 1px solid var(--border-outer);
   box-shadow: var(--sidebar-shadow);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  position: relative;
 }
 
 .glass-sidebar::before {
@@ -198,6 +215,41 @@
   height: 1px;
   background: var(--sheen-line);
   pointer-events: none;
+}
+
+/* Mobile Floating Liquid Glass Capsule Bottom Dock */
+.glass-bottom-nav {
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 14px;
+  right: 14px;
+  z-index: 45;
+  border-radius: 28px;
+  background: var(--bottom-dock-bg);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: var(--bottom-dock-shadow);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  overflow: hidden;
+}
+
+.glass-bottom-nav::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 1.5px;
+  background: var(--sheen-line);
+  pointer-events: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Liquid Glass Primary Card — GPU-accelerated frosted surface (zero per-card backdrop-filter stalls!) */

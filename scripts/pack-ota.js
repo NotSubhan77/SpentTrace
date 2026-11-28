@@ -41,7 +41,7 @@ function walk(dir, prefix) {
 
 walk(OUT_DIR, "out");
 
-const HOT_ELECTRON_FILES = ["db.js", "ai.js", "csv.js", "gdrive.js", "googleAuth.js", "reports.js"];
+const HOT_ELECTRON_FILES = ["db.js", "ai.js", "csv.js", "gdrive.js", "googleAuth.js", "reports.js", "lanSync.js"];
 for (const fname of HOT_ELECTRON_FILES) {
   const full = path.join(ELECTRON_DIR, fname);
   if (fs.existsSync(full)) {

@@ -17,7 +17,9 @@ import {
   ScannedReceipt,
   SmartImportRow,
   ExchangeRateResult,
+  LanPairInfo,
 } from "./types";
+import { mobileBridge } from "./mobileBridge";
 
 interface SpendTraceBridge {
   getState: () => Promise<AppStatePayload>;
@@ -136,6 +138,10 @@ interface SpendTraceBridge {
     year: number,
     month: number
   ) => Promise<string | null>;
+  getLanPairInfo?: () => Promise<LanPairInfo>;
+  rotateLanPairInfo?: () => Promise<LanPairInfo>;
+  unlinkLinkedPhone?: () => Promise<AppStatePayload>;
+  onPhoneLinkChanged?: (cb: (state: AppStatePayload) => void) => () => void;
 }
 
 declare global {
@@ -144,11 +150,15 @@ declare global {
   }
 }
 
+export function isDesktopElectron(): boolean {
+  return typeof window !== "undefined" && Boolean(window.spendtrace);
+}
+
 function bridge(): SpendTraceBridge {
-  if (typeof window === "undefined" || !window.spendtrace) {
-    throw new Error("SpendTrace Electron desktop bridge is not available.");
+  if (typeof window !== "undefined" && window.spendtrace) {
+    return window.spendtrace;
   }
-  return window.spendtrace;
+  return mobileBridge;
 }
 
 export const api = {
@@ -230,4 +240,30 @@ export const api = {
   settleIou: (id: string, payCents?: Cents) => bridge().settleIou(id, payCents),
   exportExecutivePdf: (scope: "month" | "year", month: MonthKey) =>
     bridge().exportExecutivePdf(scope, month.year, month.month),
+  getLanPairInfo: () => {
+    const b = bridge();
+    if (!b.getLanPairInfo) throw new Error("LAN pairing host is only available on Windows desktop.");
+    return b.getLanPairInfo();
+  },
+  rotateLanPairInfo: () => {
+    const b = bridge();
+    if (!b.rotateLanPairInfo) throw new Error("LAN pairing host is only available on Windows desktop.");
+    return b.rotateLanPairInfo();
+  },
+  unlinkLinkedPhone: () => {
+    const b = bridge();
+    if (!b.unlinkLinkedPhone) return mobileBridge.unlinkWindowsDesktop();
+    return b.unlinkLinkedPhone();
+  },
+  onPhoneLinkChanged: (cb: (state: AppStatePayload) => void) =>
+    bridge().onPhoneLinkChanged ? bridge().onPhoneLinkChanged!(cb) : () => {},
+  pairWithWindowsDesktop: (pair: {
+    host: string;
+    port: number;
+    code: string;
+    token?: string;
+    name?: string;
+  }) => mobileBridge.pairWithWindowsDesktop(pair),
+  syncWithWindowsDesktop: () => mobileBridge.syncWithWindowsDesktop(),
+  unlinkWindowsDesktop: () => mobileBridge.unlinkWindowsDesktop(),
 };

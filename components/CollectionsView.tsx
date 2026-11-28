@@ -267,7 +267,7 @@ export const CollectionsView = React.memo(function CollectionsView({
           </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-3 items-stretch">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-stretch">
           <div className="m-elevated p-3.5 flex flex-col justify-between min-h-[100px]">
             <div className="flex items-center justify-between">
               <span className="text-[11.5px] font-medium text-[var(--text-secondary)]">

@@ -12,3 +12,9 @@ electron/oauth.local.json
 *.sqlite-shm
 .DS_Store
 Thumbs.db
+mobile/node_modules/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/android/capacitor-cordova-android-plugins/build/
