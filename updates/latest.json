@@ -1,7 +1,7 @@
 {
-  "version": "0.00.29",
-  "notes": "SpendTrace v0.00.29 — instant in-app code update (no new installer required).",
-  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v0.00.29/updates/bundle.json.gz",
-  "sizeBytes": 1091125,
-  "publishedAt": "2026-11-29T19:44:06.803Z"
+  "version": "0.00.30",
+  "notes": "SpendTrace v0.00.30 — instant in-app code update (no new installer required).",
+  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v0.00.30/updates/bundle.json.gz",
+  "sizeBytes": 1095471,
+  "publishedAt": "2026-11-29T19:58:33.394Z"
 }

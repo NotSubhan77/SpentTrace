@@ -244,6 +244,11 @@ export interface LinkedDesktopInfo {
   lastSync: string;
 }
 
+export interface AiUsageLedger {
+  daily: { date: string; byDevice: Record<string, number> };
+  monthly: { ym: string; byDevice: Record<string, number> };
+}
+
 export interface AppStatePayload {
   app_version: string;
   update_repo: string;
@@ -280,6 +285,10 @@ export interface AppStatePayload {
   ai_plan_billing?: "monthly";
   ai_plan_expires_at?: string;
   ai_owned_plans?: OwnedAiPlansMap;
+  ai_plan_updated_at?: number;
+  prefs_updated_at?: number;
+  ai_usage_ledger?: AiUsageLedger;
+  deleted_ids?: Record<string, number>;
   ai_daily_count?: number;
   ai_daily_date?: string;
   ai_monthly_count?: number;

@@ -208,6 +208,18 @@ function registerIpc() {
 
   ipcMain.handle("set_pref", (_e, { key, value }) => {
     db.setPref(key, value);
+    if (key === "ai_plan" || key === "ai_owned_plans" || key === "ai_enabled") {
+      db.setPref("ai_plan_updated_at", String(Date.now()));
+    }
+    if (
+      key === "currency" ||
+      key === "default_monthly_budget" ||
+      key === "tax_rate_pct" ||
+      String(key || "").startsWith("business_") ||
+      String(key || "").startsWith("biz_")
+    ) {
+      db.setPref("prefs_updated_at", String(Date.now()));
+    }
     return db.buildStatePayload();
   });
 
@@ -232,6 +244,7 @@ function registerIpc() {
 
   ipcMain.handle("delete_expense", (_e, { id }) => {
     db.deleteExpense(id);
+    db.recordDeletedId(id);
     return db.buildStatePayload();
   });
 
@@ -242,6 +255,7 @@ function registerIpc() {
 
   ipcMain.handle("delete_category", (_e, { id }) => {
     db.deleteCategory(id);
+    db.recordDeletedId(id);
     return db.buildStatePayload();
   });
 
@@ -252,6 +266,7 @@ function registerIpc() {
 
   ipcMain.handle("delete_collection", (_e, { id }) => {
     db.deleteCollection(id);
+    db.recordDeletedId(id);
     return db.buildStatePayload();
   });
 
@@ -267,6 +282,7 @@ function registerIpc() {
 
   ipcMain.handle("delete_collection_item", (_e, { id }) => {
     db.deleteCollectionItem(id);
+    db.recordDeletedId(id);
     return db.buildStatePayload();
   });
 
@@ -287,6 +303,7 @@ function registerIpc() {
 
   ipcMain.handle("delete_goal", (_e, { id }) => {
     db.deleteGoal(id);
+    db.recordDeletedId(id);
     return db.buildStatePayload();
   });
 
@@ -297,6 +314,7 @@ function registerIpc() {
 
   ipcMain.handle("delete_subscription", (_e, { id }) => {
     db.deleteSubscription(id);
+    db.recordDeletedId(id);
     return db.buildStatePayload();
   });
 
@@ -353,6 +371,7 @@ function registerIpc() {
 
   ipcMain.handle("delete_account", (_e, { id }) => {
     db.deleteAccount(id);
+    db.recordDeletedId(id);
     return db.buildStatePayload();
   });
 
@@ -363,6 +382,7 @@ function registerIpc() {
 
   ipcMain.handle("delete_invoice", (_e, { id }) => {
     db.deleteInvoice(id);
+    db.recordDeletedId(id);
     return db.buildStatePayload();
   });
 
@@ -977,12 +997,45 @@ function registerIpc() {
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-    const dailyUsed = db.getPref("ai_daily_date") === today ? Number(db.getPref("ai_daily_count") || 0) : 0;
-    const monthlyUsed = db.getPref("ai_monthly_ym") === ym ? Number(db.getPref("ai_monthly_count") || 0) : 0;
+    let ledger = null;
+    try {
+      ledger = JSON.parse(db.getPref("ai_usage_ledger") || "null");
+    } catch {
+      ledger = null;
+    }
+    const prevDailyByDev =
+      ledger && ledger.daily && ledger.daily.date === today && ledger.daily.byDevice
+        ? { ...ledger.daily.byDevice }
+        : db.getPref("ai_daily_date") === today && Number(db.getPref("ai_daily_count") || 0) > 0
+        ? { desktop: Number(db.getPref("ai_daily_count") || 0) }
+        : {};
+    const prevMonthlyByDev =
+      ledger && ledger.monthly && ledger.monthly.ym === ym && ledger.monthly.byDevice
+        ? { ...ledger.monthly.byDevice }
+        : db.getPref("ai_monthly_ym") === ym && Number(db.getPref("ai_monthly_count") || 0) > 0
+        ? { desktop: Number(db.getPref("ai_monthly_count") || 0) }
+        : {};
+
+    prevDailyByDev.desktop = Math.max(0, Number(prevDailyByDev.desktop || 0)) + 1;
+    prevMonthlyByDev.desktop = Math.max(0, Number(prevMonthlyByDev.desktop || 0)) + 1;
+
+    const totalDaily = Object.values(prevDailyByDev).reduce((a, b) => a + Math.max(0, Number(b || 0)), 0);
+    const totalMonthly = Object.values(prevMonthlyByDev).reduce((a, b) => a + Math.max(0, Number(b || 0)), 0);
+
+    db.setPref(
+      "ai_usage_ledger",
+      JSON.stringify({
+        daily: { date: today, byDevice: prevDailyByDev },
+        monthly: { ym, byDevice: prevMonthlyByDev },
+      })
+    );
     db.setPref("ai_daily_date", today);
-    db.setPref("ai_daily_count", String(dailyUsed + 1));
+    db.setPref("ai_daily_count", String(totalDaily));
     db.setPref("ai_monthly_ym", ym);
-    db.setPref("ai_monthly_count", String(monthlyUsed + 1));
+    db.setPref("ai_monthly_count", String(totalMonthly));
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("phone_link_changed", db.buildStatePayload());
+    }
   }
 
   // AI Handlers
@@ -1270,6 +1323,7 @@ function registerIpc() {
 
   ipcMain.handle("delete_iou", (_e, { id }) => {
     db.deleteIou(id);
+    db.recordDeletedId(id);
     return db.buildStatePayload();
   });
 

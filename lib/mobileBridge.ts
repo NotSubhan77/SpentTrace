@@ -35,7 +35,7 @@ const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
 const LAST_ACCOUNT_EMAIL_KEY = "spendtrace_last_account_email_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.29";
+const APP_VERSION = "0.00.30";
 
 let liveSyncInFlight = false;
 let liveSyncQueued = false;
@@ -90,6 +90,8 @@ function computeVaultHash(s: AppStatePayload): string {
     ai_state: {
       ai_enabled: s.ai_enabled !== false,
       ai_plan: s.ai_plan || "free",
+      ai_plan_updated_at: Number(s.ai_plan_updated_at || 0),
+      prefs_updated_at: Number(s.prefs_updated_at || 0),
       ai_plan_expires_at: s.ai_plan_expires_at || "",
       ai_owned_plans: {
         pro: s.ai_owned_plans?.pro?.expiresAt
@@ -112,7 +114,10 @@ function computeVaultHash(s: AppStatePayload): string {
       ai_daily_count: Number(s.ai_daily_count || 0),
       ai_monthly_ym: s.ai_monthly_ym || "",
       ai_monthly_count: Number(s.ai_monthly_count || 0),
+      ai_usage_daily: sortMap(s.ai_usage_ledger?.daily?.byDevice),
+      ai_usage_monthly: sortMap(s.ai_usage_ledger?.monthly?.byDevice),
     },
+    deleted_ids: sortMap(s.deleted_ids),
     categories: sortById(s.categories).map((c) => ({
       id: c.id,
       name: c.name || "",
@@ -271,6 +276,124 @@ function dedupeStateArrays(s: AppStatePayload): AppStatePayload {
   return { ...s, expenses, invoices, collection_items };
 }
 
+function withTombstone(s: AppStatePayload, id: string): Record<string, number> {
+  const now = Date.now();
+  const cutoff = now - 30 * 24 * 60 * 60 * 1000;
+  const out: Record<string, number> = {};
+  if (s.deleted_ids && typeof s.deleted_ids === "object") {
+    for (const [k, ts] of Object.entries(s.deleted_ids)) {
+      if (Number(ts) >= cutoff) out[k] = Number(ts);
+    }
+  }
+  if (id) out[id] = now;
+  return out;
+}
+
+function mergeMobileDeletedIds(
+  a?: Record<string, number>,
+  b?: Record<string, number>
+): Record<string, number> {
+  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const out: Record<string, number> = {};
+  for (const src of [a, b]) {
+    if (!src || typeof src !== "object") continue;
+    for (const [k, ts] of Object.entries(src)) {
+      const n = Number(ts || 0);
+      if (n >= cutoff) out[k] = Math.max(out[k] || 0, n);
+    }
+  }
+  return out;
+}
+
+function mergeMobileAiLedgers(local: AppStatePayload, remote: AppStatePayload) {
+  const extractDaily = (s: AppStatePayload, fallbackDev: string) => {
+    const leg = s.ai_usage_ledger?.daily;
+    if (leg && leg.date) {
+      const byDev: Record<string, number> = {};
+      if (leg.byDevice) {
+        for (const [k, v] of Object.entries(leg.byDevice)) {
+          const n = Math.max(0, Number(v || 0));
+          if (n > 0) byDev[k] = n;
+        }
+      }
+      if (Object.keys(byDev).length === 0 && Number(s.ai_daily_count || 0) > 0) {
+        byDev[fallbackDev] = Math.max(0, Number(s.ai_daily_count || 0));
+      }
+      return { date: String(leg.date), byDevice: byDev };
+    }
+    const d = String(s.ai_daily_date || "");
+    const c = Math.max(0, Number(s.ai_daily_count || 0));
+    return { date: d, byDevice: d && c > 0 ? { [fallbackDev]: c } : {} };
+  };
+
+  const extractMonthly = (s: AppStatePayload, fallbackDev: string) => {
+    const leg = s.ai_usage_ledger?.monthly;
+    if (leg && leg.ym) {
+      const byDev: Record<string, number> = {};
+      if (leg.byDevice) {
+        for (const [k, v] of Object.entries(leg.byDevice)) {
+          const n = Math.max(0, Number(v || 0));
+          if (n > 0) byDev[k] = n;
+        }
+      }
+      if (Object.keys(byDev).length === 0 && Number(s.ai_monthly_count || 0) > 0) {
+        byDev[fallbackDev] = Math.max(0, Number(s.ai_monthly_count || 0));
+      }
+      return { ym: String(leg.ym), byDevice: byDev };
+    }
+    const ym = String(s.ai_monthly_ym || "");
+    const c = Math.max(0, Number(s.ai_monthly_count || 0));
+    return { ym, byDevice: ym && c > 0 ? { [fallbackDev]: c } : {} };
+  };
+
+  const aD = extractDaily(local, "mobile");
+  const bD = extractDaily(remote, "desktop");
+  let dailyDate = "";
+  let dailyByDevice: Record<string, number> = {};
+  if (aD.date > bD.date) {
+    dailyDate = aD.date;
+    dailyByDevice = aD.byDevice;
+  } else if (bD.date > aD.date) {
+    dailyDate = bD.date;
+    dailyByDevice = bD.byDevice;
+  } else if (aD.date) {
+    dailyDate = aD.date;
+    for (const k of new Set([...Object.keys(aD.byDevice), ...Object.keys(bD.byDevice)])) {
+      dailyByDevice[k] = Math.max(aD.byDevice[k] || 0, bD.byDevice[k] || 0);
+    }
+  }
+  const dailyTotal = Object.values(dailyByDevice).reduce((acc, v) => acc + v, 0);
+
+  const aM = extractMonthly(local, "mobile");
+  const bM = extractMonthly(remote, "desktop");
+  let monthlyYm = "";
+  let monthlyByDevice: Record<string, number> = {};
+  if (aM.ym > bM.ym) {
+    monthlyYm = aM.ym;
+    monthlyByDevice = aM.byDevice;
+  } else if (bM.ym > aM.ym) {
+    monthlyYm = bM.ym;
+    monthlyByDevice = bM.byDevice;
+  } else if (aM.ym) {
+    monthlyYm = aM.ym;
+    for (const k of new Set([...Object.keys(aM.byDevice), ...Object.keys(bM.byDevice)])) {
+      monthlyByDevice[k] = Math.max(aM.byDevice[k] || 0, bM.byDevice[k] || 0);
+    }
+  }
+  const monthlyTotal = Object.values(monthlyByDevice).reduce((acc, v) => acc + v, 0);
+
+  return {
+    ledger: {
+      daily: { date: dailyDate, byDevice: dailyByDevice },
+      monthly: { ym: monthlyYm, byDevice: monthlyByDevice },
+    },
+    dailyDate,
+    dailyTotal,
+    monthlyYm,
+    monthlyTotal,
+  };
+}
+
 function applyRemoteSnapshot(
   local: AppStatePayload,
   remote: AppStatePayload,
@@ -287,56 +410,89 @@ function applyRemoteSnapshot(
     else if (a && aMs > 0) mergedOwned[pid] = a;
   }
 
-  const localDailyDate = local.ai_daily_date || "";
-  const remDailyDate = remote.ai_daily_date || "";
-  const nextDailyDate = remDailyDate >= localDailyDate ? remDailyDate : localDailyDate;
-  const nextDailyCount =
-    remDailyDate > localDailyDate
-      ? Math.max(0, Number(remote.ai_daily_count || 0))
-      : remDailyDate === localDailyDate
-      ? Math.max(Number(local.ai_daily_count || 0), Number(remote.ai_daily_count || 0))
-      : Math.max(0, Number(local.ai_daily_count || 0));
+  const nowMs = Date.now();
+  const isUnexpired = (pid?: string) => {
+    if (pid !== "pro" && pid !== "business") return false;
+    const exp = mergedOwned[pid]?.expiresAt;
+    const ms = exp ? Date.parse(exp) : NaN;
+    return Number.isFinite(ms) && ms > nowMs;
+  };
 
-  const localMonthlyYm = local.ai_monthly_ym || "";
-  const remMonthlyYm = remote.ai_monthly_ym || "";
-  const nextMonthlyYm = remMonthlyYm >= localMonthlyYm ? remMonthlyYm : localMonthlyYm;
-  const nextMonthlyCount =
-    remMonthlyYm > localMonthlyYm
-      ? Math.max(0, Number(remote.ai_monthly_count || 0))
-      : remMonthlyYm === localMonthlyYm
-      ? Math.max(Number(local.ai_monthly_count || 0), Number(remote.ai_monthly_count || 0))
-      : Math.max(0, Number(local.ai_monthly_count || 0));
+  // LWW for AI plan & enabled
+  const localPlanTs = Number(local.ai_plan_updated_at || 0);
+  const remPlanTs = Number(remote.ai_plan_updated_at || 0);
+  const remoteWinsPlan = remPlanTs >= localPlanTs;
+  let nextPlan = (remoteWinsPlan ? remote.ai_plan : local.ai_plan) || local.ai_plan || "free";
+  if (!isUnexpired(nextPlan)) {
+    if (isUnexpired("business")) nextPlan = "business";
+    else if (isUnexpired("pro")) nextPlan = "pro";
+    else nextPlan = "free";
+  }
+  const nextPlanUpdatedAt = Math.max(localPlanTs, remPlanTs);
+  const nextAiEnabled = remoteWinsPlan
+    ? remote.ai_enabled !== undefined
+      ? remote.ai_enabled
+      : local.ai_enabled
+    : local.ai_enabled;
+  const nextPlanExpiresAt =
+    (nextPlan === "pro" || nextPlan === "business") && mergedOwned[nextPlan]?.expiresAt
+      ? mergedOwned[nextPlan]!.expiresAt
+      : remote.ai_plan_expires_at || local.ai_plan_expires_at;
+
+  // LWW for general preferences
+  const localPrefsTs = Number(local.prefs_updated_at || 0);
+  const remPrefsTs = Number(remote.prefs_updated_at || 0);
+  const remoteWinsPrefs = remPrefsTs >= localPrefsTs;
+  const nextPrefsUpdatedAt = Math.max(localPrefsTs, remPrefsTs);
+
+  // CRDT G-Counter merge for AI usage across offline devices
+  const usageMerged = mergeMobileAiLedgers(local, remote);
+  const mergedDeleted = mergeMobileDeletedIds(local.deleted_ids, remote.deleted_ids);
+  const delSet = new Set(Object.keys(mergedDeleted));
+  const filterAlive = <T extends { id: string }>(arr: T[]) => arr.filter((x) => x && !delSet.has(x.id));
 
   return dedupeStateArrays({
     ...local,
-    currency: remote.currency || local.currency,
-    default_monthly_budget: remote.default_monthly_budget ?? local.default_monthly_budget,
-    tax_rate_pct: remote.tax_rate_pct ?? local.tax_rate_pct,
-    business_profile: remote.business_profile
+    currency: remoteWinsPrefs ? remote.currency || local.currency : local.currency,
+    default_monthly_budget: remoteWinsPrefs
+      ? remote.default_monthly_budget ?? local.default_monthly_budget
+      : local.default_monthly_budget,
+    tax_rate_pct: remoteWinsPrefs
+      ? remote.tax_rate_pct ?? local.tax_rate_pct
+      : local.tax_rate_pct,
+    business_profile: remoteWinsPrefs && remote.business_profile
       ? { ...local.business_profile, ...remote.business_profile }
       : local.business_profile,
-    ai_enabled: remote.ai_enabled !== undefined ? remote.ai_enabled : local.ai_enabled,
-    ai_plan: remote.ai_plan || local.ai_plan,
+    prefs_updated_at: nextPrefsUpdatedAt,
+    ai_enabled: nextAiEnabled,
+    ai_plan: nextPlan,
+    ai_plan_updated_at: nextPlanUpdatedAt,
     ai_plan_billing: "monthly",
-    ai_plan_expires_at: remote.ai_plan_expires_at || local.ai_plan_expires_at,
+    ai_plan_expires_at: nextPlanExpiresAt,
     ai_owned_plans: mergedOwned,
     razorpay_last_payment_id: remote.razorpay_last_payment_id || local.razorpay_last_payment_id,
-    ai_daily_date: nextDailyDate,
-    ai_daily_count: nextDailyCount,
-    ai_monthly_ym: nextMonthlyYm,
-    ai_monthly_count: nextMonthlyCount,
+    ai_usage_ledger: usageMerged.ledger,
+    ai_daily_date: usageMerged.dailyDate,
+    ai_daily_count: usageMerged.dailyTotal,
+    ai_monthly_ym: usageMerged.monthlyYm,
+    ai_monthly_count: usageMerged.monthlyTotal,
+    deleted_ids: mergedDeleted,
     gemini_api_key: geminiApiKey || local.gemini_api_key,
-    categories: Array.isArray(remote.categories) && remote.categories.length > 0 ? remote.categories : local.categories,
-    accounts: Array.isArray(remote.accounts) && remote.accounts.length > 0 ? remote.accounts : local.accounts,
-    expenses: Array.isArray(remote.expenses) ? remote.expenses : local.expenses,
+    categories: filterAlive(
+      Array.isArray(remote.categories) && remote.categories.length > 0 ? remote.categories : local.categories
+    ),
+    accounts: filterAlive(
+      Array.isArray(remote.accounts) && remote.accounts.length > 0 ? remote.accounts : local.accounts
+    ),
+    expenses: filterAlive(Array.isArray(remote.expenses) ? remote.expenses : local.expenses),
     monthly_budgets: remote.monthly_budgets || {},
-    collections: Array.isArray(remote.collections) ? remote.collections : [],
-    collection_items: Array.isArray(remote.collection_items) ? remote.collection_items : [],
+    collections: filterAlive(Array.isArray(remote.collections) ? remote.collections : []),
+    collection_items: filterAlive(Array.isArray(remote.collection_items) ? remote.collection_items : []),
     collection_month_budgets: remote.collection_month_budgets || {},
-    goals: Array.isArray(remote.goals) ? remote.goals : [],
-    subscriptions: Array.isArray(remote.subscriptions) ? remote.subscriptions : [],
-    invoices: Array.isArray(remote.invoices) ? remote.invoices : [],
-    ious: Array.isArray(remote.ious) ? remote.ious : [],
+    goals: filterAlive(Array.isArray(remote.goals) ? remote.goals : []),
+    subscriptions: filterAlive(Array.isArray(remote.subscriptions) ? remote.subscriptions : []),
+    invoices: filterAlive(Array.isArray(remote.invoices) ? remote.invoices : []),
+    ious: filterAlive(Array.isArray(remote.ious) ? remote.ious : []),
     linked_desktop: local.linked_desktop
       ? { ...local.linked_desktop, lastSync: nowIso }
       : local.linked_desktop,
@@ -1099,14 +1255,35 @@ async function recordMobileAiQuotaUse() {
   const today = todayIsoDate();
   const ym = currentYmStr();
   await mutate((cur) => {
-    const dCount = cur.ai_daily_date === today ? Number(cur.ai_daily_count || 0) : 0;
-    const mCount = cur.ai_monthly_ym === ym ? Number(cur.ai_monthly_count || 0) : 0;
+    const prevDailyByDev: Record<string, number> =
+      cur.ai_usage_ledger?.daily?.date === today && cur.ai_usage_ledger.daily.byDevice
+        ? { ...cur.ai_usage_ledger.daily.byDevice }
+        : cur.ai_daily_date === today && Number(cur.ai_daily_count || 0) > 0
+        ? { mobile: Number(cur.ai_daily_count || 0) }
+        : {};
+    const prevMonthlyByDev: Record<string, number> =
+      cur.ai_usage_ledger?.monthly?.ym === ym && cur.ai_usage_ledger.monthly.byDevice
+        ? { ...cur.ai_usage_ledger.monthly.byDevice }
+        : cur.ai_monthly_ym === ym && Number(cur.ai_monthly_count || 0) > 0
+        ? { mobile: Number(cur.ai_monthly_count || 0) }
+        : {};
+
+    prevDailyByDev.mobile = Math.max(0, Number(prevDailyByDev.mobile || 0)) + 1;
+    prevMonthlyByDev.mobile = Math.max(0, Number(prevMonthlyByDev.mobile || 0)) + 1;
+
+    const totalDaily = Object.values(prevDailyByDev).reduce((a, b) => a + Math.max(0, Number(b || 0)), 0);
+    const totalMonthly = Object.values(prevMonthlyByDev).reduce((a, b) => a + Math.max(0, Number(b || 0)), 0);
+
     return {
       ...cur,
+      ai_usage_ledger: {
+        daily: { date: today, byDevice: prevDailyByDev },
+        monthly: { ym, byDevice: prevMonthlyByDev },
+      },
       ai_daily_date: today,
-      ai_daily_count: dCount + 1,
+      ai_daily_count: totalDaily,
       ai_monthly_ym: ym,
-      ai_monthly_count: mCount + 1,
+      ai_monthly_count: totalMonthly,
     };
   });
 }
@@ -1118,19 +1295,34 @@ export const mobileBridge = {
     mutate((s) => {
       const next = { ...s };
       if (key === "theme") next.theme = value === "light" ? "light" : "dark";
-      else if (key === "currency") next.currency = value;
+      else if (key === "currency") {
+        next.currency = value;
+        next.prefs_updated_at = Date.now();
+      }
       else if (key === "privacy_mode") next.privacy_mode = value === "1" || value === "true";
-      else if (key === "default_monthly_budget") next.default_monthly_budget = Math.max(0, Number(value) || 0);
-      else if (key === "tax_rate_pct") next.tax_rate_pct = Math.max(0, Number(value) || 0);
+      else if (key === "default_monthly_budget") {
+        next.default_monthly_budget = Math.max(0, Number(value) || 0);
+        next.prefs_updated_at = Date.now();
+      }
+      else if (key === "tax_rate_pct") {
+        next.tax_rate_pct = Math.max(0, Number(value) || 0);
+        next.prefs_updated_at = Date.now();
+      }
       else if (key === "auto_backup_days") next.auto_backup_days = Math.max(0, Number(value) || 0);
       else if (key === "pin_idle_minutes") next.pin_idle_minutes = Math.max(0, Number(value) || 0);
       else if (key === "pin_lock_on_blur") next.pin_lock_on_blur = value === "1" || value === "true";
       else if (key === "privacy_on_launch") next.privacy_on_launch = value === "1" || value === "true";
       else if (key === "notifications_enabled") next.notifications_enabled = value === "1" || value === "true";
       else if (key === "gemini_api_key") next.gemini_api_key = value.trim();
-      else if (key === "ai_enabled") next.ai_enabled = value !== "0" && value !== "false";
+      else if (key === "ai_enabled") {
+        next.ai_enabled = value !== "0" && value !== "false";
+        next.ai_plan_updated_at = Date.now();
+      }
       else if (key === "ai_byok_enabled") next.ai_byok_enabled = value === "1" || value === "true";
-      else if (key === "ai_plan") next.ai_plan = (["free", "pro", "business"].includes(value) ? value : "free") as "free" | "pro" | "business";
+      else if (key === "ai_plan") {
+        next.ai_plan = (["free", "pro", "business"].includes(value) ? value : "free") as "free" | "pro" | "business";
+        next.ai_plan_updated_at = Date.now();
+      }
       else if (key === "ai_plan_billing") next.ai_plan_billing = "monthly";
       else if (key === "ai_plan_expires_at") next.ai_plan_expires_at = value;
       else if (key === "ai_owned_plans") {
@@ -1140,6 +1332,7 @@ export const mobileBridge = {
         } catch {
           next.ai_owned_plans = {};
         }
+        next.ai_plan_updated_at = Date.now();
       }
       else if (key === "ai_daily_count") next.ai_daily_count = Math.max(0, Number(value) || 0);
       else if (key === "ai_daily_date") next.ai_daily_date = value;
@@ -1147,11 +1340,26 @@ export const mobileBridge = {
       else if (key === "ai_monthly_ym") next.ai_monthly_ym = value;
       else if (key === "razorpay_key_id") next.razorpay_key_id = value.trim();
       else if (key === "razorpay_last_payment_id") next.razorpay_last_payment_id = value.trim();
-      else if (key === "biz_name" || key === "business_name") next.business_profile = { ...next.business_profile, name: value };
-      else if (key === "biz_email" || key === "business_email") next.business_profile = { ...next.business_profile, email: value };
-      else if (key === "biz_tax_id" || key === "business_tax_id") next.business_profile = { ...next.business_profile, tax_id: value };
-      else if (key === "biz_address" || key === "business_address") next.business_profile = { ...next.business_profile, address: value };
-      else if (key === "biz_gst_pct" || key === "business_gst_pct") next.business_profile = { ...next.business_profile, default_gst_pct: Math.max(0, Math.min(100, Number(value) || 0)) };
+      else if (key === "biz_name" || key === "business_name") {
+        next.business_profile = { ...next.business_profile, name: value };
+        next.prefs_updated_at = Date.now();
+      }
+      else if (key === "biz_email" || key === "business_email") {
+        next.business_profile = { ...next.business_profile, email: value };
+        next.prefs_updated_at = Date.now();
+      }
+      else if (key === "biz_tax_id" || key === "business_tax_id") {
+        next.business_profile = { ...next.business_profile, tax_id: value };
+        next.prefs_updated_at = Date.now();
+      }
+      else if (key === "biz_address" || key === "business_address") {
+        next.business_profile = { ...next.business_profile, address: value };
+        next.prefs_updated_at = Date.now();
+      }
+      else if (key === "biz_gst_pct" || key === "business_gst_pct") {
+        next.business_profile = { ...next.business_profile, default_gst_pct: Math.max(0, Math.min(100, Number(value) || 0)) };
+        next.prefs_updated_at = Date.now();
+      }
       return next;
     }),
 
@@ -1181,6 +1389,7 @@ export const mobileBridge = {
   deleteExpense: (id: string) =>
     mutate((s) => ({
       ...s,
+      deleted_ids: withTombstone(s, id),
       expenses: s.expenses.filter((e) => e.id !== id),
     })),
 
@@ -1198,6 +1407,7 @@ export const mobileBridge = {
   deleteCategory: (id: string) =>
     mutate((s) => ({
       ...s,
+      deleted_ids: withTombstone(s, id),
       categories: s.categories.filter((c) => c.id !== id),
     })),
 
@@ -1215,6 +1425,7 @@ export const mobileBridge = {
   deleteCollection: (id: string) =>
     mutate((s) => ({
       ...s,
+      deleted_ids: withTombstone(s, id),
       collections: s.collections.filter((c) => c.id !== id),
       collection_items: s.collection_items.filter((i) => i.collection_id !== id),
     })),
@@ -1242,6 +1453,7 @@ export const mobileBridge = {
   deleteCollectionItem: (id: string) =>
     mutate((s) => ({
       ...s,
+      deleted_ids: withTombstone(s, id),
       collection_items: s.collection_items.filter((i) => i.id !== id),
       expenses: s.expenses.filter((e) => e.linked_item_id !== id),
     })),
@@ -1306,7 +1518,7 @@ export const mobileBridge = {
     }),
 
   deleteGoal: (id: string) =>
-    mutate((s) => ({ ...s, goals: s.goals.filter((g) => g.id !== id) })),
+    mutate((s) => ({ ...s, deleted_ids: withTombstone(s, id), goals: s.goals.filter((g) => g.id !== id) })),
 
   upsertSubscription: (subscription: Subscription) =>
     mutate((s) => {
@@ -1320,7 +1532,7 @@ export const mobileBridge = {
     }),
 
   deleteSubscription: (id: string) =>
-    mutate((s) => ({ ...s, subscriptions: s.subscriptions.filter((x) => x.id !== id) })),
+    mutate((s) => ({ ...s, deleted_ids: withTombstone(s, id), subscriptions: s.subscriptions.filter((x) => x.id !== id) })),
 
   paySubscriptionMonth: (id: string, year: number, month: number) =>
     mutate((s) => {
@@ -1367,6 +1579,7 @@ export const mobileBridge = {
   deleteAccount: (id: string) =>
     mutate((s) => ({
       ...s,
+      deleted_ids: s.accounts.length > 1 ? withTombstone(s, id) : s.deleted_ids,
       accounts: s.accounts.length > 1 ? s.accounts.filter((a) => a.id !== id) : s.accounts,
     })),
 
@@ -1418,7 +1631,7 @@ export const mobileBridge = {
     }),
 
   deleteInvoice: (id: string) =>
-    mutate((s) => ({ ...s, invoices: s.invoices.filter((inv) => inv.id !== id) })),
+    mutate((s) => ({ ...s, deleted_ids: withTombstone(s, id), invoices: s.invoices.filter((inv) => inv.id !== id) })),
 
   markInvoicePaid: (id: string) =>
     mutate((s) => {
@@ -2113,7 +2326,14 @@ export const mobileBridge = {
             (s) => applyRemoteSnapshot(s, pullJson.mergedState, nowIso, pullJson.geminiApiKey),
             false
           );
-          saveLastSyncedHash(String(pullJson.vaultHash || computeVaultHash(updated)));
+          const localAfterPull = computeVaultHash(updated);
+          const remoteHash = String(pullJson.vaultHash || "");
+          if (remoteHash && localAfterPull === remoteHash) {
+            saveLastSyncedHash(remoteHash);
+          } else {
+            // Local preserved newer CRDT usage / LWW plan; trigger immediate push so PC converges cleanly
+            liveSyncQueued = true;
+          }
           return { changed: true, direction: "pulled", state: updated };
         }
         return { changed: false };
@@ -2396,7 +2616,7 @@ export const mobileBridge = {
     }),
 
   deleteIou: (id: string) =>
-    mutate((s) => ({ ...s, ious: s.ious.filter((x) => x.id !== id) })),
+    mutate((s) => ({ ...s, deleted_ids: withTombstone(s, id), ious: s.ious.filter((x) => x.id !== id) })),
 
   settleIou: (id: string, payCents?: Cents) =>
     mutate((s) => {

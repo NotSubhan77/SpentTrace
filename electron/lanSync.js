@@ -88,6 +88,8 @@ function computeVaultHash(s) {
     ai_state: {
       ai_enabled: s.ai_enabled !== false,
       ai_plan: s.ai_plan || "free",
+      ai_plan_updated_at: Number(s.ai_plan_updated_at || 0),
+      prefs_updated_at: Number(s.prefs_updated_at || 0),
       ai_plan_expires_at: s.ai_plan_expires_at || "",
       ai_owned_plans: {
         pro: s.ai_owned_plans?.pro?.expiresAt
@@ -110,7 +112,10 @@ function computeVaultHash(s) {
       ai_daily_count: Number(s.ai_daily_count || 0),
       ai_monthly_ym: s.ai_monthly_ym || "",
       ai_monthly_count: Number(s.ai_monthly_count || 0),
+      ai_usage_daily: sortMap(s.ai_usage_ledger?.daily?.byDevice),
+      ai_usage_monthly: sortMap(s.ai_usage_ledger?.monthly?.byDevice),
     },
+    deleted_ids: sortMap(s.deleted_ids),
     categories: sortById(s.categories).map((c) => ({
       id: c.id,
       name: c.name || "",
@@ -244,29 +249,151 @@ function mergeOwnedPlansMaps(localMap, incomingMap) {
   return out;
 }
 
+function mergeDeletedIdsMap(localMap, incomingMap) {
+  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const out = {};
+  for (const src of [localMap, incomingMap]) {
+    if (!src || typeof src !== "object") continue;
+    for (const [k, ts] of Object.entries(src)) {
+      const n = Number(ts || 0);
+      if (n >= cutoff) {
+        out[k] = Math.max(out[k] || 0, n);
+      }
+    }
+  }
+  return out;
+}
+
+function mergeAiUsageLedgers(
+  localLedger,
+  localDailyDate,
+  localDailyCount,
+  localMonthlyYm,
+  localMonthlyCount,
+  incomingLedger,
+  incDailyDate,
+  incDailyCount,
+  incMonthlyYm,
+  incMonthlyCount
+) {
+  const extractDaily = (ledger, dateStr, scalarCount, fallbackDevice) => {
+    if (ledger && ledger.daily && ledger.daily.date) {
+      const byDev = {};
+      if (ledger.daily.byDevice && typeof ledger.daily.byDevice === "object") {
+        for (const [k, v] of Object.entries(ledger.daily.byDevice)) {
+          const n = Math.max(0, Number(v || 0));
+          if (n > 0) byDev[k] = n;
+        }
+      }
+      if (Object.keys(byDev).length === 0 && scalarCount > 0) {
+        byDev[fallbackDevice] = scalarCount;
+      }
+      return { date: String(ledger.daily.date), byDevice: byDev };
+    }
+    return {
+      date: String(dateStr || ""),
+      byDevice: dateStr && scalarCount > 0 ? { [fallbackDevice]: scalarCount } : {},
+    };
+  };
+
+  const extractMonthly = (ledger, ymStr, scalarCount, fallbackDevice) => {
+    if (ledger && ledger.monthly && ledger.monthly.ym) {
+      const byDev = {};
+      if (ledger.monthly.byDevice && typeof ledger.monthly.byDevice === "object") {
+        for (const [k, v] of Object.entries(ledger.monthly.byDevice)) {
+          const n = Math.max(0, Number(v || 0));
+          if (n > 0) byDev[k] = n;
+        }
+      }
+      if (Object.keys(byDev).length === 0 && scalarCount > 0) {
+        byDev[fallbackDevice] = scalarCount;
+      }
+      return { ym: String(ledger.monthly.ym), byDevice: byDev };
+    }
+    return {
+      ym: String(ymStr || ""),
+      byDevice: ymStr && scalarCount > 0 ? { [fallbackDevice]: scalarCount } : {},
+    };
+  };
+
+  const aD = extractDaily(localLedger, localDailyDate, localDailyCount, "desktop");
+  const bD = extractDaily(incomingLedger, incDailyDate, incDailyCount, "mobile");
+  let dailyDate = "";
+  let dailyByDevice = {};
+  if (aD.date > bD.date) {
+    dailyDate = aD.date;
+    dailyByDevice = aD.byDevice;
+  } else if (bD.date > aD.date) {
+    dailyDate = bD.date;
+    dailyByDevice = bD.byDevice;
+  } else if (aD.date) {
+    dailyDate = aD.date;
+    const keys = new Set([...Object.keys(aD.byDevice), ...Object.keys(bD.byDevice)]);
+    for (const k of keys) {
+      dailyByDevice[k] = Math.max(aD.byDevice[k] || 0, bD.byDevice[k] || 0);
+    }
+  }
+  const dailyTotal = Object.values(dailyByDevice).reduce((acc, v) => acc + v, 0);
+
+  const aM = extractMonthly(localLedger, localMonthlyYm, localMonthlyCount, "desktop");
+  const bM = extractMonthly(incomingLedger, incMonthlyYm, incMonthlyCount, "mobile");
+  let monthlyYm = "";
+  let monthlyByDevice = {};
+  if (aM.ym > bM.ym) {
+    monthlyYm = aM.ym;
+    monthlyByDevice = aM.byDevice;
+  } else if (bM.ym > aM.ym) {
+    monthlyYm = bM.ym;
+    monthlyByDevice = bM.byDevice;
+  } else if (aM.ym) {
+    monthlyYm = aM.ym;
+    const keys = new Set([...Object.keys(aM.byDevice), ...Object.keys(bM.byDevice)]);
+    for (const k of keys) {
+      monthlyByDevice[k] = Math.max(aM.byDevice[k] || 0, bM.byDevice[k] || 0);
+    }
+  }
+  const monthlyTotal = Object.values(monthlyByDevice).reduce((acc, v) => acc + v, 0);
+
+  return {
+    ledger: {
+      daily: { date: dailyDate, byDevice: dailyByDevice },
+      monthly: { ym: monthlyYm, byDevice: monthlyByDevice },
+    },
+    dailyDate,
+    dailyTotal,
+    monthlyYm,
+    monthlyTotal,
+  };
+}
+
 function applyPrefsFromIncoming(db, incoming, isAuthoritative = false) {
-  if (incoming.currency) db.setPref("currency", String(incoming.currency));
-  if (typeof incoming.default_monthly_budget === "number") {
-    db.setPref("default_monthly_budget", String(Math.max(0, Math.trunc(incoming.default_monthly_budget))));
-  }
-  if (typeof incoming.tax_rate_pct === "number") {
-    db.setPref("tax_rate_pct", String(Math.max(0, Number(incoming.tax_rate_pct))));
-  }
-  if (incoming.business_profile && typeof incoming.business_profile === "object") {
-    db.setPref("business_name", String(incoming.business_profile.name || ""));
-    db.setPref("business_email", String(incoming.business_profile.email || ""));
-    db.setPref("business_tax_id", String(incoming.business_profile.tax_id || ""));
-    db.setPref("business_address", String(incoming.business_profile.address || ""));
-    if (incoming.business_profile.default_gst_pct !== undefined) {
-      db.setPref("business_gst_pct", String(Math.max(0, Math.min(100, Number(incoming.business_profile.default_gst_pct) || 0))));
+  // 1. General Preferences (Last-Write-Wins via prefs_updated_at)
+  const localPrefsTs = Number(db.getPref("prefs_updated_at", "0") || 0);
+  const incPrefsTs = Number(incoming.prefs_updated_at || 0);
+  const acceptGeneralPrefs = isAuthoritative || incPrefsTs >= localPrefsTs;
+  if (acceptGeneralPrefs) {
+    if (incoming.currency) db.setPref("currency", String(incoming.currency));
+    if (typeof incoming.default_monthly_budget === "number") {
+      db.setPref("default_monthly_budget", String(Math.max(0, Math.trunc(incoming.default_monthly_budget))));
+    }
+    if (typeof incoming.tax_rate_pct === "number") {
+      db.setPref("tax_rate_pct", String(Math.max(0, Number(incoming.tax_rate_pct))));
+    }
+    if (incoming.business_profile && typeof incoming.business_profile === "object") {
+      db.setPref("business_name", String(incoming.business_profile.name || ""));
+      db.setPref("business_email", String(incoming.business_profile.email || ""));
+      db.setPref("business_tax_id", String(incoming.business_profile.tax_id || ""));
+      db.setPref("business_address", String(incoming.business_profile.address || ""));
+      if (incoming.business_profile.default_gst_pct !== undefined) {
+        db.setPref("business_gst_pct", String(Math.max(0, Math.min(100, Number(incoming.business_profile.default_gst_pct) || 0))));
+      }
+    }
+    if (incPrefsTs > localPrefsTs) {
+      db.setPref("prefs_updated_at", String(incPrefsTs));
     }
   }
 
-  // Sync AI plans, owned monthly plans & live daily/monthly usage counters
-  if (typeof incoming.ai_enabled === "boolean") {
-    db.setPref("ai_enabled", incoming.ai_enabled ? "1" : "0");
-  }
-
+  // 2. Owned Monthly Paid Plans (Union-Merge — never lose any paid plan from either device!)
   let localOwned = {};
   try {
     localOwned = JSON.parse(db.getPref("ai_owned_plans", "{}") || "{}") || {};
@@ -291,18 +418,37 @@ function applyPrefsFromIncoming(db, incoming, isAuthoritative = false) {
   db.setPref("ai_owned_plans", JSON.stringify(mergedOwned));
   db.setPref("ai_plan_billing", "monthly");
 
+  // 3. Active Selected AI Plan & AI Enabled (Last-Write-Wins via ai_plan_updated_at!)
   const nowMs = Date.now();
   const isUnexpired = (pid) => {
     const entry = mergedOwned[pid];
     const ms = entry && entry.expiresAt ? Date.parse(entry.expiresAt) : NaN;
     return Number.isFinite(ms) && ms > nowMs;
   };
+  const localPlanTs = Number(db.getPref("ai_plan_updated_at", "0") || 0);
+  const incPlanTs = Number(incoming.ai_plan_updated_at || 0);
   const incPlan = ["free", "pro", "business"].includes(incoming.ai_plan) ? incoming.ai_plan : null;
   const curPlan = db.getPref("ai_plan", "free");
-  let nextPlan = isAuthoritative && incPlan ? incPlan : curPlan;
-  if (incPlan && incPlan !== "free" && isUnexpired(incPlan)) {
+
+  let nextPlan = curPlan;
+  if (isAuthoritative && incPlan) {
     nextPlan = incPlan;
-  } else if (!isUnexpired(nextPlan)) {
+    if (typeof incoming.ai_enabled === "boolean") {
+      db.setPref("ai_enabled", incoming.ai_enabled ? "1" : "0");
+    }
+    if (incPlanTs > localPlanTs) db.setPref("ai_plan_updated_at", String(incPlanTs));
+  } else if (incPlanTs > localPlanTs && incPlan) {
+    nextPlan = incPlan;
+    if (typeof incoming.ai_enabled === "boolean") {
+      db.setPref("ai_enabled", incoming.ai_enabled ? "1" : "0");
+    }
+    db.setPref("ai_plan_updated_at", String(incPlanTs));
+  } else if (incPlanTs === localPlanTs && curPlan === "free" && incPlan && incPlan !== "free" && isUnexpired(incPlan)) {
+    nextPlan = incPlan;
+  }
+
+  // Strictly prevent Free while any paid monthly plan is active
+  if (!isUnexpired(nextPlan)) {
     if (isUnexpired("business")) nextPlan = "business";
     else if (isUnexpired("pro")) nextPlan = "pro";
     else nextPlan = "free";
@@ -319,32 +465,45 @@ function applyPrefsFromIncoming(db, incoming, isAuthoritative = false) {
     db.setPref("razorpay_last_payment_id", String(incoming.razorpay_last_payment_id));
   }
 
-  // Merge AI usage counters (never lose requests counted on either device)
-  const localDailyDate = db.getPref("ai_daily_date", "");
-  const localDailyCount = Math.max(0, Number(db.getPref("ai_daily_count", "0") || 0));
-  const incDailyDate = String(incoming.ai_daily_date || "");
-  const incDailyCount = Math.max(0, Number(incoming.ai_daily_count || 0));
-  if (incDailyDate) {
-    if (incDailyDate > localDailyDate) {
-      db.setPref("ai_daily_date", incDailyDate);
-      db.setPref("ai_daily_count", String(incDailyCount));
-    } else if (incDailyDate === localDailyDate) {
-      db.setPref("ai_daily_count", String(Math.max(localDailyCount, incDailyCount)));
-    }
+  // 4. CRDT G-Counter Merge for Offline-Safe AI Daily & Monthly Usage
+  let localLedger = null;
+  try {
+    localLedger = JSON.parse(db.getPref("ai_usage_ledger", "null") || "null");
+  } catch {
+    localLedger = null;
+  }
+  const usageMerged = mergeAiUsageLedgers(
+    localLedger,
+    db.getPref("ai_daily_date", ""),
+    Math.max(0, Number(db.getPref("ai_daily_count", "0") || 0)),
+    db.getPref("ai_monthly_ym", ""),
+    Math.max(0, Number(db.getPref("ai_monthly_count", "0") || 0)),
+    incoming.ai_usage_ledger || null,
+    String(incoming.ai_daily_date || ""),
+    Math.max(0, Number(incoming.ai_daily_count || 0)),
+    String(incoming.ai_monthly_ym || ""),
+    Math.max(0, Number(incoming.ai_monthly_count || 0))
+  );
+  db.setPref("ai_usage_ledger", JSON.stringify(usageMerged.ledger));
+  if (usageMerged.dailyDate) {
+    db.setPref("ai_daily_date", usageMerged.dailyDate);
+    db.setPref("ai_daily_count", String(usageMerged.dailyTotal));
+  }
+  if (usageMerged.monthlyYm) {
+    db.setPref("ai_monthly_ym", usageMerged.monthlyYm);
+    db.setPref("ai_monthly_count", String(usageMerged.monthlyTotal));
   }
 
-  const localMonthlyYm = db.getPref("ai_monthly_ym", "");
-  const localMonthlyCount = Math.max(0, Number(db.getPref("ai_monthly_count", "0") || 0));
-  const incMonthlyYm = String(incoming.ai_monthly_ym || "");
-  const incMonthlyCount = Math.max(0, Number(incoming.ai_monthly_count || 0));
-  if (incMonthlyYm) {
-    if (incMonthlyYm > localMonthlyYm) {
-      db.setPref("ai_monthly_ym", incMonthlyYm);
-      db.setPref("ai_monthly_count", String(incMonthlyCount));
-    } else if (incMonthlyYm === localMonthlyYm) {
-      db.setPref("ai_monthly_count", String(Math.max(localMonthlyCount, incMonthlyCount)));
-    }
+  // 5. Merge Deletion Tombstones
+  let localDeleted = {};
+  try {
+    localDeleted = JSON.parse(db.getPref("deleted_ids", "{}") || "{}") || {};
+  } catch {
+    localDeleted = {};
   }
+  const mergedDeleted = mergeDeletedIdsMap(localDeleted, incoming.deleted_ids);
+  db.setPref("deleted_ids", JSON.stringify(mergedDeleted));
+  return mergedDeleted;
 }
 
 /**
@@ -573,7 +732,7 @@ function replaceVaultInDb(db, incoming) {
  */
 function mergeVaultIntoDb(db, incoming) {
   if (!incoming || typeof incoming !== "object") return;
-  applyPrefsFromIncoming(db, incoming, false);
+  const mergedDeleted = applyPrefsFromIncoming(db, incoming, false) || {};
   const cur = db.buildStatePayload();
 
   // Categories: map by lowercase name to prevent duplicates
@@ -761,6 +920,31 @@ function mergeVaultIntoDb(db, incoming) {
       const k = `${x.person.trim().toLowerCase()}|${x.direction}|${Number(x.amount)}|${Number(x.date)}`;
       if (byId.has(x.id) || !sigs.has(k)) {
         try { db.upsertIou(x); sigs.add(k); } catch { /* ignore */ }
+      }
+    }
+  }
+
+  // Purge any offline-deleted IDs across all tables so deletes on either device stick cleanly
+  const deletedKeys = Object.keys(mergedDeleted || {});
+  if (deletedKeys.length > 0) {
+    const tables = [
+      "v2_expenses",
+      "v2_collection_items",
+      "v2_collections",
+      "v2_goals",
+      "v2_subscriptions",
+      "v2_invoices",
+      "v2_ious",
+      "v2_accounts",
+      "v2_categories",
+    ];
+    for (const delId of deletedKeys) {
+      for (const tbl of tables) {
+        try {
+          db.conn.prepare(`DELETE FROM ${tbl} WHERE id = ?`).run(delId);
+        } catch {
+          // ignore
+        }
       }
     }
   }

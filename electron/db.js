@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.29";
+const APP_DISPLAY_VERSION = "0.00.30";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 function getActiveDisplayVersion() {
@@ -1435,6 +1435,32 @@ class SpendTraceDb {
           return {};
         }
       })(),
+      ai_plan_updated_at: Number(this.getPref("ai_plan_updated_at") || 0),
+      prefs_updated_at: Number(this.getPref("prefs_updated_at") || 0),
+      ai_usage_ledger: (() => {
+        try {
+          const parsed = JSON.parse(this.getPref("ai_usage_ledger") || "null");
+          if (parsed && parsed.daily && parsed.monthly) return parsed;
+        } catch {
+          // ignore
+        }
+        const dDate = this.getPref("ai_daily_date") || "";
+        const dCount = Number(this.getPref("ai_daily_count") || 0);
+        const mYm = this.getPref("ai_monthly_ym") || "";
+        const mCount = Number(this.getPref("ai_monthly_count") || 0);
+        return {
+          daily: { date: dDate, byDevice: dDate && dCount > 0 ? { desktop: dCount } : {} },
+          monthly: { ym: mYm, byDevice: mYm && mCount > 0 ? { desktop: mCount } : {} },
+        };
+      })(),
+      deleted_ids: (() => {
+        try {
+          const parsed = JSON.parse(this.getPref("deleted_ids") || "{}");
+          return parsed && typeof parsed === "object" ? parsed : {};
+        } catch {
+          return {};
+        }
+      })(),
       ai_daily_count: Number(this.getPref("ai_daily_count") || 0),
       ai_daily_date: this.getPref("ai_daily_date") || "",
       ai_monthly_count: Number(this.getPref("ai_monthly_count") || 0),
@@ -1563,6 +1589,25 @@ class SpendTraceDb {
 
   clearAppPin() {
     this.setPref("app_pin_hash", "");
+  }
+
+  recordDeletedId(id) {
+    if (!id) return;
+    let map = {};
+    try {
+      const parsed = JSON.parse(this.getPref("deleted_ids") || "{}");
+      if (parsed && typeof parsed === "object") map = parsed;
+    } catch {
+      map = {};
+    }
+    const now = Date.now();
+    const cutoff = now - 30 * 24 * 60 * 60 * 1000;
+    const pruned = {};
+    for (const [k, ts] of Object.entries(map)) {
+      if (Number(ts) >= cutoff) pruned[k] = Number(ts);
+    }
+    pruned[String(id)] = now;
+    this.setPref("deleted_ids", JSON.stringify(pruned));
   }
 }
 

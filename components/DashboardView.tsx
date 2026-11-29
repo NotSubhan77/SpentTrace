@@ -940,7 +940,7 @@ export const DashboardView = React.memo(function DashboardView({
         );
 
         const cardWrapClass = (id: DashboardCardId, extra: string) =>
-          `m-card p-4 sm:p-5 flex flex-col h-full transition-[border-color,box-shadow] duration-150 ${extra} ${
+          `m-card p-4 sm:p-5 flex flex-col lg:h-full transition-[border-color,box-shadow] duration-150 ${extra} ${
             draggingId === id
               ? "ring-2 ring-[var(--accent)] border-[var(--accent)]/70 shadow-[0_24px_48px_rgba(0,0,0,0.36)]"
               : draggingId
@@ -1081,7 +1081,7 @@ export const DashboardView = React.memo(function DashboardView({
             return (
               <div
                 data-dash-card={id}
-                className={cardWrapClass(id, "h-[280px] lg:h-[328px]")}
+                className={cardWrapClass(id, "min-h-[276px] lg:h-[328px]")}
               >
                 <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -1094,7 +1094,7 @@ export const DashboardView = React.memo(function DashboardView({
                     Dashed = Ideal Pace
                   </span>
                 </div>
-                <div className="flex-1 min-h-0">
+                <div className="h-[210px] lg:h-auto lg:flex-1 min-h-0 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={dailyPace} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
                       <defs>
