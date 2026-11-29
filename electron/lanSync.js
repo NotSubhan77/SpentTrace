@@ -83,6 +83,33 @@ function computeVaultHash(s) {
       email: s.business_profile?.email || "",
       tax_id: s.business_profile?.tax_id || "",
       address: s.business_profile?.address || "",
+      default_gst_pct: Number(s.business_profile?.default_gst_pct ?? 18),
+    },
+    ai_state: {
+      ai_enabled: s.ai_enabled !== false,
+      ai_plan: s.ai_plan || "free",
+      ai_plan_expires_at: s.ai_plan_expires_at || "",
+      ai_owned_plans: {
+        pro: s.ai_owned_plans?.pro?.expiresAt
+          ? {
+              expiresAt: String(s.ai_owned_plans.pro.expiresAt),
+              paymentId: String(s.ai_owned_plans.pro.paymentId || ""),
+              activatedAt: String(s.ai_owned_plans.pro.activatedAt || ""),
+            }
+          : null,
+        business: s.ai_owned_plans?.business?.expiresAt
+          ? {
+              expiresAt: String(s.ai_owned_plans.business.expiresAt),
+              paymentId: String(s.ai_owned_plans.business.paymentId || ""),
+              activatedAt: String(s.ai_owned_plans.business.activatedAt || ""),
+            }
+          : null,
+      },
+      razorpay_last_payment_id: s.razorpay_last_payment_id || "",
+      ai_daily_date: s.ai_daily_date || "",
+      ai_daily_count: Number(s.ai_daily_count || 0),
+      ai_monthly_ym: s.ai_monthly_ym || "",
+      ai_monthly_count: Number(s.ai_monthly_count || 0),
     },
     categories: sortById(s.categories).map((c) => ({
       id: c.id,
@@ -204,7 +231,20 @@ function computeVaultHash(s) {
   return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
 }
 
-function applyPrefsFromIncoming(db, incoming) {
+function mergeOwnedPlansMaps(localMap, incomingMap) {
+  const out = {};
+  for (const pid of ["pro", "business"]) {
+    const a = localMap && typeof localMap === "object" ? localMap[pid] : null;
+    const b = incomingMap && typeof incomingMap === "object" ? incomingMap[pid] : null;
+    const aMs = a && a.expiresAt ? Date.parse(a.expiresAt) : 0;
+    const bMs = b && b.expiresAt ? Date.parse(b.expiresAt) : 0;
+    if (bMs > 0 && bMs >= aMs) out[pid] = b;
+    else if (aMs > 0) out[pid] = a;
+  }
+  return out;
+}
+
+function applyPrefsFromIncoming(db, incoming, isAuthoritative = false) {
   if (incoming.currency) db.setPref("currency", String(incoming.currency));
   if (typeof incoming.default_monthly_budget === "number") {
     db.setPref("default_monthly_budget", String(Math.max(0, Math.trunc(incoming.default_monthly_budget))));
@@ -217,6 +257,93 @@ function applyPrefsFromIncoming(db, incoming) {
     db.setPref("business_email", String(incoming.business_profile.email || ""));
     db.setPref("business_tax_id", String(incoming.business_profile.tax_id || ""));
     db.setPref("business_address", String(incoming.business_profile.address || ""));
+    if (incoming.business_profile.default_gst_pct !== undefined) {
+      db.setPref("business_gst_pct", String(Math.max(0, Math.min(100, Number(incoming.business_profile.default_gst_pct) || 0))));
+    }
+  }
+
+  // Sync AI plans, owned monthly plans & live daily/monthly usage counters
+  if (typeof incoming.ai_enabled === "boolean") {
+    db.setPref("ai_enabled", incoming.ai_enabled ? "1" : "0");
+  }
+
+  let localOwned = {};
+  try {
+    localOwned = JSON.parse(db.getPref("ai_owned_plans", "{}") || "{}") || {};
+  } catch {
+    localOwned = {};
+  }
+  const incomingOwned = incoming.ai_owned_plans && typeof incoming.ai_owned_plans === "object"
+    ? { ...incoming.ai_owned_plans }
+    : {};
+  if (
+    (incoming.ai_plan === "pro" || incoming.ai_plan === "business") &&
+    incoming.ai_plan_expires_at &&
+    !incomingOwned[incoming.ai_plan]
+  ) {
+    incomingOwned[incoming.ai_plan] = {
+      expiresAt: String(incoming.ai_plan_expires_at),
+      paymentId: String(incoming.razorpay_last_payment_id || ""),
+      activatedAt: "",
+    };
+  }
+  const mergedOwned = mergeOwnedPlansMaps(localOwned, incomingOwned);
+  db.setPref("ai_owned_plans", JSON.stringify(mergedOwned));
+  db.setPref("ai_plan_billing", "monthly");
+
+  const nowMs = Date.now();
+  const isUnexpired = (pid) => {
+    const entry = mergedOwned[pid];
+    const ms = entry && entry.expiresAt ? Date.parse(entry.expiresAt) : NaN;
+    return Number.isFinite(ms) && ms > nowMs;
+  };
+  const incPlan = ["free", "pro", "business"].includes(incoming.ai_plan) ? incoming.ai_plan : null;
+  const curPlan = db.getPref("ai_plan", "free");
+  let nextPlan = isAuthoritative && incPlan ? incPlan : curPlan;
+  if (incPlan && incPlan !== "free" && isUnexpired(incPlan)) {
+    nextPlan = incPlan;
+  } else if (!isUnexpired(nextPlan)) {
+    if (isUnexpired("business")) nextPlan = "business";
+    else if (isUnexpired("pro")) nextPlan = "pro";
+    else nextPlan = "free";
+  }
+  db.setPref("ai_plan", nextPlan);
+
+  const activeExp =
+    (nextPlan === "pro" || nextPlan === "business") && mergedOwned[nextPlan]?.expiresAt
+      ? mergedOwned[nextPlan].expiresAt
+      : incoming.ai_plan_expires_at || db.getPref("ai_plan_expires_at", "");
+  if (activeExp) db.setPref("ai_plan_expires_at", String(activeExp));
+
+  if (incoming.razorpay_last_payment_id) {
+    db.setPref("razorpay_last_payment_id", String(incoming.razorpay_last_payment_id));
+  }
+
+  // Merge AI usage counters (never lose requests counted on either device)
+  const localDailyDate = db.getPref("ai_daily_date", "");
+  const localDailyCount = Math.max(0, Number(db.getPref("ai_daily_count", "0") || 0));
+  const incDailyDate = String(incoming.ai_daily_date || "");
+  const incDailyCount = Math.max(0, Number(incoming.ai_daily_count || 0));
+  if (incDailyDate) {
+    if (incDailyDate > localDailyDate) {
+      db.setPref("ai_daily_date", incDailyDate);
+      db.setPref("ai_daily_count", String(incDailyCount));
+    } else if (incDailyDate === localDailyDate) {
+      db.setPref("ai_daily_count", String(Math.max(localDailyCount, incDailyCount)));
+    }
+  }
+
+  const localMonthlyYm = db.getPref("ai_monthly_ym", "");
+  const localMonthlyCount = Math.max(0, Number(db.getPref("ai_monthly_count", "0") || 0));
+  const incMonthlyYm = String(incoming.ai_monthly_ym || "");
+  const incMonthlyCount = Math.max(0, Number(incoming.ai_monthly_count || 0));
+  if (incMonthlyYm) {
+    if (incMonthlyYm > localMonthlyYm) {
+      db.setPref("ai_monthly_ym", incMonthlyYm);
+      db.setPref("ai_monthly_count", String(incMonthlyCount));
+    } else if (incMonthlyYm === localMonthlyYm) {
+      db.setPref("ai_monthly_count", String(Math.max(localMonthlyCount, incMonthlyCount)));
+    }
   }
 }
 
@@ -329,7 +456,7 @@ function replaceVaultInDb(db, incoming) {
   if (!incoming || typeof incoming !== "object") return;
   db.conn.exec("BEGIN");
   try {
-    applyPrefsFromIncoming(db, incoming);
+    applyPrefsFromIncoming(db, incoming, true);
 
     const syncTable = (incomingArr, getCurrent, upsertFn, deleteFn) => {
       if (!Array.isArray(incomingArr)) return;
@@ -446,6 +573,7 @@ function replaceVaultInDb(db, incoming) {
  */
 function mergeVaultIntoDb(db, incoming) {
   if (!incoming || typeof incoming !== "object") return;
+  applyPrefsFromIncoming(db, incoming, false);
   const cur = db.buildStatePayload();
 
   // Categories: map by lowercase name to prevent duplicates

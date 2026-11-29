@@ -190,9 +190,6 @@
   display: none;
 }
 
-body.kb-open main {
-  padding-bottom: 8px !important;
-}
 
 @keyframes driveSlide {
   0% {

@@ -35,7 +35,7 @@ const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
 const LAST_ACCOUNT_EMAIL_KEY = "spendtrace_last_account_email_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.28";
+const APP_VERSION = "0.00.29";
 
 let liveSyncInFlight = false;
 let liveSyncQueued = false;
@@ -85,6 +85,33 @@ function computeVaultHash(s: AppStatePayload): string {
       email: s.business_profile?.email || "",
       tax_id: s.business_profile?.tax_id || "",
       address: s.business_profile?.address || "",
+      default_gst_pct: Number(s.business_profile?.default_gst_pct ?? 18),
+    },
+    ai_state: {
+      ai_enabled: s.ai_enabled !== false,
+      ai_plan: s.ai_plan || "free",
+      ai_plan_expires_at: s.ai_plan_expires_at || "",
+      ai_owned_plans: {
+        pro: s.ai_owned_plans?.pro?.expiresAt
+          ? {
+              expiresAt: String(s.ai_owned_plans.pro.expiresAt),
+              paymentId: String(s.ai_owned_plans.pro.paymentId || ""),
+              activatedAt: String(s.ai_owned_plans.pro.activatedAt || ""),
+            }
+          : null,
+        business: s.ai_owned_plans?.business?.expiresAt
+          ? {
+              expiresAt: String(s.ai_owned_plans.business.expiresAt),
+              paymentId: String(s.ai_owned_plans.business.paymentId || ""),
+              activatedAt: String(s.ai_owned_plans.business.activatedAt || ""),
+            }
+          : null,
+      },
+      razorpay_last_payment_id: s.razorpay_last_payment_id || "",
+      ai_daily_date: s.ai_daily_date || "",
+      ai_daily_count: Number(s.ai_daily_count || 0),
+      ai_monthly_ym: s.ai_monthly_ym || "",
+      ai_monthly_count: Number(s.ai_monthly_count || 0),
     },
     categories: sortById(s.categories).map((c) => ({
       id: c.id,
@@ -250,6 +277,36 @@ function applyRemoteSnapshot(
   nowIso: string,
   geminiApiKey?: string
 ): AppStatePayload {
+  const mergedOwned: NonNullable<AppStatePayload["ai_owned_plans"]> = {};
+  for (const pid of ["pro", "business"] as const) {
+    const a = local.ai_owned_plans?.[pid];
+    const b = remote.ai_owned_plans?.[pid];
+    const aMs = a?.expiresAt ? Date.parse(a.expiresAt) : 0;
+    const bMs = b?.expiresAt ? Date.parse(b.expiresAt) : 0;
+    if (b && bMs > 0 && bMs >= aMs) mergedOwned[pid] = b;
+    else if (a && aMs > 0) mergedOwned[pid] = a;
+  }
+
+  const localDailyDate = local.ai_daily_date || "";
+  const remDailyDate = remote.ai_daily_date || "";
+  const nextDailyDate = remDailyDate >= localDailyDate ? remDailyDate : localDailyDate;
+  const nextDailyCount =
+    remDailyDate > localDailyDate
+      ? Math.max(0, Number(remote.ai_daily_count || 0))
+      : remDailyDate === localDailyDate
+      ? Math.max(Number(local.ai_daily_count || 0), Number(remote.ai_daily_count || 0))
+      : Math.max(0, Number(local.ai_daily_count || 0));
+
+  const localMonthlyYm = local.ai_monthly_ym || "";
+  const remMonthlyYm = remote.ai_monthly_ym || "";
+  const nextMonthlyYm = remMonthlyYm >= localMonthlyYm ? remMonthlyYm : localMonthlyYm;
+  const nextMonthlyCount =
+    remMonthlyYm > localMonthlyYm
+      ? Math.max(0, Number(remote.ai_monthly_count || 0))
+      : remMonthlyYm === localMonthlyYm
+      ? Math.max(Number(local.ai_monthly_count || 0), Number(remote.ai_monthly_count || 0))
+      : Math.max(0, Number(local.ai_monthly_count || 0));
+
   return dedupeStateArrays({
     ...local,
     currency: remote.currency || local.currency,
@@ -258,6 +315,16 @@ function applyRemoteSnapshot(
     business_profile: remote.business_profile
       ? { ...local.business_profile, ...remote.business_profile }
       : local.business_profile,
+    ai_enabled: remote.ai_enabled !== undefined ? remote.ai_enabled : local.ai_enabled,
+    ai_plan: remote.ai_plan || local.ai_plan,
+    ai_plan_billing: "monthly",
+    ai_plan_expires_at: remote.ai_plan_expires_at || local.ai_plan_expires_at,
+    ai_owned_plans: mergedOwned,
+    razorpay_last_payment_id: remote.razorpay_last_payment_id || local.razorpay_last_payment_id,
+    ai_daily_date: nextDailyDate,
+    ai_daily_count: nextDailyCount,
+    ai_monthly_ym: nextMonthlyYm,
+    ai_monthly_count: nextMonthlyCount,
     gemini_api_key: geminiApiKey || local.gemini_api_key,
     categories: Array.isArray(remote.categories) && remote.categories.length > 0 ? remote.categories : local.categories,
     accounts: Array.isArray(remote.accounts) && remote.accounts.length > 0 ? remote.accounts : local.accounts,

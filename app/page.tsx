@@ -432,7 +432,9 @@ export default function SpendTraceApp() {
   ): Promise<string[] | null> => {
     try {
       setErrorBanner(null);
-      return await api.aiGenerateStatuses(name, sector, description);
+      const res = await api.aiGenerateStatuses(name, sector, description);
+      api.getState().then(applyNewState).catch(() => {});
+      return res;
     } catch (e) {
       setErrorBanner(String(e));
       return null;
@@ -505,7 +507,7 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.28"}
+          appVersion={state.app_version || "0.00.29"}
           availableUpdate={availableUpdate}
           onOpenUpdate={() => availableUpdate && setPendingUpdate(availableUpdate)}
           onToggleTheme={() =>
@@ -527,7 +529,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.28"}
+          appVersion={state.app_version || "0.00.29"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -563,7 +565,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.28"}
+            appVersion={state.app_version || "0.00.29"}
             authUser={state.auth_user}
             isDesktop={isDesktop}
             linkedPhone={state.linked_phone ?? null}
@@ -1191,7 +1193,10 @@ export default function SpendTraceApp() {
             accounts={state.accounts}
             currency={state.currency}
             defaultIsIncome={receiptDefaultCredit}
-            onClose={() => setReceiptOpen(false)}
+            onClose={() => {
+              setReceiptOpen(false);
+              api.getState().then(applyNewState).catch(() => {});
+            }}
             onSaveExpense={(exp) => runMutation(() => api.upsertExpense(exp))}
             onError={setErrorBanner}
           />
