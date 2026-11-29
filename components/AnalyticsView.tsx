@@ -404,6 +404,15 @@ export const AnalyticsView = React.memo(function AnalyticsView({
   const emeraldHex = state.theme === "dark" ? "#10b981" : "#059669";
   const spendBlueHex = state.theme === "dark" ? "#60a5fa" : "#2563eb";
   const netAmberHex = state.theme === "dark" ? "#fbbf24" : "#d97706";
+  const barHoverCursor = {
+    fill: state.theme === "dark" ? "rgba(255,255,255,0.045)" : "rgba(15,23,42,0.045)",
+    radius: 6,
+  };
+  const lineHoverCursor = {
+    stroke: state.theme === "dark" ? "rgba(255,255,255,0.22)" : "rgba(15,23,42,0.20)",
+    strokeWidth: 1,
+    strokeDasharray: "4 4",
+  };
 
   return (
     <div className="space-y-4 pb-20">
@@ -538,8 +547,8 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                 <XAxis dataKey="month" tick={{ fill: "var(--text-muted)", fontSize: 11 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: "var(--text-muted)", fontSize: 11 }} axisLine={false} tickLine={false} hide={state.privacy_mode} />
                 <Tooltip
-                  wrapperStyle={{ zIndex: 40 }}
-                  cursor={{ fill: state.theme === "dark" ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.05)" }}
+                  wrapperStyle={{ zIndex: 40, pointerEvents: "none" }}
+                  cursor={barHoverCursor}
                   formatter={(v: number, n: string) => [
                     formatMoney(Math.round(v * 100), state.currency, state.privacy_mode),
                     n === "income" ? "Income" : n === "spent" ? "Spent" : "Net Savings",
@@ -549,8 +558,8 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                   labelStyle={TOOLTIP_LABEL_STYLE}
                 />
                 <ReferenceLine y={0} stroke="var(--border-strong)" />
-                <Bar dataKey="income" fill={emeraldHex} radius={[5, 5, 0, 0]} maxBarSize={22} isAnimationActive={false} />
-                <Bar dataKey="spent" fill={spendBlueHex} radius={[5, 5, 0, 0]} maxBarSize={22} isAnimationActive={false} />
+                <Bar dataKey="income" fill={emeraldHex} radius={[5, 5, 0, 0]} maxBarSize={22} activeBar={{ fillOpacity: 0.86 }} isAnimationActive={false} />
+                <Bar dataKey="spent" fill={spendBlueHex} radius={[5, 5, 0, 0]} maxBarSize={22} activeBar={{ fillOpacity: 0.86 }} isAnimationActive={false} />
                 <Line type="monotone" dataKey="net" stroke={netAmberHex} strokeWidth={2} dot={{ r: 3, fill: netAmberHex }} isAnimationActive={false} />
               </ComposedChart>
             </ResponsiveContainer>
@@ -581,7 +590,8 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                 <XAxis dataKey="day" tick={{ fill: "var(--text-muted)", fontSize: 11 }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
                 <YAxis tick={{ fill: "var(--text-muted)", fontSize: 11 }} axisLine={false} tickLine={false} hide={state.privacy_mode} />
                 <Tooltip
-                  wrapperStyle={{ zIndex: 40 }}
+                  wrapperStyle={{ zIndex: 40, pointerEvents: "none" }}
+                  cursor={lineHoverCursor}
                   formatter={(v: number, n: string) => [
                     formatMoney(Math.round(v * 100), state.currency, state.privacy_mode),
                     n === "spent" ? "Actual Cumulative" : "Ideal Budget Pace",
@@ -648,7 +658,8 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                   <XAxis dataKey="label" tick={{ fill: "var(--text-muted)", fontSize: 11 }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fill: "var(--text-muted)", fontSize: 11 }} axisLine={false} tickLine={false} hide={state.privacy_mode} />
                   <Tooltip
-                    wrapperStyle={{ zIndex: 40 }}
+                    wrapperStyle={{ zIndex: 40, pointerEvents: "none" }}
+                    cursor={barHoverCursor}
                     formatter={(val: number) => [
                       formatMoney(Math.round(val * 100), state.currency, state.privacy_mode),
                       "Collection Spend",
@@ -660,7 +671,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                   {collectionAnalytics.allowance > 0 && (
                     <ReferenceLine y={collectionAnalytics.allowance / 100} stroke={netAmberHex} strokeDasharray="4 4" />
                   )}
-                  <Bar dataKey="spent" fill={emeraldHex} radius={[6, 6, 0, 0]} maxBarSize={34} isAnimationActive={false} />
+                  <Bar dataKey="spent" fill={emeraldHex} radius={[6, 6, 0, 0]} maxBarSize={34} activeBar={{ fillOpacity: 0.86 }} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -730,7 +741,8 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                 <XAxis dataKey="day" tick={{ fill: "var(--text-muted)", fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: "var(--text-muted)", fontSize: 11 }} axisLine={false} tickLine={false} hide={state.privacy_mode} />
                 <Tooltip
-                  wrapperStyle={{ zIndex: 40 }}
+                  wrapperStyle={{ zIndex: 40, pointerEvents: "none" }}
+                  cursor={barHoverCursor}
                   formatter={(v: number) => [
                     formatMoney(Math.round(v * 100), state.currency, state.privacy_mode),
                     "Spent",
@@ -739,7 +751,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                   itemStyle={TOOLTIP_ITEM_STYLE}
                   labelStyle={TOOLTIP_LABEL_STYLE}
                 />
-                <Bar dataKey="spent" fill={spendBlueHex} radius={[6, 6, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+                <Bar dataKey="spent" fill={spendBlueHex} radius={[6, 6, 0, 0]} maxBarSize={32} activeBar={{ fillOpacity: 0.86 }} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -964,7 +976,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
                         state.currency,
                         state.privacy_mode
                       )}`}
-                      className={`w-7 h-7 mx-auto rounded-md flex items-center justify-center text-[10.5px] font-medium tabular-nums border transition-transform hover:scale-110 cursor-pointer ${
+                      className={`w-7 h-7 mx-auto rounded-md flex items-center justify-center text-[10.5px] font-medium tabular-nums border transition-colors hover:border-[var(--accent)] cursor-pointer ${
                         isToday ? "ring-1 ring-[var(--accent)]" : "border-[var(--border-subtle)]"
                       }`}
                       style={{

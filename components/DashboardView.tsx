@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { GlassSelect } from "./GlassSelect";
 import CountUp from "./react-bits/CountUp";
 import SpotlightCard from "./react-bits/SpotlightCard";
@@ -32,6 +32,8 @@ import {
   Check,
   Zap,
   CheckCircle2,
+  GripVertical,
+  RotateCcw,
 } from "lucide-react";
 import { SpendTracePulseSvg } from "./BrandLogos";
 import {
@@ -136,6 +138,52 @@ function livelySliceColor(hex: string | undefined, idx: number): string {
   return hex!;
 }
 
+type DashboardCardId = "breakdown" | "pace" | "goals" | "bills" | "collections" | "recent";
+
+const DEFAULT_DASHBOARD_CARD_ORDER: DashboardCardId[] = [
+  "breakdown",
+  "pace",
+  "goals",
+  "bills",
+  "collections",
+  "recent",
+];
+
+const DASHBOARD_ORDER_STORAGE_KEY = "spendtrace_dashboard_card_order_v1";
+
+function loadSavedCardOrder(): DashboardCardId[] {
+  if (typeof window === "undefined") return DEFAULT_DASHBOARD_CARD_ORDER;
+  try {
+    const raw = window.localStorage.getItem(DASHBOARD_ORDER_STORAGE_KEY);
+    if (!raw) return DEFAULT_DASHBOARD_CARD_ORDER;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_DASHBOARD_CARD_ORDER;
+    const valid = parsed.filter((id): id is DashboardCardId =>
+      DEFAULT_DASHBOARD_CARD_ORDER.includes(id as DashboardCardId)
+    );
+    const deduped = Array.from(new Set(valid));
+    for (const defId of DEFAULT_DASHBOARD_CARD_ORDER) {
+      if (!deduped.includes(defId)) deduped.push(defId);
+    }
+    return deduped;
+  } catch {
+    return DEFAULT_DASHBOARD_CARD_ORDER;
+  }
+}
+
+function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
+  let cur = el?.parentElement || null;
+  while (cur) {
+    const style = window.getComputedStyle(cur);
+    const oy = style.overflowY;
+    if ((oy === "auto" || oy === "scroll") && cur.scrollHeight > cur.clientHeight + 4) {
+      return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
 export const DashboardView = React.memo(function DashboardView({
   state,
   activeMonth,
@@ -161,6 +209,130 @@ export const DashboardView = React.memo(function DashboardView({
   const [magicInput, setMagicInput] = useState("");
   const [mobileLogMode, setMobileLogMode] = useState<"ai" | "manual">("ai");
   const [goalInputs, setGoalInputs] = useState<Record<string, string>>({});
+  const [cardOrder, setCardOrder] = useState<DashboardCardId[]>(loadSavedCardOrder);
+  const [draggingId, setDraggingId] = useState<DashboardCardId | null>(null);
+  const cardRefs = useRef<Partial<Record<DashboardCardId, HTMLDivElement | null>>>({});
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const draggingIdRef = useRef<DashboardCardId | null>(null);
+  const lastSwapAtRef = useRef<number>(0);
+  const pointerYRef = useRef<number>(0);
+  const autoScrollRafRef = useRef<number | null>(null);
+
+  const isCustomOrder = useMemo(
+    () => cardOrder.some((id, idx) => id !== DEFAULT_DASHBOARD_CARD_ORDER[idx]),
+    [cardOrder]
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(DASHBOARD_ORDER_STORAGE_KEY, JSON.stringify(cardOrder));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [cardOrder]);
+
+  const stopAutoScroll = useCallback(() => {
+    if (autoScrollRafRef.current !== null) {
+      cancelAnimationFrame(autoScrollRafRef.current);
+      autoScrollRafRef.current = null;
+    }
+  }, []);
+
+  const startCardDrag = useCallback(
+    (cardId: DashboardCardId, e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      draggingIdRef.current = cardId;
+      pointerYRef.current = e.clientY;
+      setDraggingId(cardId);
+      document.body.style.userSelect = "none";
+
+      const scrollHost = findScrollContainer(gridRef.current);
+
+      const stepAutoScroll = () => {
+        if (!draggingIdRef.current) {
+          autoScrollRafRef.current = null;
+          return;
+        }
+        const y = pointerYRef.current;
+        const topEdge = scrollHost ? scrollHost.getBoundingClientRect().top + 72 : 84;
+        const bottomEdge = scrollHost
+          ? scrollHost.getBoundingClientRect().bottom - 72
+          : window.innerHeight - 96;
+        let delta = 0;
+        if (y < topEdge) {
+          delta = -Math.min(16, Math.max(4, Math.round((topEdge - y) / 6)));
+        } else if (y > bottomEdge) {
+          delta = Math.min(16, Math.max(4, Math.round((y - bottomEdge) / 6)));
+        }
+        if (delta !== 0) {
+          if (scrollHost) scrollHost.scrollTop += delta;
+          else window.scrollBy(0, delta);
+        }
+        autoScrollRafRef.current = requestAnimationFrame(stepAutoScroll);
+      };
+      stopAutoScroll();
+      autoScrollRafRef.current = requestAnimationFrame(stepAutoScroll);
+
+      const onMove = (ev: PointerEvent) => {
+        const activeId = draggingIdRef.current;
+        if (!activeId) return;
+        pointerYRef.current = ev.clientY;
+
+        const now = Date.now();
+        if (now - lastSwapAtRef.current < 130) return;
+
+        for (const candidateId of DEFAULT_DASHBOARD_CARD_ORDER) {
+          if (candidateId === activeId) continue;
+          const node = cardRefs.current[candidateId];
+          if (!node) continue;
+          const r = node.getBoundingClientRect();
+          if (
+            ev.clientX >= r.left &&
+            ev.clientX <= r.right &&
+            ev.clientY >= r.top &&
+            ev.clientY <= r.bottom
+          ) {
+            lastSwapAtRef.current = now;
+            setCardOrder((prev) => {
+              const fromIdx = prev.indexOf(activeId);
+              const toIdx = prev.indexOf(candidateId);
+              if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev;
+              const next = [...prev];
+              next.splice(fromIdx, 1);
+              next.splice(toIdx, 0, activeId);
+              return next;
+            });
+            break;
+          }
+        }
+      };
+
+      const finishDrag = () => {
+        draggingIdRef.current = null;
+        setDraggingId(null);
+        document.body.style.userSelect = "";
+        stopAutoScroll();
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finishDrag);
+        window.removeEventListener("pointercancel", finishDrag);
+      };
+
+      window.addEventListener("pointermove", onMove, { passive: true });
+      window.addEventListener("pointerup", finishDrag);
+      window.addEventListener("pointercancel", finishDrag);
+    },
+    [stopAutoScroll]
+  );
+
+  useEffect(() => {
+    return () => {
+      stopAutoScroll();
+      document.body.style.userSelect = "";
+    };
+  }, [stopAutoScroll]);
   const [isIncome, setIsIncome] = useState(false);
   const [title, setTitle] = useState("");
   const [amountStr, setAmountStr] = useState("");
@@ -665,346 +837,7 @@ export const DashboardView = React.memo(function DashboardView({
         </form>
       </SpotlightCard>
 
-      {/* 4. Symmetrical 2-Column Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
-        <div className="m-card p-4 sm:p-5 min-h-[260px] sm:h-[296px] flex flex-col">
-          <div className="flex items-center justify-between mb-3 shrink-0">
-            <span className="text-[15px] font-semibold text-[var(--text-primary)]">
-              Spending Breakdown
-            </span>
-            <button
-              type="button"
-              onClick={() => onJumpTab("analytics")}
-              className="m-icon-btn !w-8 !h-8"
-              title="Open full Analytics"
-            >
-              <TrendingUp size={15} />
-            </button>
-          </div>
-
-          <div className="flex-1 min-h-0 flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6 px-2">
-            <div className="relative w-[178px] h-[178px] shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={
-                      catBreakdown.length > 0
-                        ? catBreakdown
-                        : [{ name: "Empty", value: 1, color: "rgba(255,255,255,0.08)" }]
-                    }
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={56}
-                    outerRadius={82}
-                    paddingAngle={catBreakdown.length > 1 ? 3 : 0}
-                    stroke="none"
-                    isAnimationActive={false}
-                  >
-                    {(catBreakdown.length > 0
-                      ? catBreakdown
-                      : [{ name: "Empty", value: 1, color: "rgba(128,128,128,0.18)" }]
-                    ).map((entry, idx) => (
-                      <Cell key={idx} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  {catBreakdown.length > 0 && (
-                    <Tooltip
-                      wrapperStyle={{ zIndex: 40, pointerEvents: "none" }}
-                      formatter={(val: number) =>
-                        formatMoney(Math.round(val * 100), state.currency, state.privacy_mode)
-                      }
-                      contentStyle={{
-                        background: "var(--bg-card-solid)",
-                        border: "1px solid var(--border-strong)",
-                        borderRadius: "12px",
-                        fontSize: "12.5px",
-                        color: "var(--text-primary)",
-                        boxShadow: "var(--card-shadow)",
-                        backdropFilter: "blur(18px)",
-                      }}
-                      itemStyle={{
-                        color: "var(--text-primary)",
-                        fontWeight: 600,
-                      }}
-                      labelStyle={{
-                        color: "var(--text-secondary)",
-                        fontWeight: 600,
-                      }}
-                    />
-                  )}
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-[11px] text-[var(--text-muted)]">Spent</span>
-                <span className="text-[14px] font-bold text-[var(--text-primary)]">
-                  {formatMoney(spent, state.currency, state.privacy_mode)}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex-1 min-w-0 max-w-[260px] space-y-2 overflow-y-auto max-h-[210px] pr-1">
-              {catBreakdown.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">No expenses logged this month.</p>
-              ) : (
-                catBreakdown.slice(0, 6).map((c) => {
-                  const share = spent > 0 ? Math.round((c.amount / spent) * 100) : 0;
-                  return (
-                    <div
-                      key={c.id}
-                      className="m-elevated px-3 py-2 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[12.5px]">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0 border border-[var(--border-strong)]"
-                            style={{ backgroundColor: c.color }}
-                          />
-                          <span className="font-semibold truncate text-[var(--text-primary)]">
-                            {c.name}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="font-bold text-[var(--text-primary)]">
-                            {formatMoney(c.amount, state.currency, state.privacy_mode)}
-                          </span>
-                          <span className="text-[10.5px] font-semibold text-[var(--text-muted)]">
-                            {share}%
-                          </span>
-                        </div>
-                      </div>
-                      <div className="w-full h-1 rounded-full bg-[var(--bg-input)] overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-500"
-                          style={{
-                            width: `${share}%`,
-                            backgroundColor: c.color,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="m-card p-5 h-[296px] flex flex-col">
-          <div className="flex items-center justify-between mb-3 shrink-0">
-            <span className="text-[15px] font-semibold text-[var(--text-primary)]">
-              Daily Spending Pace
-            </span>
-            <span className="text-[11px] text-[var(--text-muted)]">Dashed = Ideal Pace</span>
-          </div>
-          <div className="flex-1 min-h-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={dailyPace} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="dashPaceGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={state.theme === "dark" ? "#10b981" : "#059669"} stopOpacity={0.28} />
-                    <stop offset="100%" stopColor={state.theme === "dark" ? "#10b981" : "#059669"} stopOpacity={0.01} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                <XAxis
-                  dataKey="day"
-                  tick={{ fill: "var(--text-muted)", fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  interval="preserveStartEnd"
-                />
-                <YAxis
-                  tick={{ fill: "var(--text-muted)", fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  hide={state.privacy_mode}
-                />
-                <Tooltip
-                  wrapperStyle={{ zIndex: 40 }}
-                  formatter={(val: number, name: string) => [
-                    formatMoney(Math.round(val * 100), state.currency, state.privacy_mode),
-                    name === "spent" ? "Actual" : "Ideal Pace",
-                  ]}
-                  contentStyle={{
-                    background: "var(--bg-card-solid)",
-                    border: "1px solid var(--border-strong)",
-                    borderRadius: "12px",
-                    fontSize: "12.5px",
-                    color: "var(--text-primary)",
-                    boxShadow: "var(--card-shadow)",
-                    backdropFilter: "blur(18px)",
-                  }}
-                  itemStyle={{
-                    color: "var(--text-primary)",
-                    fontWeight: 600,
-                  }}
-                  labelStyle={{
-                    color: "var(--text-secondary)",
-                    fontWeight: 700,
-                    marginBottom: "4px",
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="ideal"
-                  stroke="var(--text-muted)"
-                  strokeDasharray="5 5"
-                  strokeWidth={1.5}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="spent"
-                  stroke={state.theme === "dark" ? "#10b981" : "#059669"}
-                  strokeWidth={2.2}
-                  fill="url(#dashPaceGrad)"
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* 5. Symmetrical 2-Column Bottom Row: Collections + Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
-        <div className="m-card p-5 h-[296px] flex flex-col">
-          <div className="flex items-center justify-between mb-3 shrink-0">
-            <div className="flex items-center gap-2">
-              <Layers size={16} className="text-[var(--accent)]" />
-              <span className="text-[15px] font-semibold">
-                Collections ({MONTHS_SHORT[activeMonth.month - 1]})
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onJumpTab("collections")}
-              className="m-icon-btn !w-7 !h-7"
-              title="Open Collections"
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
-            {state.collections.map((col) => {
-              const limit =
-                state.collection_month_budgets[`${col.id}|${ym}`] ??
-                col.default_monthly_budget;
-              const bought = state.collection_items
-                .filter(
-                  (i) =>
-                    i.collection_id === col.id &&
-                    i.status === "Purchased" &&
-                    i.purchased_month === ym
-                )
-                .reduce((acc, i) => acc + i.price, 0);
-              const left = limit - bought;
-              const frac = limit > 0 ? Math.min(100, Math.round((bought / limit) * 100)) : 0;
-
-              return (
-                <button
-                  key={col.id}
-                  type="button"
-                  onClick={() => onJumpCollection(col.id)}
-                  className="w-full text-left p-3.5 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: col.color }}
-                      />
-                      <span className="truncate">{col.name}</span>
-                    </span>
-                    <span
-                      className={`text-xs font-semibold shrink-0 ${
-                        left >= 0 ? "text-[var(--green)]" : "text-[var(--red)]"
-                      }`}
-                    >
-                      {formatMoney(left, state.currency, state.privacy_mode)} left /{" "}
-                      {formatMoney(limit, state.currency, state.privacy_mode)}
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${frac}%`,
-                        backgroundColor: left < 0 ? "var(--red)" : "var(--accent)",
-                      }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="m-card p-5 h-[296px] flex flex-col">
-          <div className="flex items-center justify-between mb-3 shrink-0">
-            <div className="flex items-center gap-2">
-              <ReceiptText size={16} className="text-[var(--text-secondary)]" />
-              <span className="text-[15px] font-semibold">
-                Recent in {MONTHS_SHORT[activeMonth.month - 1]}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onJumpTab("transactions")}
-              className="m-icon-btn !w-7 !h-7"
-              title="View all transactions"
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
-            {recent.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">No activity yet this month.</p>
-            ) : (
-              recent.map((e) => {
-                const cat = catMap.get(e.category_id);
-                return (
-                  <div
-                    key={e.id}
-                    className="flex items-center justify-between gap-3 py-1.5 px-2.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] shrink-0">
-                        <span
-                          className="w-1.5 h-1.5 rounded-full"
-                          style={{ backgroundColor: cat?.color ?? "#94A3B8" }}
-                        />
-                        {cat?.name ?? "Other"}
-                      </span>
-                      <span className="text-[13px] text-[var(--text-primary)] truncate">
-                        {e.title}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-[11px] text-[var(--text-muted)]">
-                        {formatIntDatePretty(e.date)}
-                      </span>
-                      <span
-                        className={`text-[13px] font-semibold ${
-                          e.amount >= 0 ? "text-[var(--green)]" : "text-[var(--text-primary)]"
-                        }`}
-                      >
-                        {e.amount > 0 ? "+" : ""}
-                        {formatMoney(e.amount, state.currency, state.privacy_mode)}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* 6. Savings Goals & Recurring Bills (moved from Analytics to Dashboard!) */}
+      {/* 4. Unified 6-Card Reorderable Grid (Desktop + Mobile Drag Handle; Savings & Bills above Collections & Recent) */}
       {(() => {
         const todayDate = new Date();
         const isCurrentMonth =
@@ -1027,137 +860,727 @@ export const DashboardView = React.memo(function DashboardView({
           .reduce((a, s) => a + s.amount, 0);
         const paidSubCount = state.subscriptions.filter((s) => isSubPaidInMonth(s)).length;
 
-        return (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
-            {/* Savings Goals */}
-            <div className="m-card p-4 sm:p-5 lg:h-[360px] flex flex-col">
-              <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Target size={16} className="text-[var(--green)] shrink-0" />
-                  <span className="text-[15px] font-semibold truncate">Savings Goals</span>
+        const paceLineCursor = {
+          stroke: state.theme === "dark" ? "rgba(255,255,255,0.22)" : "rgba(15,23,42,0.20)",
+          strokeWidth: 1,
+          strokeDasharray: "4 4",
+        };
+
+        const renderDragHandle = (id: DashboardCardId, label: string) => (
+          <button
+            type="button"
+            onPointerDown={(e) => startCardDrag(id, e)}
+            title={`Drag to reorder ${label}`}
+            aria-label={`Drag to reorder ${label}`}
+            style={{ touchAction: "none" }}
+            className={`w-8 h-8 sm:w-7 sm:h-7 -ml-1 rounded-md inline-flex items-center justify-center shrink-0 transition-colors cursor-grab active:cursor-grabbing ${
+              draggingId === id
+                ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            }`}
+          >
+            <GripVertical size={15} />
+          </button>
+        );
+
+        const cardWrapClass = (id: DashboardCardId, extra: string) =>
+          `m-card p-4 sm:p-5 flex flex-col transition-[border-color,opacity,transform] duration-150 ${extra} ${
+            draggingId === id
+              ? "ring-2 ring-[var(--accent)] border-[var(--accent)]/60 opacity-95 scale-[0.99] z-20"
+              : draggingId
+              ? "border-dashed border-[var(--border-strong)]"
+              : ""
+          }`;
+
+        const renderCard = (id: DashboardCardId) => {
+          if (id === "breakdown") {
+            return (
+              <div
+                key={id}
+                ref={(el) => {
+                  cardRefs.current[id] = el;
+                }}
+                data-dash-card={id}
+                className={cardWrapClass(id, "min-h-[272px] lg:h-[328px]")}
+              >
+                <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {renderDragHandle(id, "Spending Breakdown")}
+                    <span className="text-[15px] font-semibold text-[var(--text-primary)] truncate">
+                      Spending Breakdown
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onJumpTab("analytics")}
+                    className="m-icon-btn !w-8 !h-8 shrink-0"
+                    title="Open full Analytics"
+                  >
+                    <TrendingUp size={15} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onAddGoalModal}
-                  className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
-                >
-                  <Plus size={14} />
-                  <span>New Goal</span>
-                </button>
+
+                <div className="flex-1 min-h-0 flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6 px-2">
+                  <div className="relative w-[178px] h-[178px] shrink-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={
+                            catBreakdown.length > 0
+                              ? catBreakdown
+                              : [{ name: "Empty", value: 1, color: "rgba(128,128,128,0.18)" }]
+                          }
+                          dataKey="value"
+                          nameKey="name"
+                          innerRadius={56}
+                          outerRadius={82}
+                          paddingAngle={catBreakdown.length > 1 ? 3 : 0}
+                          stroke="none"
+                          isAnimationActive={false}
+                        >
+                          {(catBreakdown.length > 0
+                            ? catBreakdown
+                            : [{ name: "Empty", value: 1, color: "rgba(128,128,128,0.18)" }]
+                          ).map((entry, idx) => (
+                            <Cell key={idx} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        {catBreakdown.length > 0 && (
+                          <Tooltip
+                            wrapperStyle={{ zIndex: 40, pointerEvents: "none" }}
+                            formatter={(val: number) =>
+                              formatMoney(Math.round(val * 100), state.currency, state.privacy_mode)
+                            }
+                            contentStyle={{
+                              background: "var(--bg-card-solid)",
+                              border: "1px solid var(--border-strong)",
+                              borderRadius: "10px",
+                              fontSize: "12px",
+                              color: "var(--text-primary)",
+                              boxShadow: "var(--card-shadow)",
+                            }}
+                            itemStyle={{
+                              color: "var(--text-primary)",
+                              fontWeight: 500,
+                            }}
+                            labelStyle={{
+                              color: "var(--text-secondary)",
+                              fontWeight: 600,
+                            }}
+                          />
+                        )}
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="text-[11px] text-[var(--text-muted)]">Spent</span>
+                      <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
+                        {formatMoney(spent, state.currency, state.privacy_mode)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 min-w-0 max-w-[260px] space-y-2 overflow-y-auto max-h-[210px] pr-1 w-full">
+                    {catBreakdown.length === 0 ? (
+                      <p className="text-xs text-[var(--text-muted)]">No expenses logged this month.</p>
+                    ) : (
+                      catBreakdown.slice(0, 6).map((c) => {
+                        const share = spent > 0 ? Math.round((c.amount / spent) * 100) : 0;
+                        return (
+                          <div key={c.id} className="m-elevated px-3 py-2 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-[var(--border-strong)]"
+                                  style={{ backgroundColor: c.color }}
+                                />
+                                <span className="font-medium truncate text-[var(--text-primary)]">
+                                  {c.name}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                                <span className="font-semibold text-[var(--text-primary)]">
+                                  {formatMoney(c.amount, state.currency, state.privacy_mode)}
+                                </span>
+                                <span className="text-[10.5px] font-medium text-[var(--text-muted)]">
+                                  {share}%
+                                </span>
+                              </div>
+                            </div>
+                            <div className="w-full h-1 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-[width] duration-500"
+                                style={{
+                                  width: `${share}%`,
+                                  backgroundColor: c.color,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
               </div>
+            );
+          }
 
-              <div className="flex-1 min-h-0 lg:overflow-y-auto space-y-2.5 lg:pr-1">
-                {state.goals.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)] py-8 text-center">
-                    No savings goals yet — create one to track targets and deposits.
-                  </p>
-                ) : (
-                  state.goals.map((g) => {
-                    const frac = g.target_amount > 0 ? g.saved_amount / g.target_amount : 0;
-                    const remainingGoal = Math.max(0, g.target_amount - g.saved_amount);
-                    const reached = g.target_amount > 0 && g.saved_amount >= g.target_amount;
-                    const customVal = goalInputs[g.id] ?? "";
+          if (id === "pace") {
+            return (
+              <div
+                key={id}
+                ref={(el) => {
+                  cardRefs.current[id] = el;
+                }}
+                data-dash-card={id}
+                className={cardWrapClass(id, "h-[280px] lg:h-[328px]")}
+              >
+                <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {renderDragHandle(id, "Daily Spending Pace")}
+                    <span className="text-[15px] font-semibold text-[var(--text-primary)] truncate">
+                      Daily Spending Pace
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-[var(--text-muted)] shrink-0">
+                    Dashed = Ideal Pace
+                  </span>
+                </div>
+                <div className="flex-1 min-h-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={dailyPace} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="dashPaceGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop
+                            offset="0%"
+                            stopColor={state.theme === "dark" ? "#10b981" : "#059669"}
+                            stopOpacity={0.28}
+                          />
+                          <stop
+                            offset="100%"
+                            stopColor={state.theme === "dark" ? "#10b981" : "#059669"}
+                            stopOpacity={0.01}
+                          />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+                      <XAxis
+                        dataKey="day"
+                        tick={{ fill: "var(--text-muted)", fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        interval="preserveStartEnd"
+                      />
+                      <YAxis
+                        tick={{ fill: "var(--text-muted)", fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        hide={state.privacy_mode}
+                      />
+                      <Tooltip
+                        wrapperStyle={{ zIndex: 40, pointerEvents: "none" }}
+                        cursor={paceLineCursor}
+                        formatter={(val: number, name: string) => [
+                          formatMoney(Math.round(val * 100), state.currency, state.privacy_mode),
+                          name === "spent" ? "Actual" : "Ideal Pace",
+                        ]}
+                        contentStyle={{
+                          background: "var(--bg-card-solid)",
+                          border: "1px solid var(--border-strong)",
+                          borderRadius: "10px",
+                          fontSize: "12px",
+                          color: "var(--text-primary)",
+                          boxShadow: "var(--card-shadow)",
+                        }}
+                        itemStyle={{
+                          color: "var(--text-primary)",
+                          fontWeight: 500,
+                        }}
+                        labelStyle={{
+                          color: "var(--text-secondary)",
+                          fontWeight: 600,
+                          marginBottom: "4px",
+                        }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="ideal"
+                        stroke="var(--text-muted)"
+                        strokeDasharray="5 5"
+                        strokeWidth={1.5}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="spent"
+                        stroke={state.theme === "dark" ? "#10b981" : "#059669"}
+                        strokeWidth={2.2}
+                        fill="url(#dashPaceGrad)"
+                        isAnimationActive={false}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            );
+          }
 
-                    return (
-                      <div key={g.id} className="m-elevated p-3.5 space-y-3">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <GoalRing fraction={frac} color={g.color} />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[14px] font-semibold truncate">{g.name}</span>
-                                {reached && (
-                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[var(--green-soft)] text-[var(--green)] shrink-0">
-                                    Reached
-                                  </span>
-                                )}
+          if (id === "goals") {
+            return (
+              <div
+                key={id}
+                ref={(el) => {
+                  cardRefs.current[id] = el;
+                }}
+                data-dash-card={id}
+                className={cardWrapClass(id, "lg:h-[328px]")}
+              >
+                <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {renderDragHandle(id, "Savings Goals")}
+                    <Target size={16} className="text-[var(--green)] shrink-0" />
+                    <span className="text-[15px] font-semibold truncate">Savings Goals</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onAddGoalModal}
+                    className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
+                  >
+                    <Plus size={14} />
+                    <span>New Goal</span>
+                  </button>
+                </div>
+
+                <div className="flex-1 min-h-0 lg:overflow-y-auto space-y-2.5 lg:pr-1">
+                  {state.goals.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)] py-8 text-center">
+                      No savings goals yet — create one to track targets and deposits.
+                    </p>
+                  ) : (
+                    state.goals.map((g) => {
+                      const frac = g.target_amount > 0 ? g.saved_amount / g.target_amount : 0;
+                      const remainingGoal = Math.max(0, g.target_amount - g.saved_amount);
+                      const reached = g.target_amount > 0 && g.saved_amount >= g.target_amount;
+                      const customVal = goalInputs[g.id] ?? "";
+
+                      return (
+                        <div key={g.id} className="m-elevated p-3.5 space-y-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <GoalRing fraction={frac} color={g.color} />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[14px] font-semibold truncate">{g.name}</span>
+                                  {reached && (
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[var(--green-soft)] text-[var(--green)] shrink-0">
+                                      Reached
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
+                                  <strong className="text-[var(--text-primary)]">
+                                    {formatMoney(g.saved_amount, state.currency, state.privacy_mode)}
+                                  </strong>{" "}
+                                  of {formatMoney(g.target_amount, state.currency, state.privacy_mode)}
+                                  {!reached && (
+                                    <span className="text-[var(--text-muted)]">
+                                      {" "}
+                                      · {formatMoney(remainingGoal, state.currency, state.privacy_mode)} left
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                              <div className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
-                                <strong className="text-[var(--text-primary)]">
-                                  {formatMoney(g.saved_amount, state.currency, state.privacy_mode)}
-                                </strong>{" "}
-                                of {formatMoney(g.target_amount, state.currency, state.privacy_mode)}
-                                {!reached && (
-                                  <span className="text-[var(--text-muted)]">
-                                    {" "}
-                                    · {formatMoney(remainingGoal, state.currency, state.privacy_mode)} left
-                                  </span>
-                                )}
-                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => onEditGoal(g)}
+                                title="Edit goal"
+                                className="m-icon-btn !w-7 !h-7"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteGoal(g.id)}
+                                title="Delete goal"
+                                className="m-icon-btn !w-7 !h-7 hover:!text-[var(--red)]"
+                              >
+                                <Trash2 size={13} />
+                              </button>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => onEditGoal(g)}
-                              title="Edit goal"
-                              className="m-icon-btn !w-7 !h-7"
-                            >
-                              <Pencil size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteGoal(g.id)}
-                              title="Delete goal"
-                              className="m-icon-btn !w-7 !h-7 hover:!text-[var(--red)]"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="w-full h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-[width] duration-500"
-                            style={{
-                              width: `${Math.min(100, Math.round(frac * 100))}%`,
-                              backgroundColor: g.color,
-                            }}
-                          />
-                        </div>
-
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {[10000, 50000, 100000].map((amt) => (
-                              <button
-                                key={amt}
-                                type="button"
-                                onClick={() => onAddGoalContrib(g, amt)}
-                                className="h-8 px-2 rounded-lg text-[11.5px] font-medium tabular-nums bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer transition-colors"
-                              >
-                                +{state.currency.trim()}
-                                {amt / 100}
-                              </button>
-                            ))}
-                          </div>
-                          <form
-                            onSubmit={async (e) => {
-                              e.preventDefault();
-                              const parsed = parseMoneyInput(customVal);
-                              if (parsed && parsed > 0) {
-                                await onAddGoalContrib(g, parsed);
-                                setGoalInputs((prev) => ({ ...prev, [g.id]: "" }));
-                              }
-                            }}
-                            className="flex items-center gap-2 w-full"
-                          >
-                            <input
-                              type="text"
-                              value={customVal}
-                              onChange={(e) =>
-                                setGoalInputs((prev) => ({ ...prev, [g.id]: e.target.value }))
-                              }
-                              placeholder="Custom deposit amount..."
-                              className="m-input !h-8 flex-1 min-w-0 !px-3 !text-xs !rounded-lg"
+                          <div className="w-full h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-[width] duration-500"
+                              style={{
+                                width: `${Math.min(100, Math.round(frac * 100))}%`,
+                                backgroundColor: g.color,
+                              }}
                             />
-                            <button
-                              type="submit"
-                              className="h-8 px-3.5 rounded-lg text-xs font-medium bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] cursor-pointer whitespace-nowrap shrink-0"
+                          </div>
+
+                          <div className="space-y-2">
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {[10000, 50000, 100000].map((amt) => (
+                                <button
+                                  key={amt}
+                                  type="button"
+                                  onClick={() => onAddGoalContrib(g, amt)}
+                                  className="h-8 px-2 rounded-lg text-[11.5px] font-medium tabular-nums bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer transition-colors"
+                                >
+                                  +{state.currency.trim()}
+                                  {amt / 100}
+                                </button>
+                              ))}
+                            </div>
+                            <form
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                const parsed = parseMoneyInput(customVal);
+                                if (parsed && parsed > 0) {
+                                  await onAddGoalContrib(g, parsed);
+                                  setGoalInputs((prev) => ({ ...prev, [g.id]: "" }));
+                                }
+                              }}
+                              className="flex items-center gap-2 w-full"
                             >
-                              + Add
+                              <input
+                                type="text"
+                                value={customVal}
+                                onChange={(e) =>
+                                  setGoalInputs((prev) => ({ ...prev, [g.id]: e.target.value }))
+                                }
+                                placeholder="Custom deposit amount..."
+                                className="m-input !h-8 flex-1 min-w-0 !px-3 !text-xs !rounded-lg"
+                              />
+                              <button
+                                type="submit"
+                                className="h-8 px-3.5 rounded-lg text-xs font-medium bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                + Add
+                              </button>
+                            </form>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          }
+
+          if (id === "bills") {
+            return (
+              <div
+                key={id}
+                ref={(el) => {
+                  cardRefs.current[id] = el;
+                }}
+                data-dash-card={id}
+                className={cardWrapClass(id, "lg:h-[328px]")}
+              >
+                <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+                  <div className="flex items-start gap-1.5 min-w-0">
+                    {renderDragHandle(id, "Recurring Bills")}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Repeat size={16} className="text-[var(--accent)] shrink-0" />
+                        <span className="text-[15px] font-semibold truncate">Recurring Bills</span>
+                      </div>
+                      {state.subscriptions.length > 0 && (
+                        <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5 flex items-center gap-1.5 tabular-nums">
+                          <span>
+                            {paidSubCount}/{state.subscriptions.length} paid
+                          </span>
+                          <span>·</span>
+                          <span className="font-medium text-[var(--accent)]">
+                            {formatMoney(subTotal, state.currency, state.privacy_mode)}/mo
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onAddSubModal}
+                    className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
+                  >
+                    <Plus size={14} />
+                    <span>Add Bill</span>
+                  </button>
+                </div>
+
+                <div className="flex-1 min-h-0 lg:overflow-y-auto space-y-2.5 lg:pr-1">
+                  {state.subscriptions.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)] py-8 text-center">
+                      No recurring bills added — track rent, SaaS, and monthly auto-pay dates here.
+                    </p>
+                  ) : (
+                    state.subscriptions.map((s) => {
+                      const paid = isSubPaidInMonth(s);
+                      const cat = catMap.get(s.category_id);
+                      const daysUntil = s.billing_day - todayDayNum;
+                      const dueLabel = paid
+                        ? `Paid for ${MONTHS_SHORT[activeMonth.month - 1]}`
+                        : isCurrentMonth
+                        ? daysUntil === 0
+                          ? "Due today"
+                          : daysUntil > 0
+                          ? `Due in ${daysUntil}d (Day ${s.billing_day})`
+                          : `Overdue ${Math.abs(daysUntil)}d (Day ${s.billing_day})`
+                        : `Day ${s.billing_day} every month`;
+
+                      return (
+                        <div key={s.id} className="m-elevated p-3.5 flex flex-col gap-2.5">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                                  {s.name}
+                                </span>
+                                {cat && (
+                                  <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
+                                    {cat.name}
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                className={`text-[11.5px] mt-0.5 ${
+                                  paid
+                                    ? "text-[var(--green)] font-medium"
+                                    : isCurrentMonth && daysUntil < 0
+                                    ? "text-[var(--red)] font-medium"
+                                    : "text-[var(--text-muted)]"
+                                }`}
+                              >
+                                {dueLabel}
+                              </div>
+                            </div>
+
+                            <span className="text-[14.5px] font-semibold tabular-nums text-[var(--text-primary)] shrink-0">
+                              {formatMoney(s.amount, state.currency, state.privacy_mode)}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                            <button
+                              type="button"
+                              onClick={() => onToggleSubAutoPay(s)}
+                              className={`h-[30px] px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                s.auto_pay
+                                  ? "bg-[var(--accent-soft)] border-[var(--accent)]/35 text-[var(--accent)]"
+                                  : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                              }`}
+                            >
+                              <Zap size={11} />
+                              <span>{s.auto_pay ? "Auto-Pay On" : "Auto-Pay Off"}</span>
                             </button>
-                          </form>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {paid ? (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="h-[30px] px-2.5 rounded-lg text-[11px] font-medium bg-[var(--green-soft)] border border-[var(--green)]/30 text-[var(--green)] inline-flex items-center gap-1 whitespace-nowrap cursor-not-allowed"
+                                >
+                                  <CheckCircle2 size={12} />
+                                  <span>Paid</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => onPaySub(s)}
+                                  className="h-[30px] px-3 rounded-lg text-[11px] font-medium bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                                >
+                                  <Check size={12} />
+                                  <span>Pay</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onEditSub(s)}
+                                title="Edit bill"
+                                className="m-icon-btn !w-[30px] !h-[30px]"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteSub(s.id)}
+                                title="Remove"
+                                className="m-icon-btn !w-[30px] !h-[30px] hover:!text-[var(--red)]"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          }
+
+          if (id === "collections") {
+            return (
+              <div
+                key={id}
+                ref={(el) => {
+                  cardRefs.current[id] = el;
+                }}
+                data-dash-card={id}
+                className={cardWrapClass(id, "lg:h-[328px]")}
+              >
+                <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {renderDragHandle(id, "Collections")}
+                    <Layers size={16} className="text-[var(--accent)] shrink-0" />
+                    <span className="text-[15px] font-semibold truncate">
+                      Collections ({MONTHS_SHORT[activeMonth.month - 1]})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onJumpTab("collections")}
+                    className="m-icon-btn !w-7 !h-7 shrink-0"
+                    title="Open Collections"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+
+                <div className="flex-1 min-h-0 lg:overflow-y-auto space-y-2.5 lg:pr-1">
+                  {state.collections.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)] py-6 text-center">
+                      No collections created yet.
+                    </p>
+                  ) : (
+                    state.collections.map((col) => {
+                      const limit =
+                        state.collection_month_budgets[`${col.id}|${ym}`] ??
+                        col.default_monthly_budget;
+                      const bought = state.collection_items
+                        .filter(
+                          (i) =>
+                            i.collection_id === col.id &&
+                            i.status === "Purchased" &&
+                            i.purchased_month === ym
+                        )
+                        .reduce((acc, i) => acc + i.price, 0);
+                      const left = limit - bought;
+                      const frac = limit > 0 ? Math.min(100, Math.round((bought / limit) * 100)) : 0;
+
+                      return (
+                        <button
+                          key={col.id}
+                          type="button"
+                          onClick={() => onJumpCollection(col.id)}
+                          className="w-full text-left p-3.5 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <span className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: col.color }}
+                              />
+                              <span className="truncate">{col.name}</span>
+                            </span>
+                            <span
+                              className={`text-xs font-semibold shrink-0 tabular-nums ${
+                                left >= 0 ? "text-[var(--green)]" : "text-[var(--red)]"
+                              }`}
+                            >
+                              {formatMoney(left, state.currency, state.privacy_mode)} left /{" "}
+                              {formatMoney(limit, state.currency, state.privacy_mode)}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-[width] duration-500"
+                              style={{
+                                width: `${frac}%`,
+                                backgroundColor: left < 0 ? "var(--red)" : "var(--accent)",
+                              }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div
+              key={id}
+              ref={(el) => {
+                cardRefs.current[id] = el;
+              }}
+              data-dash-card={id}
+              className={cardWrapClass(id, "lg:h-[328px]")}
+            >
+              <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {renderDragHandle(id, "Recent Activity")}
+                  <ReceiptText size={16} className="text-[var(--text-secondary)] shrink-0" />
+                  <span className="text-[15px] font-semibold truncate">
+                    Recent in {MONTHS_SHORT[activeMonth.month - 1]}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onJumpTab("transactions")}
+                  className="m-icon-btn !w-7 !h-7 shrink-0"
+                  title="View all transactions"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+
+              <div className="flex-1 min-h-0 lg:overflow-y-auto space-y-2 lg:pr-1">
+                {recent.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)]">No activity yet this month.</p>
+                ) : (
+                  recent.map((e) => {
+                    const cat = catMap.get(e.category_id);
+                    return (
+                      <div
+                        key={e.id}
+                        className="flex items-center justify-between gap-3 py-1.5 px-2.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] shrink-0">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{ backgroundColor: cat?.color ?? "#94A3B8" }}
+                            />
+                            {cat?.name ?? "Other"}
+                          </span>
+                          <span className="text-[13px] text-[var(--text-primary)] truncate">
+                            {e.title}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            {formatIntDatePretty(e.date)}
+                          </span>
+                          <span
+                            className={`text-[13px] font-semibold ${
+                              e.amount >= 0 ? "text-[var(--green)]" : "text-[var(--text-primary)]"
+                            }`}
+                          >
+                            {e.amount > 0 ? "+" : ""}
+                            {formatMoney(e.amount, state.currency, state.privacy_mode)}
+                          </span>
                         </div>
                       </div>
                     );
@@ -1165,146 +1588,32 @@ export const DashboardView = React.memo(function DashboardView({
                 )}
               </div>
             </div>
+          );
+        };
 
-            {/* Recurring Bills */}
-            <div className="m-card p-4 sm:p-5 lg:h-[360px] flex flex-col">
-              <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Repeat size={16} className="text-[var(--accent)] shrink-0" />
-                    <span className="text-[15px] font-semibold truncate">Recurring Bills</span>
-                  </div>
-                  {state.subscriptions.length > 0 && (
-                    <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5 flex items-center gap-1.5 tabular-nums">
-                      <span>
-                        {paidSubCount}/{state.subscriptions.length} paid
-                      </span>
-                      <span>·</span>
-                      <span className="font-medium text-[var(--accent)]">
-                        {formatMoney(subTotal, state.currency, state.privacy_mode)}/mo
-                      </span>
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={onAddSubModal}
-                  className="m-btn-secondary !h-[32px] !px-3 !text-xs whitespace-nowrap shrink-0"
-                >
-                  <Plus size={14} />
-                  <span>Add Bill</span>
-                </button>
-              </div>
-
-              <div className="flex-1 min-h-0 lg:overflow-y-auto space-y-2.5 lg:pr-1">
-                {state.subscriptions.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)] py-8 text-center">
-                    No recurring bills added — track rent, SaaS, and monthly auto-pay dates here.
-                  </p>
-                ) : (
-                  state.subscriptions.map((s) => {
-                    const paid = isSubPaidInMonth(s);
-                    const cat = catMap.get(s.category_id);
-                    const daysUntil = s.billing_day - todayDayNum;
-                    const dueLabel = paid
-                      ? `Paid for ${MONTHS_SHORT[activeMonth.month - 1]}`
-                      : isCurrentMonth
-                      ? daysUntil === 0
-                        ? "Due today"
-                        : daysUntil > 0
-                        ? `Due in ${daysUntil}d (Day ${s.billing_day})`
-                        : `Overdue ${Math.abs(daysUntil)}d (Day ${s.billing_day})`
-                      : `Day ${s.billing_day} every month`;
-
-                    return (
-                      <div key={s.id} className="m-elevated p-3.5 flex flex-col gap-2.5">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
-                                {s.name}
-                              </span>
-                              {cat && (
-                                <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
-                                  {cat.name}
-                                </span>
-                              )}
-                            </div>
-                            <div
-                              className={`text-[11.5px] mt-0.5 ${
-                                paid
-                                  ? "text-[var(--green)] font-medium"
-                                  : isCurrentMonth && daysUntil < 0
-                                  ? "text-[var(--red)] font-medium"
-                                  : "text-[var(--text-muted)]"
-                              }`}
-                            >
-                              {dueLabel}
-                            </div>
-                          </div>
-
-                          <span className="text-[14.5px] font-semibold tabular-nums text-[var(--text-primary)] shrink-0">
-                            {formatMoney(s.amount, state.currency, state.privacy_mode)}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-                          <button
-                            type="button"
-                            onClick={() => onToggleSubAutoPay(s)}
-                            className={`h-[30px] px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                              s.auto_pay
-                                ? "bg-[var(--accent-soft)] border-[var(--accent)]/35 text-[var(--accent)]"
-                                : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                            }`}
-                          >
-                            <Zap size={11} />
-                            <span>{s.auto_pay ? "Auto-Pay On" : "Auto-Pay Off"}</span>
-                          </button>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            {paid ? (
-                              <button
-                                type="button"
-                                disabled
-                                className="h-[30px] px-2.5 rounded-lg text-[11px] font-medium bg-[var(--green-soft)] border border-[var(--green)]/30 text-[var(--green)] inline-flex items-center gap-1 whitespace-nowrap cursor-not-allowed"
-                              >
-                                <CheckCircle2 size={12} />
-                                <span>Paid</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => onPaySub(s)}
-                                className="h-[30px] px-3 rounded-lg text-[11px] font-medium bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                              >
-                                <Check size={12} />
-                                <span>Pay</span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => onEditSub(s)}
-                              title="Edit bill"
-                              className="m-icon-btn !w-[30px] !h-[30px]"
-                            >
-                              <Pencil size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteSub(s.id)}
-                              title="Remove"
-                              className="m-icon-btn !w-[30px] !h-[30px] hover:!text-[var(--red)]"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
+        return (
+          <div className="space-y-2">
+            {(isCustomOrder || draggingId) && (
+              <div className="flex items-center justify-between gap-2 px-1 text-[11.5px] text-[var(--text-muted)]">
+                <span>
+                  {draggingId
+                    ? "Drag onto any card to place it there"
+                    : "Custom card order active · Use the grip handle to reorder"}
+                </span>
+                {isCustomOrder && !draggingId && (
+                  <button
+                    type="button"
+                    onClick={() => setCardOrder(DEFAULT_DASHBOARD_CARD_ORDER)}
+                    className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                  >
+                    <RotateCcw size={12} />
+                    <span>Reset order</span>
+                  </button>
                 )}
               </div>
+            )}
+            <div ref={gridRef} className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+              {cardOrder.map((id) => renderCard(id))}
             </div>
           </div>
         );
