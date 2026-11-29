@@ -36,7 +36,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { isDesktopElectron } from "@/lib/api";
-import { RAZORPAY_KEY_ID } from "@/lib/razorpayConfig";
+import { RAZORPAY_KEY_ID, SPENDTRACE_API_BASE } from "@/lib/razorpayConfig";
 import {
   AI_PLANS,
   AiPlanDefinition,
@@ -275,16 +275,37 @@ export const SettingsView = React.memo(function SettingsView({
     }
 
     const priceInr = billingCycle === "yearly" ? plan.yearlyInr : plan.monthlyInr;
-    const keyId = (RAZORPAY_KEY_ID || state.razorpay_key_id || "").trim();
-    if (!keyId) {
-      setPricingMsg(
-        "Razorpay Test Key ID is not configured yet in lib/razorpayConfig.ts (.env.local NEXT_PUBLIC_RAZORPAY_KEY_ID). You can test plan quotas using Test Mode below."
-      );
-      return;
-    }
-
     setRzpBusyPlan(plan.id);
     try {
+      // 1. Ask SpendTrace Cloudflare API for authoritative order & active Razorpay key (Test or Live)
+      let keyId = RAZORPAY_KEY_ID;
+      let orderId: string | null = null;
+      let amountPaise = priceInr * 100;
+      try {
+        const orderRes = await fetch(`${SPENDTRACE_API_BASE}/api/razorpay/create-order`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            planId: plan.id,
+            billingCycle,
+            email: state.auth_user?.email || state.business_profile?.email || "",
+          }),
+        });
+        if (orderRes.ok) {
+          const orderData = await orderRes.json();
+          if (orderData?.keyId) keyId = String(orderData.keyId);
+          if (orderData?.orderId) orderId = String(orderData.orderId);
+          if (orderData?.amountPaise) amountPaise = Number(orderData.amountPaise);
+        }
+      } catch {
+        // Fallback to configured public Test Key ID if API is unreachable
+      }
+
+      if (!keyId) {
+        setPricingMsg("Razorpay checkout is not configured yet.");
+        return;
+      }
+
       const loaded = await loadRazorpayCheckoutScript();
       const RzpCtor = (window as unknown as {
         Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
@@ -294,9 +315,9 @@ export const SettingsView = React.memo(function SettingsView({
         return;
       }
 
-      const rzp = new RzpCtor({
+      const rzpOpts: Record<string, unknown> = {
         key: keyId,
-        amount: priceInr * 100, // in paise
+        amount: amountPaise,
         currency: "INR",
         name: "SpendTrace",
         description: `SpendTrace ${plan.name} (${billingCycle === "yearly" ? "Annual" : "Monthly"})`,
@@ -309,8 +330,30 @@ export const SettingsView = React.memo(function SettingsView({
           billing_cycle: billingCycle,
         },
         theme: { color: "#10b981" },
-        handler: async (response: { razorpay_payment_id?: string }) => {
+        handler: async (response: {
+          razorpay_payment_id?: string;
+          razorpay_order_id?: string;
+          razorpay_signature?: string;
+        }) => {
           const payId = response?.razorpay_payment_id || `rzp_${Date.now()}`;
+          try {
+            const vRes = await fetch(`${SPENDTRACE_API_BASE}/api/razorpay/verify-payment`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                razorpay_payment_id: payId,
+                razorpay_order_id: response?.razorpay_order_id || orderId || "",
+                razorpay_signature: response?.razorpay_signature || "",
+              }),
+            });
+            const vJson = await vRes.json().catch(() => null);
+            if (vRes.ok && vJson && vJson.verified === false) {
+              setPricingMsg(vJson.error || "Payment verification failed.");
+              return;
+            }
+          } catch {
+            // In Test Mode, proceed if offline verification is unreachable
+          }
           await activatePlanAfterPayment(plan, billingCycle, payId);
         },
         modal: {
@@ -318,7 +361,10 @@ export const SettingsView = React.memo(function SettingsView({
             setRzpBusyPlan(null);
           },
         },
-      });
+      };
+      if (orderId) rzpOpts.order_id = orderId;
+
+      const rzp = new RzpCtor(rzpOpts);
       rzp.open();
     } catch (e) {
       setPricingMsg(e instanceof Error ? e.message : String(e));

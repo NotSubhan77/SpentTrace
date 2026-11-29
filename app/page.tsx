@@ -505,7 +505,7 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.24"}
+          appVersion={state.app_version || "0.00.25"}
           availableUpdate={availableUpdate}
           onOpenUpdate={() => availableUpdate && setPendingUpdate(availableUpdate)}
           onToggleTheme={() =>
@@ -527,7 +527,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.24"}
+          appVersion={state.app_version || "0.00.25"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -563,7 +563,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.24"}
+            appVersion={state.app_version || "0.00.25"}
             authUser={state.auth_user}
             isDesktop={isDesktop}
             linkedPhone={state.linked_phone ?? null}

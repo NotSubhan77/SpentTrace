@@ -1,6 +1,6 @@
 {
   "name": "spendtrace-mobile",
-  "version": "0.0.24",
+  "version": "0.0.25",
   "private": true,
   "description": "SpendTrace Android App (Capacitor 6 Offline-First Liquid Glass Finance)",
   "scripts": {

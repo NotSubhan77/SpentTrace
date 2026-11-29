@@ -18,10 +18,10 @@
 </p>
 
 <p>
-  <a href="https://notsubhan77.github.io/SpentTrace/">🌐 Official Website</a> &bull;
+  <a href="https://spendtrace.pages.dev/">🌐 Official Website</a> &bull;
   <a href="https://github.com/NotSubhan77/SpentTrace/releases">📦 Releases &amp; Downloads</a> &bull;
-  <a href="https://notsubhan77.github.io/SpentTrace/privacy.html">🔒 Privacy Policy</a> &bull;
-  <a href="https://notsubhan77.github.io/SpentTrace/terms.html">📄 Terms of Service</a>
+  <a href="https://spendtrace.pages.dev/privacy.html">🔒 Privacy Policy</a> &bull;
+  <a href="https://spendtrace.pages.dev/terms.html">📄 Terms of Service</a>
 </p>
 
 </div>
