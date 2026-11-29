@@ -97,6 +97,7 @@ export default function SpendTraceApp() {
   const [txLedgerSide, setTxLedgerSide] = useState<"debits" | "credits">("debits");
   const [activeMonth, setActiveMonth] = useState<MonthKey>(() => currentMonthKey());
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
+  const [settingsNavReq, setSettingsNavReq] = useState<{ section: string; seq: number } | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const setTab = useCallback((nextTab: TabId) => {
@@ -178,11 +179,24 @@ export default function SpendTraceApp() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        setAppLocked(true);
       }
     };
     window.addEventListener("keydown", onGlobalKey);
     return () => window.removeEventListener("keydown", onGlobalKey);
   }, []);
+
+  // Auto-lock immediately when app is backgrounded/minimized if pin_lock_on_blur is enabled
+  useEffect(() => {
+    if (!state?.pin_enabled || !state.pin_lock_on_blur || appLocked) return;
+    const onHide = () => {
+      if (document.visibilityState === "hidden") setAppLocked(true);
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [state?.pin_enabled, state?.pin_lock_on_blur, appLocked]);
 
   // Auto-lock on idle inactivity when PIN & idle timeout are enabled
   useEffect(() => {
@@ -241,6 +255,9 @@ export default function SpendTraceApp() {
     if (!initialLockCheckedRef.current) {
       initialLockCheckedRef.current = true;
       if (next.pin_enabled) setAppLocked(true);
+      if (next.privacy_on_launch && !next.privacy_mode) {
+        api.setPref("privacy_mode", "1").then(setState).catch(() => {});
+      }
     }
     setActiveCollectionId((prev) => {
       if (prev && next.collections.some((c) => c.id === prev)) return prev;
@@ -351,6 +368,7 @@ export default function SpendTraceApp() {
     try {
       const reply = await api.aiChat(activeMonth, question);
       setAiMessages((prev) => [...prev, { is_user: false, text: reply }]);
+      api.getState().then(applyNewState).catch(() => {});
     } catch (e) {
       setErrorBanner(String(e));
     } finally {
@@ -364,6 +382,7 @@ export default function SpendTraceApp() {
     try {
       const text = await api.aiInsights(activeMonth);
       setAiInsights(text);
+      api.getState().then(applyNewState).catch(() => {});
     } catch (e) {
       setErrorBanner(String(e));
     } finally {
@@ -377,6 +396,7 @@ export default function SpendTraceApp() {
     try {
       const text = await api.aiAnalyticsConclusion(activeMonth);
       setAiConclusion(text);
+      api.getState().then(applyNewState).catch(() => {});
     } catch (e) {
       setErrorBanner(String(e));
     } finally {
@@ -485,7 +505,7 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.22"}
+          appVersion={state.app_version || "0.00.23"}
           availableUpdate={availableUpdate}
           onOpenUpdate={() => availableUpdate && setPendingUpdate(availableUpdate)}
           onToggleTheme={() =>
@@ -507,7 +527,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.22"}
+          appVersion={state.app_version || "0.00.23"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -543,7 +563,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.22"}
+            appVersion={state.app_version || "0.00.23"}
             authUser={state.auth_user}
             isDesktop={isDesktop}
             linkedPhone={state.linked_phone ?? null}
@@ -780,6 +800,7 @@ export default function SpendTraceApp() {
                       runMutation(() => api.unpurchaseItem(item.id))
                     }
                     onAiRefreshStatuses={handleAiRefreshCollectionStatuses}
+                    onError={setErrorBanner}
                   />
                 </div>
               )}
@@ -908,6 +929,10 @@ export default function SpendTraceApp() {
                     onSend={handleAiSend}
                     onMagicLog={handleAiLogFromChat}
                     onGenerateInsights={handleAiInsights}
+                    onOpenPricing={() => {
+                      setSettingsNavReq({ section: "pricing", seq: Date.now() });
+                      setTab("settings");
+                    }}
                     onClearChat={() =>
                       setAiMessages([
                         {
@@ -925,6 +950,8 @@ export default function SpendTraceApp() {
                   <SettingsView
                     state={state}
                     activeMonth={activeMonth}
+                    requestedSection={settingsNavReq}
+                    onVerifyAppPin={(pin) => api.verifyAppPin(pin)}
                     onApplyPreset={(preset) =>
                       runMutation(() => api.applyPreset(preset))
                     }
@@ -1182,6 +1209,7 @@ export default function SpendTraceApp() {
             categories={state.categories}
             currency={state.currency}
             privacy={state.privacy_mode}
+            defaultSide={txLedgerSide}
             onClose={() => setSmartImportOpen(false)}
             onCommitted={applyNewState}
             onError={setErrorBanner}

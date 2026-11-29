@@ -1,4 +1,9 @@
 import {
+  getAiQuotaStatus,
+  todayIsoDate,
+  currentYmStr,
+} from "./aiPlans";
+import {
   Account,
   AppStatePayload,
   AuthUser,
@@ -30,7 +35,7 @@ const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
 const LAST_ACCOUNT_EMAIL_KEY = "spendtrace_last_account_email_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.22";
+const APP_VERSION = "0.00.23";
 
 let liveSyncInFlight = false;
 let liveSyncQueued = false;
@@ -860,50 +865,183 @@ const PRESET_PACKS: Record<
   },
 };
 
-function parseCsvRows(text: string, categories: Category[], existing: Expense[]): SmartImportRow[] {
+function splitCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQ && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQ = !inQ;
+      }
+    } else if (ch === "," && !inQ) {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function parseFlexibleDate(raw: string): number {
+  const s = String(raw || "").trim();
+  let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(s);
+  if (m) return Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]);
+  m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/.exec(s);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    const y = Number(m[3]);
+    const day = a > 12 ? a : b > 12 ? b : a;
+    const mon = a > 12 ? b : b > 12 ? a : b;
+    return y * 10000 + Math.min(12, Math.max(1, mon)) * 100 + Math.min(31, Math.max(1, day));
+  }
+  m = /^(\d{4})[-/](\d{1,2})$/.exec(s);
+  if (m) return Number(m[1]) * 10000 + Number(m[2]) * 100 + 15;
+  return todayIntDate();
+}
+
+function parseCsvRows(
+  text: string,
+  categories: Category[],
+  existing: Expense[],
+  defaultSide: "debits" | "credits" = "debits"
+): SmartImportRow[] {
   const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
   if (lines.length < 2) return [];
-  const defaultCat = categories.find((c) => c.name !== "Income")?.id || categories[0]?.id || "";
+
+  let headerIdx = 0;
+  let headers: string[] = [];
+  for (let i = 0; i < Math.min(15, lines.length); i++) {
+    const cols = splitCsvLine(lines[i]).map((h) => h.toLowerCase());
+    if (cols.some((h) => /amount|price|cost|debit|credit|withdrawal|deposit|value/.test(h))) {
+      headerIdx = i;
+      headers = cols;
+      break;
+    }
+  }
+  if (headers.length === 0) headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
+
+  const findCol = (names: string[]) => headers.findIndex((h) => names.some((n) => h.includes(n)));
+  const iDate = findCol(["date", "txn", "posted", "month"]);
+  const iTitle = findCol(["narration", "description", "particular", "title", "game", "item", "merchant", "payee", "name", "details"]);
+  const iAmount = findCol(["amount", "price", "cost", "value", "total", "net"]);
+  const iDebit = findCol(["debit", "withdrawal", "dr", "paid out"]);
+  const iCredit = findCol(["credit", "deposit", "cr", "paid in"]);
+  const iType = findCol(["type", "dr/cr", "cr/dr"]);
+  const iCat = findCol(["category"]);
+  const iNotes = findCol(["note", "memo", "ref", "platform", "vendor"]);
+
+  const defaultCat = categories.find((c) => c.name.toLowerCase() !== "income")?.id || categories[0]?.id || "";
   const incomeCat = categories.find((c) => c.name.toLowerCase() === "income")?.id || defaultCat;
   const rows: SmartImportRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(",").map((c) => c.replace(/^"|"$/g, "").trim());
+
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const cols = splitCsvLine(lines[i]);
     if (cols.length < 2) continue;
-    let dateNum = todayIntDate();
-    let title = "";
     let amt = 0;
-    for (const c of cols) {
-      const dm = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(c);
-      if (dm) {
-        dateNum = Number(dm[1]) * 10000 + Number(dm[2]) * 100 + Number(dm[3]);
-        continue;
-      }
-      const cleaned = c.replace(/[₹$€£,\s]/g, "");
-      if (/^[+-]?\d+(\.\d+)?$/.test(cleaned) && amt === 0) {
-        amt = Math.round(Number(cleaned) * 100);
-        continue;
-      }
-      if (!title && c.length > 1) title = c;
+    const cleanNum = (s: string) => {
+      const c = String(s || "").replace(/[₹$€£,\s]/g, "");
+      const n = Number(c);
+      return Number.isFinite(n) ? n : 0;
+    };
+
+    if (iDebit >= 0 || iCredit >= 0) {
+      const deb = iDebit >= 0 ? Math.abs(cleanNum(cols[iDebit])) : 0;
+      const cred = iCredit >= 0 ? Math.abs(cleanNum(cols[iCredit])) : 0;
+      if (deb > 0) amt = -Math.round(deb * 100);
+      else if (cred > 0) amt = Math.round(cred * 100);
     }
-    if (!title || amt === 0) continue;
+    if (amt === 0 && iAmount >= 0) {
+      const rawAmt = String(cols[iAmount] || "").trim();
+      let num = cleanNum(rawAmt);
+      if (num !== 0) {
+        let signResolved = false;
+        if (iType >= 0) {
+          const tStr = String(cols[iType] || "").toLowerCase();
+          if (tStr.includes("dr") || tStr.includes("debit") || tStr.includes("expense") || tStr.includes("out")) {
+            num = -Math.abs(num);
+            signResolved = true;
+          } else if (tStr.includes("cr") || tStr.includes("credit") || tStr.includes("income") || tStr.includes("in")) {
+            num = Math.abs(num);
+            signResolved = true;
+          }
+        }
+        if (!signResolved) {
+          if (rawAmt.startsWith("-")) num = -Math.abs(num);
+          else if (rawAmt.startsWith("+")) num = Math.abs(num);
+          else num = defaultSide === "credits" ? Math.abs(num) : -Math.abs(num);
+        }
+        amt = Math.round(num * 100);
+      }
+    }
+    if (amt === 0) {
+      // Fallback scan for headerless CSVs
+      for (const c of cols) {
+        const cleaned = c.replace(/[₹$€£,\s]/g, "");
+        if (/^[+-]?\d+(\.\d+)?$/.test(cleaned)) {
+          const n = Number(cleaned);
+          if (n !== 0) {
+            amt = Math.round((c.startsWith("+") ? Math.abs(n) : c.startsWith("-") ? -Math.abs(n) : defaultSide === "credits" ? Math.abs(n) : -Math.abs(n)) * 100);
+            break;
+          }
+        }
+      }
+    }
+    if (amt === 0) continue;
+
+    const dateNum = iDate >= 0 ? parseFlexibleDate(cols[iDate]) : todayIntDate();
+    const title = ((iTitle >= 0 ? cols[iTitle] : cols.find((c) => c.length > 1 && !/^[+-]?[₹$€£\d.,/\-\s]+$/.test(c))) || "Imported Entry").trim().slice(0, 90);
+    const catStr = iCat >= 0 ? String(cols[iCat] || "").toLowerCase() : "";
+    const matchedCat = categories.find((c) => c.name.toLowerCase() === catStr || (catStr && c.name.toLowerCase().includes(catStr)));
+    const notes = iNotes >= 0 ? String(cols[iNotes] || "").trim().slice(0, 120) : "Imported CSV";
     const isDuplicate = existing.some(
       (e) => e.date === dateNum && Math.abs(e.amount) === Math.abs(amt) && e.title.toLowerCase() === title.toLowerCase()
     );
     rows.push({
       id: crypto.randomUUID(),
       title,
-      category_id: amt > 0 ? incomeCat : defaultCat,
+      category_id: matchedCat ? matchedCat.id : amt > 0 ? incomeCat : defaultCat,
       amount: amt,
       date: dateNum,
-      notes: "Imported CSV",
+      notes,
       tax_deductible: false,
       isDuplicate,
     });
   }
   return rows;
+}
+
+function assertMobileAiQuota(s: AppStatePayload) {
+  const q = getAiQuotaStatus(s);
+  if (q.blockedReason) {
+    throw new Error(q.blockedReason);
+  }
+}
+
+async function recordMobileAiQuotaUse() {
+  const today = todayIsoDate();
+  const ym = currentYmStr();
+  await mutate((cur) => {
+    const dCount = cur.ai_daily_date === today ? Number(cur.ai_daily_count || 0) : 0;
+    const mCount = cur.ai_monthly_ym === ym ? Number(cur.ai_monthly_count || 0) : 0;
+    return {
+      ...cur,
+      ai_daily_date: today,
+      ai_daily_count: dCount + 1,
+      ai_monthly_ym: ym,
+      ai_monthly_count: mCount + 1,
+    };
+  });
 }
 
 export const mobileBridge = {
@@ -919,8 +1057,21 @@ export const mobileBridge = {
       else if (key === "tax_rate_pct") next.tax_rate_pct = Math.max(0, Number(value) || 0);
       else if (key === "auto_backup_days") next.auto_backup_days = Math.max(0, Number(value) || 0);
       else if (key === "pin_idle_minutes") next.pin_idle_minutes = Math.max(0, Number(value) || 0);
+      else if (key === "pin_lock_on_blur") next.pin_lock_on_blur = value === "1" || value === "true";
+      else if (key === "privacy_on_launch") next.privacy_on_launch = value === "1" || value === "true";
       else if (key === "notifications_enabled") next.notifications_enabled = value === "1" || value === "true";
       else if (key === "gemini_api_key") next.gemini_api_key = value.trim();
+      else if (key === "ai_enabled") next.ai_enabled = value !== "0" && value !== "false";
+      else if (key === "ai_byok_enabled") next.ai_byok_enabled = value === "1" || value === "true";
+      else if (key === "ai_plan") next.ai_plan = (["free", "pro", "business"].includes(value) ? value : "free") as "free" | "pro" | "business";
+      else if (key === "ai_plan_billing") next.ai_plan_billing = value === "yearly" ? "yearly" : "monthly";
+      else if (key === "ai_plan_expires_at") next.ai_plan_expires_at = value;
+      else if (key === "ai_daily_count") next.ai_daily_count = Math.max(0, Number(value) || 0);
+      else if (key === "ai_daily_date") next.ai_daily_date = value;
+      else if (key === "ai_monthly_count") next.ai_monthly_count = Math.max(0, Number(value) || 0);
+      else if (key === "ai_monthly_ym") next.ai_monthly_ym = value;
+      else if (key === "razorpay_key_id") next.razorpay_key_id = value.trim();
+      else if (key === "razorpay_last_payment_id") next.razorpay_last_payment_id = value.trim();
       else if (key === "biz_name") next.business_profile = { ...next.business_profile, name: value };
       else if (key === "biz_email") next.business_profile = { ...next.business_profile, email: value };
       else if (key === "biz_tax_id") next.business_profile = { ...next.business_profile, tax_id: value };
@@ -1944,26 +2095,33 @@ export const mobileBridge = {
 
   aiChat: async (year: number, month: number, question: string) => {
     const s = await loadState();
+    assertMobileAiQuota(s);
     const ctx = buildCompactContext(s, year, month);
-    return callGeminiDirect(
+    const out = await callGeminiDirect(
       s.gemini_api_key,
       "You are SpendTrace AI, a concise personal & business finance assistant. Use exact numbers from the user's live context.",
       [{ text: `${ctx}\n\nUser Question: ${question}` }]
     );
+    await recordMobileAiQuotaUse();
+    return out;
   },
 
   aiInsights: async (year: number, month: number) => {
     const s = await loadState();
+    assertMobileAiQuota(s);
     const ctx = buildCompactContext(s, year, month);
-    return callGeminiDirect(
+    const out = await callGeminiDirect(
       s.gemini_api_key,
       "Give 3 concise, high-impact financial insights & budget tips in markdown based strictly on the provided snapshot.",
       [{ text: ctx }]
     );
+    await recordMobileAiQuotaUse();
+    return out;
   },
 
   aiMagicLog: async (year: number, month: number, sentence: string) => {
     const s = await loadState();
+    assertMobileAiQuota(s);
     const catList = s.categories.map((c) => c.name).join(", ");
     const today = `${year}-${String(month).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`;
     const raw = await callGeminiDirect(
@@ -1971,6 +2129,7 @@ export const mobileBridge = {
       `Parse the user's sentence into a raw JSON array of transactions: [{"title":"...","amount":123.45,"is_income":false,"category":"one of [${catList}]","tax_deductible":false,"date":"YYYY-MM-DD","notes":""}]. Default date: ${today}. Return ONLY JSON array.`,
       [{ text: sentence }]
     );
+    await recordMobileAiQuotaUse();
     const items = JSON.parse(extractJsonBlock(raw, "[", "]"));
     if (!Array.isArray(items) || items.length === 0) {
       throw new Error("Could not parse transactions from that sentence.");
@@ -2002,23 +2161,28 @@ export const mobileBridge = {
 
   aiGenerateStatuses: async (name: string, sector: string, description: string) => {
     const s = await loadState();
+    assertMobileAiQuota(s);
     const raw = await callGeminiDirect(
       s.gemini_api_key,
       'Return ONLY a raw JSON array of 5-6 concise 1-2 word lifecycle statuses for this collection (planned first, owned second, include "Purchased").',
       [{ text: `Collection: ${name}\nSector: ${sector}\nDescription: ${description}` }]
     );
+    await recordMobileAiQuotaUse();
     const arr = JSON.parse(extractJsonBlock(raw, "[", "]"));
     return Array.isArray(arr) ? arr.map(String) : ["Wishlist", "Owned", "Purchased", "Gifted", "Refunded"];
   },
 
   aiAnalyticsConclusion: async (year: number, month: number) => {
     const s = await loadState();
+    assertMobileAiQuota(s);
     const ctx = buildCompactContext(s, year, month);
-    return callGeminiDirect(
+    const out = await callGeminiDirect(
       s.gemini_api_key,
       "Write a crisp 1-sentence Overall Verdict + 3 actionable bullets under 110 words based on the live financial snapshot.",
       [{ text: ctx }]
     );
+    await recordMobileAiQuotaUse();
+    return out;
   },
 
   aiScanReceipt: async (
@@ -2026,6 +2190,7 @@ export const mobileBridge = {
     mimeType: string
   ): Promise<ScannedReceipt> => {
     const s = await loadState();
+    assertMobileAiQuota(s);
     const catList = s.categories.map((c) => c.name).join(", ");
     const today = new Date().toISOString().slice(0, 10);
     const clean = String(base64Data || "").replace(/^data:[^;]+;base64,/, "");
@@ -2037,6 +2202,7 @@ export const mobileBridge = {
         { text: "Extract details as JSON." },
       ]
     );
+    await recordMobileAiQuotaUse();
     const parsed = JSON.parse(extractJsonBlock(raw, "{", "}"));
     const matchedCat = s.categories.find(
       (c) => c.name.toLowerCase() === String(parsed.category || "").toLowerCase()
@@ -2055,12 +2221,31 @@ export const mobileBridge = {
     };
   },
 
-  smartImportPreview: async () => {
+  smartImportPreview: async (defaultSide: "debits" | "credits" = "debits") => {
     const picked = await pickLocalFile(".csv,text/csv");
     if (!picked) return null;
     const s = await loadState();
-    const rows = parseCsvRows(picked.text, s.categories, s.expenses);
+    const rows = parseCsvRows(picked.text, s.categories, s.expenses, defaultSide);
     return { fileName: picked.name, rows };
+  },
+
+  exportCustomPdf: async (html: string, fileName: string) => {
+    const cap = (window as unknown as {
+      Capacitor?: { Plugins?: { SpendTraceOta?: { printHtmlToPdf?: (opts: { html: string; jobName: string }) => Promise<unknown> } } };
+    }).Capacitor;
+    if (cap?.Plugins?.SpendTraceOta?.printHtmlToPdf) {
+      await cap.Plugins.SpendTraceOta.printHtmlToPdf({ html, jobName: fileName.replace(/\.pdf$/i, "") });
+      return true;
+    }
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.write(html);
+      w.document.close();
+      w.focus();
+      setTimeout(() => w.print(), 250);
+      return true;
+    }
+    return false;
   },
 
   smartImportCommit: (rows: SmartImportRow[]) =>

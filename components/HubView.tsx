@@ -1674,28 +1674,30 @@ export const HubView = React.memo(function HubView({
           .reduce((a, i) => a + Math.max(0, i.amount - i.paid_amount), 0);
         const netIou = owedToYou - youOwe;
 
+        const parsedNames = iouPeople
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const previewTotalCents = parseMoneyInput(iouAmount) ?? 0;
+        const shouldSplit = parsedNames.length > 1 && iouSplitEqual;
+        const previewDivisor = shouldSplit
+          ? parsedNames.length + (iouDirection === "lent" && iouIncludeMe ? 1 : 0)
+          : 1;
+        const previewPerPerson =
+          previewTotalCents > 0 ? Math.max(1, Math.round(previewTotalCents / previewDivisor)) : 0;
+
         const handleAddIou = async (e: React.FormEvent) => {
           e.preventDefault();
-          const names = iouPeople
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean);
-          const totalCents = parseMoneyInput(iouAmount);
-          if (names.length === 0 || !totalCents || totalCents <= 0) {
+          if (parsedNames.length === 0 || previewTotalCents <= 0) {
             onError("Enter person name(s) and a valid positive amount.");
             return;
           }
-          const divisor =
-            iouSplitEqual && names.length > 0
-              ? names.length + (iouDirection === "lent" && iouIncludeMe ? 1 : 0)
-              : 1;
-          const perPerson = Math.max(1, Math.round(totalCents / divisor));
-          for (const person of names) {
+          for (const person of parsedNames) {
             await onUpsertIou({
               id: crypto.randomUUID(),
               person,
               direction: iouDirection,
-              amount: perPerson,
+              amount: previewPerPerson,
               paid_amount: 0,
               note: iouNote.trim(),
               date: todayIntDate(),
@@ -1816,8 +1818,8 @@ export const HubView = React.memo(function HubView({
                 </button>
               </div>
 
-              {iouPeople.includes(",") && (
-                <div className="flex items-center gap-5 text-xs text-[var(--text-secondary)]">
+              {parsedNames.length > 1 && (
+                <div className="flex items-center gap-5 text-xs text-[var(--text-secondary)] flex-wrap">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1835,6 +1837,40 @@ export const HubView = React.memo(function HubView({
                       />
                       <span>Include my own share in split</span>
                     </label>
+                  )}
+                </div>
+              )}
+
+              {parsedNames.length > 0 && previewPerPerson > 0 && (
+                <div className="px-3 py-2 rounded-[10px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] tabular-nums">
+                  {parsedNames.length === 1 ? (
+                    <>
+                      <strong className="text-[var(--text-primary)]">{parsedNames[0]}</strong>{" "}
+                      {iouDirection === "lent" ? "will owe you" : "is owed"}{" "}
+                      <strong className="text-[var(--accent)]">
+                        {formatMoney(previewPerPerson, state.currency, state.privacy_mode)}
+                      </strong>
+                    </>
+                  ) : shouldSplit ? (
+                    <>
+                      Splitting{" "}
+                      <strong className="text-[var(--text-primary)]">
+                        {formatMoney(previewTotalCents, state.currency, state.privacy_mode)}
+                      </strong>{" "}
+                      across {previewDivisor} people{iouDirection === "lent" && iouIncludeMe ? " (incl. you)" : ""} ={" "}
+                      <strong className="text-[var(--accent)]">
+                        {formatMoney(previewPerPerson, state.currency, state.privacy_mode)}
+                      </strong>{" "}
+                      each ({parsedNames.length} records)
+                    </>
+                  ) : (
+                    <>
+                      Recording{" "}
+                      <strong className="text-[var(--accent)]">
+                        {formatMoney(previewPerPerson, state.currency, state.privacy_mode)}
+                      </strong>{" "}
+                      each for {parsedNames.length} people
+                    </>
                   )}
                 </div>
               )}

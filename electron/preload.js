@@ -70,8 +70,9 @@ contextBridge.exposeInMainWorld("spendtrace", {
     ipcRenderer.invoke("ai_analytics_conclusion", { year, month }),
   aiScanReceipt: (base64Data, mimeType, fileName) =>
     ipcRenderer.invoke("ai_scan_receipt", { base64Data, mimeType, fileName }),
-  smartImportPreview: () => ipcRenderer.invoke("smart_import_preview"),
+  smartImportPreview: (defaultSide) => ipcRenderer.invoke("smart_import_preview", { defaultSide }),
   smartImportCommit: (rows) => ipcRenderer.invoke("smart_import_commit", { rows }),
+  exportCustomPdf: (html, fileName) => ipcRenderer.invoke("export_custom_pdf", { html, fileName }),
   getExchangeRates: (base) => ipcRenderer.invoke("get_exchange_rates", { base }),
   setAppPin: (pin) => ipcRenderer.invoke("set_app_pin", { pin }),
   verifyAppPin: (pin) => ipcRenderer.invoke("verify_app_pin", { pin }),

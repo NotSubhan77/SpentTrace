@@ -131,7 +131,8 @@ export function ReceiptScannerModal({
   useEffect(() => {
     if (!open) return;
     setIsIncome(Boolean(defaultIsIncome));
-    userLockedTypeRef.current = Boolean(defaultIsIncome);
+    // Always lock initial ledger side so Debit scans NEVER silently flip into Credits!
+    userLockedTypeRef.current = true;
     setCategoryId(pickCategoryForType(Boolean(defaultIsIncome)));
     setAccountId(accounts[0]?.id ?? "acc_main");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -152,7 +153,7 @@ export function ReceiptScannerModal({
     setDateStr(formatIntDateIso(todayIntDate()));
     setNotes("");
     setIsIncome(Boolean(defaultIsIncome));
-    userLockedTypeRef.current = Boolean(defaultIsIncome);
+    userLockedTypeRef.current = true;
     setTaxDeductible(false);
   };
 
@@ -268,37 +269,28 @@ export function ReceiptScannerModal({
   return (
     <OverlayModal
       open={open}
-      title="AI Receipt & UPI Screenshot Scanner"
-      maxWidth="max-w-[560px]"
+      title={isIncome ? "Scan Credit / Payment Received" : "Scan Debit Receipt"}
+      maxWidth="max-w-[540px]"
       onClose={() => {
         reset();
         onClose();
       }}
     >
       <div className="space-y-4">
-        {/* Prominent Debit | Credit Mode Switcher (always respected before & after scanning!) */}
-        <div className="h-[38px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] grid grid-cols-2">
+        {/* Clean Mode Indicator + Optional One-Tap Override (no noisy Credit clutter on Debits!) */}
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs">
+          <span className="text-[var(--text-secondary)]">
+            Logging into{" "}
+            <strong className="font-semibold text-[var(--text-primary)]">
+              {isIncome ? "Credits (Inflow)" : "Debits (Outflow)"}
+            </strong>
+          </span>
           <button
             type="button"
-            onClick={() => handleToggleType(false)}
-            className={`rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
-              !isIncome
-                ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
+            onClick={() => handleToggleType(!isIncome)}
+            className="text-[11.5px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
           >
-            Debit (Expense)
-          </button>
-          <button
-            type="button"
-            onClick={() => handleToggleType(true)}
-            className={`rounded-[7px] text-xs font-semibold cursor-pointer transition-colors ${
-              isIncome
-                ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            Credit (Income)
+            Switch to {isIncome ? "Debit" : "Credit"}
           </button>
         </div>
 
@@ -521,6 +513,7 @@ export function SmartImportModal({
   categories,
   currency,
   privacy,
+  defaultSide = "debits",
   onClose,
   onCommitted,
   onError,
@@ -529,6 +522,7 @@ export function SmartImportModal({
   categories: Category[];
   currency: string;
   privacy: boolean;
+  defaultSide?: "debits" | "credits";
   onClose: () => void;
   onCommitted: (state: import("@/lib/types").AppStatePayload) => void;
   onError: (msg: string) => void;
@@ -542,7 +536,7 @@ export function SmartImportModal({
   const handlePickStatement = async () => {
     setBusy(true);
     try {
-      const res = await api.smartImportPreview();
+      const res = await api.smartImportPreview(defaultSide);
       if (!res) return;
       setFileName(res.fileName);
       setRows(res.rows);
@@ -553,6 +547,26 @@ export function SmartImportModal({
     } finally {
       setBusy(false);
     }
+  };
+
+  const setAllRowsSide = (side: "debits" | "credits") => {
+    const incCatId = categories.find((c) => c.name.toLowerCase() === "income")?.id;
+    const expCatId = categories.find((c) => c.name.toLowerCase() !== "income")?.id;
+    setRows((prev) =>
+      prev.map((r) => {
+        const nextAmt = side === "credits" ? Math.abs(r.amount) : -Math.abs(r.amount);
+        return {
+          ...r,
+          amount: nextAmt,
+          category_id:
+            side === "credits"
+              ? incCatId || r.category_id
+              : r.category_id === incCatId && expCatId
+              ? expCatId
+              : r.category_id,
+        };
+      })
+    );
   };
 
   const handleCommit = async () => {
@@ -623,7 +637,21 @@ export function SmartImportModal({
                   </span>
                 )}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setAllRowsSide("debits")}
+                  className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  All Debit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAllRowsSide("credits")}
+                  className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  All Credit
+                </button>
                 <button
                   type="button"
                   onClick={() => setSelectedIds(new Set(rows.filter((r) => !r.isDuplicate).map((r) => r.id)))}

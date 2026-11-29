@@ -1,6 +1,7 @@
 export type Cents = number;
 export type IntDate = number; // YYYYMMDD
 export type AppTheme = "dark" | "light";
+export type AiPlanId = "free" | "pro" | "business";
 export type TabId =
   | "dashboard"
   | "transactions"
@@ -257,10 +258,23 @@ export interface AppStatePayload {
   auth_user: AuthUser | null;
   pin_enabled: boolean;
   pin_idle_minutes: number;
+  pin_lock_on_blur?: boolean;
+  privacy_on_launch?: boolean;
   notifications_enabled: boolean;
   linked_phone?: LinkedPhoneInfo | null;
   linked_desktop?: LinkedDesktopInfo | null;
   gemini_api_key: string;
+  ai_enabled?: boolean;
+  ai_byok_enabled?: boolean;
+  ai_plan?: AiPlanId;
+  ai_plan_billing?: "monthly" | "yearly";
+  ai_plan_expires_at?: string;
+  ai_daily_count?: number;
+  ai_daily_date?: string;
+  ai_monthly_count?: number;
+  ai_monthly_ym?: string;
+  razorpay_key_id?: string;
+  razorpay_last_payment_id?: string;
   installed_presets: string[];
   categories: Category[];
   expenses: Expense[];

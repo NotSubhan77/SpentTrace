@@ -916,20 +916,67 @@ function registerIpc() {
     return db.buildStatePayload();
   });
 
+  const AI_PLAN_LIMITS = {
+    free: { name: "Free", daily: 10, monthly: 100 },
+    pro: { name: "Pro", daily: 100, monthly: 1500 },
+    business: { name: "Business", daily: 500, monthly: 10000 },
+  };
+
+  function assertAiQuotaAllowed() {
+    if (db.getPref("ai_enabled") === "0") {
+      throw new Error("SpendTrace AI is turned off. Enable it in Settings → AI & Limits.");
+    }
+    const isByok = db.getPref("ai_byok_enabled") === "1" && Boolean((db.getPref("gemini_api_key") || "").trim());
+    if (isByok) return;
+    const planKey = AI_PLAN_LIMITS[db.getPref("ai_plan")] ? db.getPref("ai_plan") : "free";
+    const lim = AI_PLAN_LIMITS[planKey];
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const dailyUsed = db.getPref("ai_daily_date") === today ? Number(db.getPref("ai_daily_count") || 0) : 0;
+    const monthlyUsed = db.getPref("ai_monthly_ym") === ym ? Number(db.getPref("ai_monthly_count") || 0) : 0;
+    if (monthlyUsed >= lim.monthly) {
+      throw new Error(`Monthly AI limit reached (${monthlyUsed}/${lim.monthly} on ${lim.name} plan). Upgrade in Settings → Pricing.`);
+    }
+    if (dailyUsed >= lim.daily) {
+      throw new Error(`Daily AI limit reached (${dailyUsed}/${lim.daily} on ${lim.name} plan). Resets tomorrow or upgrade in Settings → Pricing.`);
+    }
+  }
+
+  function recordAiQuotaUse() {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const dailyUsed = db.getPref("ai_daily_date") === today ? Number(db.getPref("ai_daily_count") || 0) : 0;
+    const monthlyUsed = db.getPref("ai_monthly_ym") === ym ? Number(db.getPref("ai_monthly_count") || 0) : 0;
+    db.setPref("ai_daily_date", today);
+    db.setPref("ai_daily_count", String(dailyUsed + 1));
+    db.setPref("ai_monthly_ym", ym);
+    db.setPref("ai_monthly_count", String(monthlyUsed + 1));
+  }
+
   // AI Handlers
   ipcMain.handle("ai_chat", async (_e, { year, month, question }) => {
+    assertAiQuotaAllowed();
     const payload = db.buildStatePayload();
-    return aiChat(payload, year, month, question);
+    const out = await aiChat(payload, year, month, question);
+    recordAiQuotaUse();
+    return out;
   });
 
   ipcMain.handle("ai_insights", async (_e, { year, month }) => {
+    assertAiQuotaAllowed();
     const payload = db.buildStatePayload();
-    return aiInsights(payload, year, month);
+    const out = await aiInsights(payload, year, month);
+    recordAiQuotaUse();
+    return out;
   });
 
   ipcMain.handle("ai_magic_log", async (_e, { year, month, sentence }) => {
+    assertAiQuotaAllowed();
     const payload = db.buildStatePayload();
     const drafts = await aiMagicParse(payload.gemini_api_key, sentence, payload.categories);
+    recordAiQuotaUse();
     const defaultCat =
       payload.categories.find((c) => c.name !== "Income")?.id ||
       payload.categories[0]?.id ||
@@ -970,20 +1017,28 @@ function registerIpc() {
   });
 
   ipcMain.handle("ai_generate_statuses", async (_e, { name, sector, description }) => {
+    assertAiQuotaAllowed();
     const key = getPublisherConfig().geminiApiKey || db.getPref("gemini_api_key") || DEFAULT_GEMINI_KEY;
-    return aiGenerateCollectionStatuses(key, name, sector, description);
+    const out = await aiGenerateCollectionStatuses(key, name, sector, description);
+    recordAiQuotaUse();
+    return out;
   });
 
   ipcMain.handle("ai_analytics_conclusion", async (_e, { year, month }) => {
+    assertAiQuotaAllowed();
     const payload = db.buildStatePayload();
-    return aiAnalyticsConclusion(payload, year, month);
+    const out = await aiAnalyticsConclusion(payload, year, month);
+    recordAiQuotaUse();
+    return out;
   });
 
   // ---- Feature #1: AI Receipt & UPI Screenshot Vision Scanner ----
   ipcMain.handle("ai_scan_receipt", async (_e, { base64Data, mimeType, fileName }) => {
+    assertAiQuotaAllowed();
     const payload = db.buildStatePayload();
     const key = getPublisherConfig().geminiApiKey || payload.gemini_api_key || DEFAULT_GEMINI_KEY;
     const parsed = await aiScanReceipt(key, base64Data, mimeType, payload.categories);
+    recordAiQuotaUse();
     let receiptPath = "";
     try {
       const receiptsDir = path.join(path.dirname(db.path), "receipts");
@@ -1017,7 +1072,8 @@ function registerIpc() {
   });
 
   // ---- Feature #3: Smart Bank / UPI Statement CSV Importer + AI Auto-Categorizer ----
-  ipcMain.handle("smart_import_preview", async () => {
+  ipcMain.handle("smart_import_preview", async (_e, args) => {
+    const defaultSide = args?.defaultSide === "credits" ? "credits" : "debits";
     const res = await dialog.showOpenDialog(mainWindow, {
       title: "Select Bank / UPI / PayPal CSV Statement",
       filters: [{ name: "CSV Statements", extensions: ["csv", "txt"] }],
@@ -1027,7 +1083,7 @@ function registerIpc() {
     const filePath = res.filePaths[0];
     const cats = db.getCategories();
     const existing = db.getExpenses();
-    const rows = parseSmartBankCsv(filePath, cats, existing);
+    const rows = parseSmartBankCsv(filePath, cats, existing, defaultSide);
     if (rows.length === 0) {
       throw new Error("No valid transactions found in this CSV statement.");
     }
@@ -1068,6 +1124,35 @@ function registerIpc() {
       fileName: path.basename(filePath),
       rows,
     };
+  });
+
+  ipcMain.handle("export_custom_pdf", async (_e, { html, fileName }) => {
+    const safeName = String(fileName || "SpendTrace-Report.pdf").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const save = await dialog.showSaveDialog(mainWindow, {
+      title: "Save PDF Report",
+      defaultPath: path.join(app.getPath("documents"), safeName.endsWith(".pdf") ? safeName : `${safeName}.pdf`),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (save.canceled || !save.filePath) return null;
+    const win = new BrowserWindow({
+      show: false,
+      width: 900,
+      height: 1200,
+      webPreferences: { offscreen: true },
+    });
+    try {
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(String(html || ""))}`);
+      const pdfBuf = await win.webContents.printToPDF({
+        printBackground: true,
+        pageSize: "A4",
+        margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 },
+      });
+      fs.writeFileSync(save.filePath, pdfBuf);
+      shell.openPath(save.filePath).catch(() => {});
+      return save.filePath;
+    } finally {
+      if (!win.isDestroyed()) win.destroy();
+    }
   });
 
   ipcMain.handle("smart_import_commit", (_e, { rows }) => {

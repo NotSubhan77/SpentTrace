@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.22";
+const APP_DISPLAY_VERSION = "0.00.23";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 function getActiveDisplayVersion() {
@@ -1413,9 +1413,22 @@ class SpendTraceDb {
       auth_user: authUser,
       pin_enabled: Boolean(this.getPref("app_pin_hash")),
       pin_idle_minutes: Number(this.getPref("pin_idle_minutes") || 0),
+      pin_lock_on_blur: this.getPref("pin_lock_on_blur") === "1",
+      privacy_on_launch: this.getPref("privacy_on_launch") === "1",
       notifications_enabled: this.getPref("notifications_enabled") !== "0",
       linked_phone: linkedPhone,
       gemini_api_key: geminiKey,
+      ai_enabled: this.getPref("ai_enabled") !== "0",
+      ai_byok_enabled: this.getPref("ai_byok_enabled") === "1",
+      ai_plan: ["free", "pro", "business"].includes(this.getPref("ai_plan")) ? this.getPref("ai_plan") : "free",
+      ai_plan_billing: this.getPref("ai_plan_billing") === "yearly" ? "yearly" : "monthly",
+      ai_plan_expires_at: this.getPref("ai_plan_expires_at") || "",
+      ai_daily_count: Number(this.getPref("ai_daily_count") || 0),
+      ai_daily_date: this.getPref("ai_daily_date") || "",
+      ai_monthly_count: Number(this.getPref("ai_monthly_count") || 0),
+      ai_monthly_ym: this.getPref("ai_monthly_ym") || "",
+      razorpay_key_id: this.getPref("razorpay_key_id") || "",
+      razorpay_last_payment_id: this.getPref("razorpay_last_payment_id") || "",
       installed_presets: this.getInstalledPresets(),
       categories: this.getCategories(),
       expenses: this.getExpenses(),

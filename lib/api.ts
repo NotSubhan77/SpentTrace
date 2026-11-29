@@ -124,8 +124,9 @@ interface SpendTraceBridge {
     mimeType: string,
     fileName: string
   ) => Promise<ScannedReceipt>;
-  smartImportPreview: () => Promise<{ fileName: string; rows: SmartImportRow[] } | null>;
+  smartImportPreview: (defaultSide?: "debits" | "credits") => Promise<{ fileName: string; rows: SmartImportRow[] } | null>;
   smartImportCommit: (rows: SmartImportRow[]) => Promise<AppStatePayload>;
+  exportCustomPdf?: (html: string, fileName: string) => Promise<string | boolean | null>;
   getExchangeRates: (base: string) => Promise<ExchangeRateResult>;
   setAppPin: (pin: string) => Promise<AppStatePayload>;
   verifyAppPin: (pin: string) => Promise<boolean>;
@@ -229,8 +230,10 @@ export const api = {
     bridge().aiAnalyticsConclusion(month.year, month.month),
   aiScanReceipt: (base64Data: string, mimeType: string, fileName: string) =>
     bridge().aiScanReceipt(base64Data, mimeType, fileName),
-  smartImportPreview: () => bridge().smartImportPreview(),
+  smartImportPreview: (defaultSide?: "debits" | "credits") => bridge().smartImportPreview(defaultSide),
   smartImportCommit: (rows: SmartImportRow[]) => bridge().smartImportCommit(rows),
+  exportCustomPdf: (html: string, fileName: string) =>
+    bridge().exportCustomPdf ? bridge().exportCustomPdf!(html, fileName) : Promise.resolve(false),
   getExchangeRates: (base: string) => bridge().getExchangeRates(base),
   setAppPin: (pin: string) => bridge().setAppPin(pin),
   verifyAppPin: (pin: string) => bridge().verifyAppPin(pin),

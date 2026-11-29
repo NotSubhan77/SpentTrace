@@ -179,7 +179,7 @@ function parseMoneyNumber(raw) {
  * - Handles split Debit/Withdrawal & Credit/Deposit columns OR signed Amount columns
  * - Flags duplicates against existing ledger entries
  */
-function parseSmartBankCsv(filePath, categories, existingExpenses = []) {
+function parseSmartBankCsv(filePath, categories, existingExpenses = [], defaultSide = "debits") {
   const content = fs.readFileSync(filePath, "utf8");
   const lines = content.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length < 2) throw new Error("CSV file has no data rows.");
@@ -192,13 +192,15 @@ function parseSmartBankCsv(filePath, categories, existingExpenses = []) {
     const hasAmt = cols.some(
       (h) =>
         h.includes("amount") ||
+        h.includes("price") ||
+        h.includes("cost") ||
         h.includes("debit") ||
         h.includes("withdrawal") ||
         h.includes("credit") ||
         h.includes("deposit") ||
         h.includes("value")
     );
-    if (hasDate && hasAmt) {
+    if ((hasDate && hasAmt) || hasAmt) {
       headerRowIdx = i;
       headers = cols;
       break;
@@ -210,17 +212,17 @@ function parseSmartBankCsv(filePath, categories, existingExpenses = []) {
 
   const findCol = (names) => headers.findIndex((h) => names.some((n) => h.includes(n)));
 
-  const iDate = findCol(["date", "txn date", "value date", "posted"]);
-  const iTitle = findCol(["narration", "description", "particular", "title", "merchant", "payee", "name", "details"]);
-  const iAmount = findCol(["amount", "price", "value", "total", "net"]);
+  const iDate = findCol(["date", "txn date", "value date", "posted", "month"]);
+  const iTitle = findCol(["narration", "description", "particular", "title", "game", "item", "merchant", "payee", "name", "details"]);
+  const iAmount = findCol(["amount", "price", "cost", "value", "total", "net"]);
   const iDebit = findCol(["debit", "withdrawal", "dr", "paid out"]);
   const iCredit = findCol(["credit", "deposit", "cr", "paid in"]);
   const iType = findCol(["type", "dr/cr", "cr/dr"]);
   const iCat = findCol(["category"]);
-  const iNotes = findCol(["note", "memo", "ref", "chq", "utr"]);
+  const iNotes = findCol(["note", "memo", "ref", "chq", "utr", "platform", "vendor"]);
 
   if (iAmount < 0 && iDebit < 0 && iCredit < 0) {
-    throw new Error("Could not find an Amount, Debit, or Credit column in this CSV.");
+    throw new Error("Could not find an Amount, Price, Debit, or Credit column in this CSV.");
   }
 
   const defaultCat =
@@ -229,7 +231,7 @@ function parseSmartBankCsv(filePath, categories, existingExpenses = []) {
     categories.find((c) => c.name.toLowerCase() === "income")?.id || defaultCat;
 
   const existingKeys = new Set(
-    (existingExpenses || []).map((e) => `${e.date}|${e.amount}`)
+    (existingExpenses || []).map((e) => `${e.date}|${Math.abs(e.amount)}|${String(e.title || "").trim().toLowerCase()}`)
   );
 
   const rows = [];
@@ -244,19 +246,36 @@ function parseSmartBankCsv(filePath, categories, existingExpenses = []) {
       else if (cred > 0) cents = Math.round(cred * 100);
     }
     if (cents === 0 && iAmount >= 0) {
-      let num = parseMoneyNumber(cols[iAmount]);
+      const rawAmtStr = String(cols[iAmount] || "").trim();
+      let num = parseMoneyNumber(rawAmtStr);
       if (num !== 0) {
+        let signResolved = false;
         if (iType >= 0) {
           const tStr = String(cols[iType] || "").toLowerCase();
-          if (tStr.includes("dr") || tStr.includes("debit")) num = -Math.abs(num);
-          else if (tStr.includes("cr") || tStr.includes("credit")) num = Math.abs(num);
+          if (tStr.includes("dr") || tStr.includes("debit") || tStr.includes("expense") || tStr.includes("out")) {
+            num = -Math.abs(num);
+            signResolved = true;
+          } else if (tStr.includes("cr") || tStr.includes("credit") || tStr.includes("income") || tStr.includes("in")) {
+            num = Math.abs(num);
+            signResolved = true;
+          }
+        }
+        if (!signResolved) {
+          if (rawAmtStr.startsWith("-")) {
+            num = -Math.abs(num);
+          } else if (rawAmtStr.startsWith("+")) {
+            num = Math.abs(num);
+          } else {
+            // Plain unsigned positive numbers (e.g. "1799") follow the active ledger side (default Debit!)
+            num = defaultSide === "credits" ? Math.abs(num) : -Math.abs(num);
+          }
         }
         cents = Math.round(num * 100);
       }
     }
     if (cents === 0) continue;
 
-    const rawTitle = (iTitle >= 0 ? cols[iTitle] : "") || "Bank Transaction";
+    const rawTitle = (iTitle >= 0 ? cols[iTitle] : "") || "Imported Transaction";
     const cleanTitle = rawTitle.replace(/\s+/g, " ").trim().slice(0, 90);
     const date = iDate >= 0 ? parseDateSmart(cols[iDate]) : parseDateSmart("");
     const catName = iCat >= 0 ? String(cols[iCat] || "").toLowerCase() : "";
@@ -264,7 +283,7 @@ function parseSmartBankCsv(filePath, categories, existingExpenses = []) {
       (c) => c.name.toLowerCase() === catName || (catName && c.name.toLowerCase().includes(catName))
     );
     const notes = iNotes >= 0 ? String(cols[iNotes] || "").trim().slice(0, 120) : "";
-    const isDuplicate = existingKeys.has(`${date}|${cents}`);
+    const isDuplicate = existingKeys.has(`${date}|${Math.abs(cents)}|${cleanTitle.toLowerCase()}`);
 
     rows.push({
       id: crypto.randomUUID(),

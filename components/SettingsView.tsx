@@ -31,8 +31,18 @@ import {
   QrCode,
   Monitor,
   Wifi,
+  Sparkles,
+  CreditCard,
+  KeyRound,
+  EyeOff,
 } from "lucide-react";
 import { isDesktopElectron } from "@/lib/api";
+import {
+  AI_PLANS,
+  AiPlanDefinition,
+  getAiQuotaStatus,
+  loadRazorpayCheckoutScript,
+} from "@/lib/aiPlans";
 import {
   AppStatePayload,
   AppTheme,
@@ -49,7 +59,16 @@ import {
   parseMoneyInput,
 } from "@/lib/types";
 
-type SettingsPageId = "general" | "presets" | "categories" | "backups" | "linked" | "applock" | "updates";
+type SettingsPageId =
+  | "general"
+  | "ai"
+  | "pricing"
+  | "presets"
+  | "categories"
+  | "backups"
+  | "linked"
+  | "applock"
+  | "updates";
 
 const SETTINGS_NAV: {
   id: SettingsPageId;
@@ -62,6 +81,18 @@ const SETTINGS_NAV: {
     label: "General",
     desc: "Theme, currency & budget",
     icon: SlidersHorizontal,
+  },
+  {
+    id: "ai",
+    label: "AI & Limits",
+    desc: "Daily/monthly quotas & BYOK",
+    icon: Sparkles,
+  },
+  {
+    id: "pricing",
+    label: "Pricing",
+    desc: "Plans & Razorpay checkout",
+    icon: CreditCard,
   },
   {
     id: "linked",
@@ -90,7 +121,7 @@ const SETTINGS_NAV: {
   {
     id: "applock",
     label: "App Lock",
-    desc: "PIN protection & alerts",
+    desc: "PIN, auto-lock & privacy",
     icon: Lock,
   },
   {
@@ -137,10 +168,12 @@ interface SettingsViewProps {
   onAuthLogout: () => Promise<void>;
   onSetAppPin: (pin: string) => Promise<void>;
   onClearAppPin: () => Promise<void>;
+  onVerifyAppPin?: (pin: string) => Promise<boolean>;
   onLockNow: () => void;
   onOpenQrScanner: () => void;
   onSyncDesktop: () => Promise<string | null>;
   onUnlinkDevice: () => Promise<void>;
+  requestedSection?: { section: string; seq: number } | null;
 }
 
 function formatFileSize(bytes: number): string {
@@ -178,10 +211,12 @@ export const SettingsView = React.memo(function SettingsView({
   onAuthLogout,
   onSetAppPin,
   onClearAppPin,
+  onVerifyAppPin,
   onLockNow,
   onOpenQrScanner,
   onSyncDesktop,
   onUnlinkDevice,
+  requestedSection,
 }: SettingsViewProps) {
   const [section, setSection] = useState<SettingsPageId>("general");
   const [syncBusy, setSyncBusy] = useState(false);
@@ -191,8 +226,113 @@ export const SettingsView = React.memo(function SettingsView({
   const [budgetStr, setBudgetStr] = useState(
     (state.default_monthly_budget / 100).toFixed(2)
   );
+  const [currentPinInput, setCurrentPinInput] = useState("");
   const [pinInput, setPinInput] = useState("");
+  const [confirmPinInput, setConfirmPinInput] = useState("");
   const [pinMsg, setPinMsg] = useState<string | null>(null);
+
+  // AI & Pricing (Razorpay) state
+  const [byokKeyInput, setByokKeyInput] = useState(state.ai_byok_enabled ? state.gemini_api_key || "" : "");
+  const [aiSettingsMsg, setAiSettingsMsg] = useState<string | null>(null);
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(
+    state.ai_plan_billing === "yearly" ? "yearly" : "monthly"
+  );
+  const [rzpKeyInput, setRzpKeyInput] = useState(state.razorpay_key_id || "");
+  const [rzpBusyPlan, setRzpBusyPlan] = useState<string | null>(null);
+  const [pricingMsg, setPricingMsg] = useState<string | null>(null);
+
+  const aiQuota = useMemo(() => getAiQuotaStatus(state), [state]);
+
+  useEffect(() => {
+    if (requestedSection?.section) {
+      const target = requestedSection.section as SettingsPageId;
+      if (SETTINGS_NAV.some((n) => n.id === target)) {
+        setSection(target);
+      }
+    }
+  }, [requestedSection]);
+
+  useEffect(() => {
+    setRzpKeyInput(state.razorpay_key_id || "");
+  }, [state.razorpay_key_id]);
+
+  const activatePlanAfterPayment = async (
+    plan: AiPlanDefinition,
+    cycle: "monthly" | "yearly",
+    paymentId: string
+  ) => {
+    const exp = new Date();
+    exp.setDate(exp.getDate() + (cycle === "yearly" ? 365 : 30));
+    await onSetPref("ai_plan", plan.id);
+    await onSetPref("ai_plan_billing", cycle);
+    await onSetPref("ai_plan_expires_at", exp.toISOString());
+    await onSetPref("razorpay_last_payment_id", paymentId);
+    setPricingMsg(
+      `${plan.name} plan (${cycle}) activated. Payment ref: ${paymentId}`
+    );
+  };
+
+  const handleRazorpayCheckout = async (plan: AiPlanDefinition) => {
+    setPricingMsg(null);
+    if (plan.id === "free") {
+      await onSetPref("ai_plan", "free");
+      await onSetPref("ai_plan_expires_at", "");
+      setPricingMsg("Switched to Free plan.");
+      return;
+    }
+
+    const priceInr = billingCycle === "yearly" ? plan.yearlyInr : plan.monthlyInr;
+    const keyId = (rzpKeyInput || state.razorpay_key_id || "").trim();
+    if (!keyId) {
+      setPricingMsg(
+        "Enter your Razorpay Key ID (rzp_test_... or rzp_live_...) below to launch Razorpay Checkout, or use Sandbox Preview to test plan limits."
+      );
+      return;
+    }
+
+    setRzpBusyPlan(plan.id);
+    try {
+      const loaded = await loadRazorpayCheckoutScript();
+      const RzpCtor = (window as unknown as {
+        Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
+      }).Razorpay;
+      if (!loaded || !RzpCtor) {
+        setPricingMsg("Could not load Razorpay Checkout (check internet connection).");
+        return;
+      }
+
+      const rzp = new RzpCtor({
+        key: keyId,
+        amount: priceInr * 100, // in paise
+        currency: "INR",
+        name: "SpendTrace",
+        description: `SpendTrace ${plan.name} (${billingCycle === "yearly" ? "Annual" : "Monthly"})`,
+        prefill: {
+          name: state.auth_user?.name || state.business_profile?.name || "",
+          email: state.auth_user?.email || state.business_profile?.email || "",
+        },
+        notes: {
+          plan_id: plan.id,
+          billing_cycle: billingCycle,
+        },
+        theme: { color: "#10b981" },
+        handler: async (response: { razorpay_payment_id?: string }) => {
+          const payId = response?.razorpay_payment_id || `rzp_${Date.now()}`;
+          await activatePlanAfterPayment(plan, billingCycle, payId);
+        },
+        modal: {
+          ondismiss: () => {
+            setRzpBusyPlan(null);
+          },
+        },
+      });
+      rzp.open();
+    } catch (e) {
+      setPricingMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRzpBusyPlan(null);
+    }
+  };
 
   const [catName, setCatName] = useState("");
   const [catLimit, setCatLimit] = useState("");
@@ -1136,6 +1276,387 @@ export const SettingsView = React.memo(function SettingsView({
           </div>
         )}
 
+        {/* PAGE: AI & USAGE LIMITS */}
+        {section === "ai" && (
+          <div className="m-card p-6 h-full min-h-0 overflow-y-auto flex flex-col justify-between gap-6">
+            <div className="space-y-5">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
+                      SpendTrace AI &amp; Usage Limits
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-[var(--accent-soft)] text-[var(--accent)]">
+                      {aiQuota.isByok ? "Custom Key" : `${aiQuota.plan.name} Plan`}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-1">
+                    Monitor daily and monthly AI usage across Receipt Vision, AI Quick Log, Insights, and Collection status generation
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSection("pricing")}
+                  className="m-btn-primary w-full sm:w-auto !h-[36px] !text-xs"
+                >
+                  <CreditCard size={14} />
+                  <span>{aiQuota.plan.id === "free" ? "Upgrade Plan" : "Manage Plan"}</span>
+                </button>
+              </div>
+
+              {/* Daily & Monthly Live Usage Bars */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="m-elevated p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[var(--text-secondary)]">Daily AI Usage</span>
+                    <span className="font-mono-code font-medium text-[var(--text-primary)]">
+                      {aiQuota.isByok
+                        ? `${aiQuota.dailyUsed} / Unlimited`
+                        : `${aiQuota.dailyUsed} / ${aiQuota.dailyLimit}`}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-[var(--bg-input)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-[width] duration-500 ease-out"
+                      style={{
+                        width: `${aiQuota.isByok ? 0 : aiQuota.dailyPct}%`,
+                        backgroundColor: aiQuota.dailyExceeded ? "var(--red)" : "var(--accent)",
+                      }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                    {aiQuota.isByok
+                      ? "Bypassing daily quota using your own Gemini key"
+                      : aiQuota.dailyExceeded
+                      ? "Daily limit reached — resets at midnight"
+                      : `${aiQuota.dailyRemaining} requests left today · Resets at midnight`}
+                  </div>
+                </div>
+
+                <div className="m-elevated p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[var(--text-secondary)]">Monthly AI Usage</span>
+                    <span className="font-mono-code font-medium text-[var(--text-primary)]">
+                      {aiQuota.isByok
+                        ? `${aiQuota.monthlyUsed} / Unlimited`
+                        : `${aiQuota.monthlyUsed} / ${aiQuota.monthlyLimit}`}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-[var(--bg-input)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-[width] duration-500 ease-out"
+                      style={{
+                        width: `${aiQuota.isByok ? 0 : aiQuota.monthlyPct}%`,
+                        backgroundColor: aiQuota.monthlyExceeded ? "var(--red)" : "var(--accent)",
+                      }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                    {aiQuota.isByok
+                      ? "Bypassing monthly quota using your own Gemini key"
+                      : aiQuota.monthlyExceeded
+                      ? "Monthly limit reached — upgrade or wait for 1st of next month"
+                      : `${aiQuota.monthlyRemaining} requests left this month · Resets on the 1st`}
+                  </div>
+                </div>
+              </div>
+
+              {/* Master AI Feature Toggle */}
+              <div className="m-elevated p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-outer)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                    <Sparkles size={17} />
+                  </div>
+                  <div>
+                    <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                      Enable SpendTrace AI
+                    </div>
+                    <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Turn off completely if you prefer a 100% manual offline ledger with zero AI calls
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSetPref("ai_enabled", aiQuota.aiEnabled ? "0" : "1")}
+                  className={`w-full sm:w-auto h-[36px] px-4 rounded-[10px] text-xs font-medium border cursor-pointer transition-colors shrink-0 ${
+                    aiQuota.aiEnabled
+                      ? "bg-[var(--green-soft)] border-[var(--green)]/35 text-[var(--green)]"
+                      : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+                  }`}
+                >
+                  {aiQuota.aiEnabled ? "AI Enabled" : "AI Disabled"}
+                </button>
+              </div>
+
+              {/* Bring Your Own Gemini API Key (Optional) */}
+              <div className="m-elevated p-4 sm:p-5 space-y-3">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-outer)] text-[var(--text-secondary)] flex items-center justify-center shrink-0">
+                      <KeyRound size={17} />
+                    </div>
+                    <div>
+                      <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                        Bring Your Own Gemini API Key (Optional)
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                        Use your own Google AI Studio key to run unlimited requests outside plan limits
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSetPref("ai_byok_enabled", state.ai_byok_enabled ? "0" : "1")}
+                    className={`h-[32px] px-3 rounded-[9px] text-xs font-medium border cursor-pointer shrink-0 ${
+                      state.ai_byok_enabled
+                        ? "bg-[var(--accent-soft)] border-[var(--accent)]/35 text-[var(--accent)]"
+                        : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {state.ai_byok_enabled ? "BYOK Active" : "Use Managed Plan"}
+                  </button>
+                </div>
+
+                {state.ai_byok_enabled && (
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                    <input
+                      type="password"
+                      value={byokKeyInput}
+                      onChange={(e) => {
+                        setByokKeyInput(e.target.value);
+                        setAiSettingsMsg(null);
+                      }}
+                      placeholder="Paste your AIza... Gemini API key"
+                      className="m-input flex-1 font-mono-code text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onSetPref("gemini_api_key", byokKeyInput.trim());
+                        setAiSettingsMsg(
+                          byokKeyInput.trim()
+                            ? "Custom Gemini key saved locally."
+                            : "Cleared custom key."
+                        );
+                      }}
+                      className="m-btn-primary shrink-0"
+                    >
+                      <Check size={14} />
+                      <span>Save Key</span>
+                    </button>
+                  </div>
+                )}
+
+                {aiSettingsMsg && (
+                  <div className="text-xs font-medium text-[var(--accent)]">{aiSettingsMsg}</div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* PAGE: PRICING & RAZORPAY PLANS */}
+        {section === "pricing" && (
+          <div className="m-card p-6 h-full min-h-0 overflow-y-auto space-y-5">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
+                    Plans &amp; Pricing
+                  </h2>
+                  <span className="px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-[var(--accent-soft)] text-[var(--accent)]">
+                    Current: {aiQuota.plan.name}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-muted)] mt-1">
+                  Scale daily and monthly SpendTrace AI limits with instant Razorpay checkout
+                </p>
+              </div>
+
+              {/* Monthly / Yearly Toggle */}
+              <div className="h-[36px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle("monthly")}
+                  className={`h-full px-3 rounded-[7px] text-xs font-medium cursor-pointer transition-colors ${
+                    billingCycle === "monthly"
+                      ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
+                      : "text-[var(--text-secondary)]"
+                  }`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle("yearly")}
+                  className={`h-full px-3 rounded-[7px] text-xs font-medium cursor-pointer transition-colors ${
+                    billingCycle === "yearly"
+                      ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
+                      : "text-[var(--text-secondary)]"
+                  }`}
+                >
+                  Yearly (Save 17%)
+                </button>
+              </div>
+            </div>
+
+            {pricingMsg && (
+              <div className="px-3.5 py-2.5 rounded-[10px] bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-xs font-medium text-[var(--accent)]">
+                {pricingMsg}
+              </div>
+            )}
+
+            {/* 3-Tier Plan Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 items-stretch">
+              {AI_PLANS.map((plan) => {
+                const isCurrent = aiQuota.plan.id === plan.id;
+                const price = billingCycle === "yearly" ? plan.yearlyInr : plan.monthlyInr;
+                return (
+                  <div
+                    key={plan.id}
+                    className={`rounded-[16px] p-5 flex flex-col justify-between gap-4 border transition-colors ${
+                      plan.highlighted
+                        ? "bg-[var(--bg-elevated)] border-[var(--accent)]/50"
+                        : "bg-[var(--bg-elevated)]/60 border-[var(--border-outer)]"
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+                          {plan.name}
+                        </span>
+                        {plan.highlighted && (
+                          <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--accent-soft)] text-[var(--accent)]">
+                            Popular
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)]">{plan.tagline}</div>
+                      <div className="flex items-baseline gap-1 pt-1 tabular-nums">
+                        <span className="text-[26px] font-semibold tracking-tight text-[var(--text-primary)]">
+                          &#8377;{price.toLocaleString("en-IN")}
+                        </span>
+                        <span className="text-xs text-[var(--text-muted)]">
+                          {price === 0 ? "forever" : billingCycle === "yearly" ? "/ year" : "/ month"}
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-subtle)] grid grid-cols-2 gap-2 text-center tabular-nums">
+                        <div>
+                          <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                            {plan.dailyLimit}
+                          </div>
+                          <div className="text-[10.5px] text-[var(--text-muted)]">AI / day</div>
+                        </div>
+                        <div className="border-l border-[var(--border-subtle)]">
+                          <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                            {plan.monthlyLimit.toLocaleString("en-IN")}
+                          </div>
+                          <div className="text-[10.5px] text-[var(--text-muted)]">AI / month</div>
+                        </div>
+                      </div>
+
+                      <ul className="space-y-2 pt-1 text-xs text-[var(--text-secondary)]">
+                        {plan.features.map((f) => (
+                          <li key={f} className="flex items-start gap-2">
+                            <Check size={13.5} className="text-[var(--accent)] shrink-0 mt-0.5" />
+                            <span>{f}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        disabled={isCurrent || rzpBusyPlan === plan.id}
+                        onClick={() => handleRazorpayCheckout(plan)}
+                        className={`w-full !h-[38px] !text-xs ${
+                          plan.highlighted && !isCurrent ? "m-btn-primary" : "m-btn-secondary"
+                        }`}
+                      >
+                        {isCurrent ? (
+                          <span>Current Plan</span>
+                        ) : rzpBusyPlan === plan.id ? (
+                          <span>Opening Razorpay...</span>
+                        ) : plan.id === "free" ? (
+                          <span>Switch to Free</span>
+                        ) : (
+                          <>
+                            <CreditCard size={13.5} />
+                            <span>Pay &#8377;{price.toLocaleString("en-IN")} via Razorpay</span>
+                          </>
+                        )}
+                      </button>
+
+                      {!isCurrent && plan.id !== "free" && !(rzpKeyInput || state.razorpay_key_id)?.trim() && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            activatePlanAfterPayment(
+                              plan,
+                              billingCycle,
+                              `rzp_test_sandbox_${Date.now().toString(36)}`
+                            )
+                          }
+                          className="w-full h-[30px] rounded-[8px] text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          Test Activate ({plan.name} Sandbox)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Active Razorpay Subscription Receipt + Merchant Key Setup */}
+            <div className="m-elevated p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                    Razorpay Checkout Configuration
+                  </div>
+                  <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Connect your Razorpay Key ID (<code>rzp_test_...</code> or <code>rzp_live_...</code>) for live UPI, Card &amp; NetBanking payments
+                  </div>
+                </div>
+                {state.razorpay_last_payment_id && (
+                  <span className="px-2.5 py-1 rounded-md bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-mono-code text-[var(--text-secondary)]">
+                    Last Ref: {state.razorpay_last_payment_id}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <input
+                  type="text"
+                  value={rzpKeyInput}
+                  onChange={(e) => setRzpKeyInput(e.target.value)}
+                  placeholder="rzp_test_xxxxxxxxxxxxxx"
+                  className="m-input flex-1 font-mono-code text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onSetPref("razorpay_key_id", rzpKeyInput.trim());
+                    setPricingMsg(
+                      rzpKeyInput.trim()
+                        ? "Razorpay Key ID saved. Click any paid plan above to launch Razorpay Checkout."
+                        : "Cleared Razorpay Key ID."
+                    );
+                  }}
+                  className="m-btn-secondary shrink-0"
+                >
+                  <Check size={14} />
+                  <span>Save Razorpay Key</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* PAGE 5: APP LOCK & SECURITY */}
         {section === "applock" && (
           <div className="m-card p-6 h-full min-h-0 overflow-y-auto flex flex-col justify-between gap-6">
@@ -1143,11 +1664,11 @@ export const SettingsView = React.memo(function SettingsView({
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
                   <div className="flex items-center gap-2.5">
-                    <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
+                    <h2 className="text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
                       App Lock &amp; Security
                     </h2>
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium ${
                         state.pin_enabled
                           ? "bg-[var(--green-soft)] text-[var(--green)]"
                           : "bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)]"
@@ -1157,7 +1678,7 @@ export const SettingsView = React.memo(function SettingsView({
                     </span>
                   </div>
                   <p className="text-xs text-[var(--text-muted)] mt-1">
-                    Lock SpendTrace with a hashed 4–6 digit PIN, configure idle auto-lock, and manage native desktop alerts
+                    Protect your ledger with a salted SHA-256 PIN, 5-attempt lockout, background lock, and launch privacy shield
                   </p>
                 </div>
 
@@ -1165,33 +1686,47 @@ export const SettingsView = React.memo(function SettingsView({
                   <button
                     type="button"
                     onClick={onLockNow}
-                    className="m-btn-primary w-full sm:w-auto !h-[38px] sm:!h-[36px] !text-xs"
+                    className="m-btn-primary w-full sm:w-auto !h-[36px] !text-xs"
                   >
                     <Lock size={14} />
-                    <span>Lock App Now</span>
+                    <span>Lock Now</span>
                   </button>
                 )}
               </div>
 
-              {/* PIN Setup / Change / Remove Card */}
+              {/* PIN Setup / Change / Remove Card (with Current PIN + Confirm PIN verification!) */}
               <div className="m-elevated p-4 sm:p-5 space-y-4">
                 <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
-                    <Lock size={18} />
+                  <div className="w-10 h-10 rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/25 flex items-center justify-center shrink-0">
+                    <Lock size={17} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-[14px] font-bold text-[var(--text-primary)]">
+                    <div className="text-[14px] font-semibold text-[var(--text-primary)]">
                       PIN Code Protection
                     </div>
                     <div className="text-xs text-[var(--text-muted)] mt-0.5">
                       {state.pin_enabled
-                        ? "Your financial vault is locked on every launch. Enter a new PIN below to change it or remove protection."
-                        : "Set a 4–6 digit numeric PIN to prevent unauthorized access on shared devices."}
+                        ? "Verify your current PIN before updating or removing App Lock. Wrong guesses trigger a 30s cooldown after 5 attempts."
+                        : "Set and confirm a 4–6 digit numeric PIN to lock your financial vault on every launch."}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                  {state.pin_enabled && (
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={currentPinInput}
+                      onChange={(e) => {
+                        setCurrentPinInput(e.target.value.replace(/\D/g, "").slice(0, 6));
+                        setPinMsg(null);
+                      }}
+                      placeholder="Current PIN (required)"
+                      className="m-input w-full"
+                    />
+                  )}
                   <input
                     type="password"
                     inputMode="numeric"
@@ -1201,19 +1736,51 @@ export const SettingsView = React.memo(function SettingsView({
                       setPinInput(e.target.value.replace(/\D/g, "").slice(0, 6));
                       setPinMsg(null);
                     }}
-                    placeholder={state.pin_enabled ? "Enter new 4–6 digit PIN" : "Enter 4–6 digit PIN"}
-                    className="m-input w-full sm:w-[210px]"
+                    placeholder={state.pin_enabled ? "New 4–6 digit PIN" : "Enter 4–6 digit PIN"}
+                    className="m-input w-full"
                   />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={confirmPinInput}
+                    onChange={(e) => {
+                      setConfirmPinInput(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      setPinMsg(null);
+                    }}
+                    placeholder="Confirm PIN"
+                    className="m-input w-full"
+                  />
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <button
                     type="button"
                     onClick={async () => {
+                      if (state.pin_enabled && onVerifyAppPin) {
+                        if (!currentPinInput) {
+                          setPinMsg("Enter your current PIN first to update it.");
+                          return;
+                        }
+                        const ok = await onVerifyAppPin(currentPinInput);
+                        if (!ok) {
+                          setPinMsg("Current PIN is incorrect.");
+                          return;
+                        }
+                      }
                       if (!/^\d{4,6}$/.test(pinInput)) {
-                        setPinMsg("Please enter 4 to 6 numeric digits.");
+                        setPinMsg("Enter 4 to 6 numeric digits.");
+                        return;
+                      }
+                      if (pinInput !== confirmPinInput) {
+                        setPinMsg("PIN and confirmation do not match.");
                         return;
                       }
                       await onSetAppPin(pinInput);
+                      setCurrentPinInput("");
                       setPinInput("");
-                      setPinMsg("App Lock PIN saved securely!");
+                      setConfirmPinInput("");
+                      setPinMsg("App Lock PIN saved securely.");
                     }}
                     className="m-btn-primary w-full sm:w-auto"
                   >
@@ -1224,7 +1791,21 @@ export const SettingsView = React.memo(function SettingsView({
                     <button
                       type="button"
                       onClick={async () => {
+                        if (onVerifyAppPin) {
+                          if (!currentPinInput) {
+                            setPinMsg("Enter your current PIN to remove App Lock.");
+                            return;
+                          }
+                          const ok = await onVerifyAppPin(currentPinInput);
+                          if (!ok) {
+                            setPinMsg("Current PIN is incorrect.");
+                            return;
+                          }
+                        }
                         await onClearAppPin();
+                        setCurrentPinInput("");
+                        setPinInput("");
+                        setConfirmPinInput("");
                         setPinMsg("PIN protection removed.");
                       }}
                       className="m-btn-danger w-full sm:w-auto"
@@ -1235,21 +1816,76 @@ export const SettingsView = React.memo(function SettingsView({
                 </div>
 
                 {pinMsg && (
-                  <div className="text-xs font-medium text-[var(--accent)] px-3 py-2 rounded-lg bg-[var(--accent-soft)]">
+                  <div className="text-xs font-medium text-[var(--accent)] px-3 py-2 rounded-[10px] bg-[var(--accent-soft)]">
                     {pinMsg}
                   </div>
                 )}
               </div>
 
-              {/* Idle Auto-Lock Timeout Slider */}
+              {/* Lock on Background + Privacy on Launch Toggles */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="m-elevated p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      Lock on App Switch
+                    </div>
+                    <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Lock automatically when minimized or backgrounded
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!state.pin_enabled}
+                    onClick={() =>
+                      onSetPref("pin_lock_on_blur", state.pin_lock_on_blur ? "0" : "1")
+                    }
+                    className={`h-[34px] px-3.5 rounded-[9px] text-xs font-medium border cursor-pointer shrink-0 disabled:opacity-45 ${
+                      state.pin_lock_on_blur && state.pin_enabled
+                        ? "bg-[var(--green-soft)] border-[var(--green)]/35 text-[var(--green)]"
+                        : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {state.pin_lock_on_blur && state.pin_enabled ? "On" : "Off"}
+                  </button>
+                </div>
+
+                <div className="m-elevated p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex items-start gap-2.5">
+                    <EyeOff size={16} className="text-[var(--text-secondary)] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                        Hide Balances on Launch
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                        Mask all currency totals as •••• when opening app
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSetPref("privacy_on_launch", state.privacy_on_launch ? "0" : "1")
+                    }
+                    className={`h-[34px] px-3.5 rounded-[9px] text-xs font-medium border cursor-pointer shrink-0 ${
+                      state.privacy_on_launch
+                        ? "bg-[var(--green-soft)] border-[var(--green)]/35 text-[var(--green)]"
+                        : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {state.privacy_on_launch ? "On" : "Off"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Idle Auto-Lock Timeout */}
               <div className="m-elevated p-4 sm:p-5 space-y-3">
                 <div>
-                  <div className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                  <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
                     Idle Auto-Lock Timeout
                   </div>
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
                     {state.pin_enabled
-                      ? "Automatically lock SpendTrace after a period of inactivity"
+                      ? "Automatically lock SpendTrace after inactivity"
                       : "Enable a PIN above to activate automatic inactivity locking"}
                   </div>
                 </div>
@@ -1268,9 +1904,9 @@ export const SettingsView = React.memo(function SettingsView({
                         type="button"
                         disabled={!state.pin_enabled}
                         onClick={() => onSetPref("pin_idle_minutes", String(mins))}
-                        className={`h-[34px] px-3.5 rounded-full sm:rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                        className={`h-[34px] px-3.5 rounded-[9px] text-xs font-medium border whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                           active && state.pin_enabled
-                            ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
+                            ? "bg-[var(--accent-btn)] border-transparent text-[var(--accent-btn-fg)]"
                             : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
@@ -1284,11 +1920,11 @@ export const SettingsView = React.memo(function SettingsView({
               {/* Reminders & Budget Alerts Card */}
               <div className="m-elevated p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-[12px] bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--accent)] flex items-center justify-center shrink-0">
-                    <Bell size={18} />
+                  <div className="w-10 h-10 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-outer)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                    <Bell size={17} />
                   </div>
                   <div>
-                    <div className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
                       Reminders &amp; Budget Cap Alerts
                     </div>
                     <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -1301,9 +1937,9 @@ export const SettingsView = React.memo(function SettingsView({
                   onClick={() =>
                     onSetPref("notifications_enabled", state.notifications_enabled ? "0" : "1")
                   }
-                  className={`w-full sm:w-auto h-[38px] sm:h-[36px] px-4 rounded-xl text-xs font-bold border cursor-pointer transition-colors shrink-0 ${
+                  className={`w-full sm:w-auto h-[36px] px-4 rounded-[10px] text-xs font-medium border cursor-pointer transition-colors shrink-0 ${
                     state.notifications_enabled
-                      ? "bg-[var(--green-soft)] border-[var(--green)]/40 text-[var(--green)]"
+                      ? "bg-[var(--green-soft)] border-[var(--green)]/35 text-[var(--green)]"
                       : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)]"
                   }`}
                 >
@@ -1315,36 +1951,30 @@ export const SettingsView = React.memo(function SettingsView({
             {/* Security Summary Footer */}
             <div className="pt-4 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
               <div className="m-elevated p-3.5">
-                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  PIN Storage
-                </div>
-                <div className="text-[13px] font-bold text-[var(--text-primary)] mt-1">
+                <div className="text-[11px] font-medium text-[var(--text-muted)]">PIN Storage</div>
+                <div className="text-[13px] font-semibold text-[var(--text-primary)] mt-1">
                   Salted SHA-256 Hash
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Never stored in plain text
+                  5-attempt brute-force cooldown
                 </div>
               </div>
               <div className="m-elevated p-3.5">
-                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Quick Lock Shortcut
-                </div>
-                <div className="text-[13px] font-bold text-[var(--text-primary)] mt-1">
-                  Header Lock / Ctrl+K
+                <div className="text-[11px] font-medium text-[var(--text-muted)]">Quick Lock</div>
+                <div className="text-[13px] font-semibold text-[var(--text-primary)] mt-1 font-mono-code">
+                  Ctrl+Shift+L
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Lock instantly from any page
+                  Or tap the Lock button anytime
                 </div>
               </div>
               <div className="m-elevated p-3.5">
-                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Privacy Mode
-                </div>
-                <div className="text-[13px] font-bold text-[var(--text-primary)] mt-1">
+                <div className="text-[11px] font-medium text-[var(--text-muted)]">Privacy Shield</div>
+                <div className="text-[13px] font-semibold text-[var(--text-primary)] mt-1">
                   {state.privacy_mode ? "Amounts Masked" : "Amounts Visible"}
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Toggle with eye icon in top bar
+                  {state.privacy_on_launch ? "Auto-masked on startup" : "Toggle via top bar eye icon"}
                 </div>
               </div>
             </div>

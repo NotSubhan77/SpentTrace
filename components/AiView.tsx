@@ -26,6 +26,7 @@ import {
   monthStartDate,
 } from "@/lib/types";
 import { FormattedMarkdown, SpendTraceAiLogo, SpendTracePulseSvg } from "./BrandLogos";
+import { getAiQuotaStatus } from "@/lib/aiPlans";
 
 interface AiViewProps {
   state: AppStatePayload;
@@ -37,6 +38,7 @@ interface AiViewProps {
   onMagicLog: (sentence: string) => Promise<void>;
   onGenerateInsights: () => Promise<void>;
   onClearChat: () => void;
+  onOpenPricing?: () => void;
 }
 
 const SUGGESTION_PROMPTS = [
@@ -89,7 +91,9 @@ export const AiView = React.memo(function AiView({
   onMagicLog,
   onGenerateInsights,
   onClearChat,
+  onOpenPricing,
 }: AiViewProps) {
+  const quota = useMemo(() => getAiQuotaStatus(state), [state]);
   const [composerMode, setComposerMode] = useState<"ask" | "log">("ask");
   const [input, setInput] = useState("");
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
@@ -140,7 +144,35 @@ export const AiView = React.memo(function AiView({
 
   return (
     <div className="h-full flex flex-col gap-2 sm:gap-3 min-h-0">
-      {/* 1. Glowing Official SpendTrace AI Header — Ultra-Compact 1-Row on Mobile, Full Context Strip on Desktop */}
+      {/* Live AI Daily & Monthly Quota Strip */}
+      <div className="m-card px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs shrink-0">
+        <div className="flex items-center gap-3 flex-wrap tabular-nums">
+          <span className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)]">
+            {quota.isByok ? "Custom Key (Unlimited)" : `${quota.plan.name} Plan`}
+          </span>
+          {!quota.isByok && (
+            <>
+              <span className={quota.dailyExceeded ? "text-[var(--red)] font-medium" : "text-[var(--text-secondary)]"}>
+                Daily: <strong className="text-[var(--text-primary)]">{quota.dailyUsed}/{quota.dailyLimit}</strong>
+              </span>
+              <span className={quota.monthlyExceeded ? "text-[var(--red)] font-medium" : "text-[var(--text-secondary)]"}>
+                Monthly: <strong className="text-[var(--text-primary)]">{quota.monthlyUsed}/{quota.monthlyLimit}</strong>
+              </span>
+            </>
+          )}
+        </div>
+        {onOpenPricing && !quota.isByok && quota.plan.id !== "business" && (
+          <button
+            type="button"
+            onClick={onOpenPricing}
+            className="text-[11.5px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+          >
+            Upgrade Plan &rarr;
+          </button>
+        )}
+      </div>
+
+      {/* 1. SpendTrace AI Header */}
       <div className="m-card p-2.5 sm:p-4 shrink-0 space-y-2 sm:space-y-3">
         <div className="flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
