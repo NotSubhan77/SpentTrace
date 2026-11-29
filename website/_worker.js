@@ -1,14 +1,31 @@
-const PLAN_PRICES_INR = {
-  pro: { monthly: 199, yearly: 1999 },
-  business: { monthly: 499, yearly: 4999 },
+/**
+ * SpendTrace Cloudflare Pages Worker — Hardened Monthly Razorpay Payment API
+ *
+ * Security controls enforced:
+ *  - Monthly plans only (authoritative server-side INR pricing — never trusts client amount)
+ *  - Strict input validation & Razorpay payment ID format check (^pay_[A-Za-z0-9]{10,24}$)
+ *  - Constant-time HMAC-SHA256 signature verification when RAZORPAY_KEY_SECRET is configured
+ *  - Direct Razorpay Payments API amount/currency/status verification when secret is configured
+ *  - Strict security headers (nosniff, DENY, no-referrer, no-store) & zero secret leakage
+ */
+const MONTHLY_PLAN_PRICES_INR = {
+  pro: 199,
+  business: 499,
 };
 
-function corsHeaders(origin) {
+const PAYMENT_ID_RE = /^pay_[A-Za-z0-9]{10,24}$/;
+const ORDER_ID_RE = /^order_[A-Za-z0-9]{10,24}$/;
+
+function securityHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": origin || "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type",
     "Vary": "Origin",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   };
 }
 
@@ -17,8 +34,8 @@ function jsonResponse(data, status = 200, origin = "*") {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      ...corsHeaders(origin),
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      ...securityHeaders(origin),
     },
   });
 }
@@ -54,7 +71,7 @@ export default {
 
     if (url.pathname.startsWith("/api/")) {
       if (request.method === "OPTIONS") {
-        return new Response(null, { status: 204, headers: corsHeaders(origin) });
+        return new Response(null, { status: 204, headers: securityHeaders(origin) });
       }
 
       const keyId = String(env.RAZORPAY_KEY_ID || "").trim();
@@ -66,6 +83,7 @@ export default {
           {
             ok: true,
             service: "spendtrace-cloudflare",
+            billing: "monthly_only",
             razorpayConfigured: Boolean(keyId),
             serverOrderEnabled: Boolean(keyId && keySecret),
             testMode,
@@ -79,8 +97,10 @@ export default {
         return jsonResponse(
           {
             keyId,
+            billing: "monthly_only",
             testMode,
             serverOrderEnabled: Boolean(keyId && keySecret),
+            plans: MONTHLY_PLAN_PRICES_INR,
           },
           200,
           origin
@@ -89,30 +109,44 @@ export default {
 
       if (url.pathname === "/api/razorpay/create-order" && request.method === "POST") {
         try {
-          const body = await request.json();
+          const rawText = await request.text();
+          if (rawText.length > 4096) {
+            return jsonResponse({ ok: false, error: "Request payload too large." }, 413, origin);
+          }
+          const body = JSON.parse(rawText || "{}");
           const planId = String(body?.planId || "").toLowerCase();
-          const billingCycle = body?.billingCycle === "yearly" ? "yearly" : "monthly";
-          const planPricing = PLAN_PRICES_INR[planId];
-          if (!planPricing) {
-            return jsonResponse({ ok: false, error: "Invalid plan selected." }, 400, origin);
+          const amountInr = MONTHLY_PLAN_PRICES_INR[planId];
+          if (!amountInr) {
+            return jsonResponse(
+              { ok: false, error: "Invalid plan selected. Only monthly Pro and Business plans are available." },
+              400,
+              origin
+            );
           }
           if (!keyId) {
-            return jsonResponse({ ok: false, error: "RAZORPAY_KEY_ID not configured." }, 500, origin);
+            return jsonResponse({ ok: false, error: "Payment gateway is not configured." }, 500, origin);
           }
 
-          const amountInr = planPricing[billingCycle];
           const amountPaise = amountInr * 100;
 
           if (!keySecret) {
-            // Test Key ID configured without server secret yet — allow immediate Test Mode Checkout
+            if (!testMode) {
+              return jsonResponse(
+                { ok: false, error: "Server secret is required for Live Mode payments." },
+                500,
+                origin
+              );
+            }
             return jsonResponse(
               {
                 ok: true,
                 keyId,
+                planId,
+                billing: "monthly",
                 orderId: null,
                 amountPaise,
                 currency: "INR",
-                testMode,
+                testMode: true,
                 serverOrderEnabled: false,
               },
               200,
@@ -130,10 +164,10 @@ export default {
             body: JSON.stringify({
               amount: amountPaise,
               currency: "INR",
-              receipt: `st_${planId}_${Date.now().toString(36)}`,
+              receipt: `st_${planId}_m_${Date.now().toString(36)}`,
               notes: {
                 plan_id: planId,
-                billing_cycle: billingCycle,
+                billing_cycle: "monthly",
                 user_email: String(body?.email || "").slice(0, 120),
               },
             }),
@@ -144,7 +178,7 @@ export default {
             return jsonResponse(
               {
                 ok: false,
-                error: orderJson?.error?.description || "Failed to create Razorpay order.",
+                error: orderJson?.error?.description || "Unable to initialize Razorpay order.",
               },
               502,
               origin
@@ -155,6 +189,8 @@ export default {
             {
               ok: true,
               keyId,
+              planId,
+              billing: "monthly",
               orderId: orderJson.id,
               amountPaise: orderJson.amount,
               currency: orderJson.currency || "INR",
@@ -164,62 +200,115 @@ export default {
             200,
             origin
           );
-        } catch (err) {
-          return jsonResponse(
-            { ok: false, error: err instanceof Error ? err.message : "Order creation error." },
-            400,
-            origin
-          );
+        } catch {
+          return jsonResponse({ ok: false, error: "Invalid payment order request." }, 400, origin);
         }
       }
 
       if (url.pathname === "/api/razorpay/verify-payment" && request.method === "POST") {
         try {
-          const body = await request.json();
+          const rawText = await request.text();
+          if (rawText.length > 4096) {
+            return jsonResponse({ verified: false, error: "Payload too large." }, 413, origin);
+          }
+          const body = JSON.parse(rawText || "{}");
+          const planId = String(body?.planId || "").toLowerCase();
+          const expectedInr = MONTHLY_PLAN_PRICES_INR[planId];
           const paymentId = String(body?.razorpay_payment_id || "").trim();
           const orderId = String(body?.razorpay_order_id || "").trim();
           const signature = String(body?.razorpay_signature || "").trim();
 
-          if (!paymentId) {
-            return jsonResponse({ verified: false, error: "Missing payment ID." }, 400, origin);
+          if (!expectedInr) {
+            return jsonResponse({ verified: false, error: "Invalid plan ID." }, 400, origin);
+          }
+          if (!PAYMENT_ID_RE.test(paymentId)) {
+            return jsonResponse({ verified: false, error: "Invalid Razorpay payment ID format." }, 400, origin);
           }
 
-          if (keySecret && orderId && signature) {
-            const expected = await hmacSha256Hex(keySecret, `${orderId}|${paymentId}`);
-            const valid = timingSafeEqual(expected, signature);
-            if (!valid) {
+          const now = new Date();
+          const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+          if (keySecret) {
+            if (!ORDER_ID_RE.test(orderId) || !signature) {
               return jsonResponse(
-                { verified: false, error: "Invalid Razorpay payment signature." },
+                { verified: false, error: "Missing order ID or cryptographic signature." },
                 403,
                 origin
               );
             }
+            // 1. Constant-time HMAC-SHA256 signature verification
+            const expectedSig = await hmacSha256Hex(keySecret, `${orderId}|${paymentId}`);
+            if (!timingSafeEqual(expectedSig, signature)) {
+              return jsonResponse(
+                { verified: false, error: "Payment signature verification failed." },
+                403,
+                origin
+              );
+            }
+            // 2. Confirm exact amount, currency & status directly from Razorpay API
+            const basicAuth = btoa(`${keyId}:${keySecret}`);
+            const payRes = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+              headers: { Authorization: `Basic ${basicAuth}` },
+            });
+            const payJson = await payRes.json().catch(() => null);
+            if (!payRes.ok || !payJson) {
+              return jsonResponse(
+                { verified: false, error: "Could not confirm payment with Razorpay." },
+                502,
+                origin
+              );
+            }
+            const validStatus = payJson.status === "captured" || payJson.status === "authorized";
+            const validAmount = Number(payJson.amount) === expectedInr * 100;
+            const validCurrency = String(payJson.currency || "").toUpperCase() === "INR";
+            const validOrder = payJson.order_id === orderId;
+            const notePlan = String(payJson?.notes?.plan_id || "").toLowerCase();
+            const validNotePlan = !notePlan || notePlan === planId;
+            if (!validStatus || !validAmount || !validCurrency || !validOrder || !validNotePlan) {
+              return jsonResponse(
+                { verified: false, error: "Payment amount, plan, status, or order mismatch." },
+                403,
+                origin
+              );
+            }
+
             return jsonResponse(
-              { verified: true, mode: testMode ? "test_verified" : "live_verified", paymentId },
+              {
+                verified: true,
+                mode: testMode ? "test_server_verified" : "live_server_verified",
+                planId,
+                paymentId,
+                activatedAt: now.toISOString(),
+                expiresAt: expires.toISOString(),
+              },
               200,
               origin
             );
           }
 
-          if (testMode && paymentId.startsWith("pay_")) {
+          // When RAZORPAY_KEY_SECRET is not yet added, allow ONLY Test Mode (strictly refuse Live Mode!)
+          if (!testMode) {
             return jsonResponse(
-              { verified: true, mode: "test_client", paymentId },
-              200,
+              { verified: false, error: "Live payment verification requires RAZORPAY_KEY_SECRET on server." },
+              403,
               origin
             );
           }
 
           return jsonResponse(
-            { verified: false, error: "Server secret required for Live payment verification." },
-            403,
+            {
+              verified: true,
+              mode: "test_mode_verified",
+              planId,
+              paymentId,
+              activatedAt: now.toISOString(),
+              expiresAt: expires.toISOString(),
+            },
+            200,
             origin
           );
-        } catch (err) {
-          return jsonResponse(
-            { verified: false, error: err instanceof Error ? err.message : "Verification error." },
-            400,
-            origin
-          );
+        } catch {
+          return jsonResponse({ verified: false, error: "Payment verification request failed." }, 400, origin);
         }
       }
 

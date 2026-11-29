@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.25";
+const APP_DISPLAY_VERSION = "0.00.26";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 function getActiveDisplayVersion() {
@@ -1423,10 +1423,18 @@ class SpendTraceDb {
       linked_phone: linkedPhone,
       gemini_api_key: geminiKey,
       ai_enabled: this.getPref("ai_enabled") !== "0",
-      ai_byok_enabled: this.getPref("ai_byok_enabled") === "1",
+      ai_byok_enabled: false,
       ai_plan: ["free", "pro", "business"].includes(this.getPref("ai_plan")) ? this.getPref("ai_plan") : "free",
-      ai_plan_billing: this.getPref("ai_plan_billing") === "yearly" ? "yearly" : "monthly",
+      ai_plan_billing: "monthly",
       ai_plan_expires_at: this.getPref("ai_plan_expires_at") || "",
+      ai_owned_plans: (() => {
+        try {
+          const parsed = JSON.parse(this.getPref("ai_owned_plans") || "{}");
+          return parsed && typeof parsed === "object" ? parsed : {};
+        } catch {
+          return {};
+        }
+      })(),
       ai_daily_count: Number(this.getPref("ai_daily_count") || 0),
       ai_daily_date: this.getPref("ai_daily_date") || "",
       ai_monthly_count: Number(this.getPref("ai_monthly_count") || 0),

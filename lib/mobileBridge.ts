@@ -35,7 +35,7 @@ const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
 const LAST_ACCOUNT_EMAIL_KEY = "spendtrace_last_account_email_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.25";
+const APP_VERSION = "0.00.26";
 
 let liveSyncInFlight = false;
 let liveSyncQueued = false;
@@ -1064,8 +1064,16 @@ export const mobileBridge = {
       else if (key === "ai_enabled") next.ai_enabled = value !== "0" && value !== "false";
       else if (key === "ai_byok_enabled") next.ai_byok_enabled = value === "1" || value === "true";
       else if (key === "ai_plan") next.ai_plan = (["free", "pro", "business"].includes(value) ? value : "free") as "free" | "pro" | "business";
-      else if (key === "ai_plan_billing") next.ai_plan_billing = value === "yearly" ? "yearly" : "monthly";
+      else if (key === "ai_plan_billing") next.ai_plan_billing = "monthly";
       else if (key === "ai_plan_expires_at") next.ai_plan_expires_at = value;
+      else if (key === "ai_owned_plans") {
+        try {
+          const parsed = JSON.parse(value || "{}");
+          next.ai_owned_plans = parsed && typeof parsed === "object" ? parsed : {};
+        } catch {
+          next.ai_owned_plans = {};
+        }
+      }
       else if (key === "ai_daily_count") next.ai_daily_count = Math.max(0, Number(value) || 0);
       else if (key === "ai_daily_date") next.ai_daily_date = value;
       else if (key === "ai_monthly_count") next.ai_monthly_count = Math.max(0, Number(value) || 0);

@@ -922,14 +922,44 @@ function registerIpc() {
     business: { name: "Business", daily: 500, monthly: 10000 },
   };
 
+  function resolveDesktopEffectiveAiPlan() {
+    const nowMs = Date.now();
+    const activePaid = {};
+    try {
+      const rawOwned = JSON.parse(db.getPref("ai_owned_plans") || "{}");
+      if (rawOwned && typeof rawOwned === "object") {
+        for (const pid of ["pro", "business"]) {
+          const entry = rawOwned[pid];
+          const expMs = entry && entry.expiresAt ? Date.parse(entry.expiresAt) : NaN;
+          if (Number.isFinite(expMs) && expMs > nowMs) {
+            activePaid[pid] = entry;
+          }
+        }
+      }
+    } catch {
+      // ignore malformed JSON
+    }
+    const selected = db.getPref("ai_plan") || "free";
+    if ((selected === "pro" || selected === "business") && !activePaid[selected]) {
+      const legacyExp = Date.parse(db.getPref("ai_plan_expires_at") || "");
+      if (Number.isFinite(legacyExp) && legacyExp > nowMs) {
+        activePaid[selected] = { expiresAt: db.getPref("ai_plan_expires_at") };
+      }
+    }
+    if ((selected === "pro" || selected === "business") && activePaid[selected]) {
+      return selected;
+    }
+    if (activePaid.business) return "business";
+    if (activePaid.pro) return "pro";
+    return "free";
+  }
+
   function assertAiQuotaAllowed() {
     if (db.getPref("ai_enabled") === "0") {
       throw new Error("SpendTrace AI is turned off. Enable it in Settings → AI & Limits.");
     }
-    const isByok = db.getPref("ai_byok_enabled") === "1" && Boolean((db.getPref("gemini_api_key") || "").trim());
-    if (isByok) return;
-    const planKey = AI_PLAN_LIMITS[db.getPref("ai_plan")] ? db.getPref("ai_plan") : "free";
-    const lim = AI_PLAN_LIMITS[planKey];
+    const planKey = resolveDesktopEffectiveAiPlan();
+    const lim = AI_PLAN_LIMITS[planKey] || AI_PLAN_LIMITS.free;
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;

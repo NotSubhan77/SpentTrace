@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Check,
   Plus,
@@ -22,6 +22,7 @@ import {
   Tag,
   Database,
   ArrowUpCircle,
+  ArrowLeftRight,
   LogIn,
   LogOut,
   ShieldCheck,
@@ -36,7 +37,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { isDesktopElectron } from "@/lib/api";
-import { RAZORPAY_KEY_ID, SPENDTRACE_API_BASE } from "@/lib/razorpayConfig";
+import { SPENDTRACE_API_BASE } from "@/lib/razorpayConfig";
 import {
   AI_PLANS,
   AiPlanDefinition,
@@ -50,6 +51,8 @@ import {
   GLOBAL_CURRENCIES,
   MONOCHROME_SWATCHES,
   MonthKey,
+  OwnedAiPlansMap,
+  PaidAiPlanId,
   UpdateCheckResult,
   WORKSPACE_PRESETS,
   WorkspacePresetKey,
@@ -231,14 +234,22 @@ export const SettingsView = React.memo(function SettingsView({
   const [confirmPinInput, setConfirmPinInput] = useState("");
   const [pinMsg, setPinMsg] = useState<string | null>(null);
 
-  // AI & Pricing (Razorpay) state
-  const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(
-    state.ai_plan_billing === "yearly" ? "yearly" : "monthly"
-  );
+  // AI & Pricing (Razorpay — Monthly Only, Hardened Checkout)
   const [rzpBusyPlan, setRzpBusyPlan] = useState<string | null>(null);
-  const [pricingMsg, setPricingMsg] = useState<string | null>(null);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+  const [pricingMsg, setPricingMsg] = useState<{ type: "ok" | "err" | "info"; text: string } | null>(null);
+  const checkoutInFlightRef = useRef(false);
 
   const aiQuota = useMemo(() => getAiQuotaStatus(state), [state]);
+  const ownedPaidCount =
+    (aiQuota.activePaidPlans.pro ? 1 : 0) + (aiQuota.activePaidPlans.business ? 1 : 0);
+
+  const formatExpiryShort = (iso?: string) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  };
 
   useEffect(() => {
     if (requestedSection?.section) {
@@ -249,69 +260,133 @@ export const SettingsView = React.memo(function SettingsView({
     }
   }, [requestedSection]);
 
-  const activatePlanAfterPayment = async (
+  const activateVerifiedPaidPlan = async (
     plan: AiPlanDefinition,
-    cycle: "monthly" | "yearly",
-    paymentId: string
+    paymentId: string,
+    activatedAtIso?: string,
+    expiresAtIso?: string
   ) => {
-    const exp = new Date();
-    exp.setDate(exp.getDate() + (cycle === "yearly" ? 365 : 30));
+    if (plan.id !== "pro" && plan.id !== "business") return;
+    const nowIso = activatedAtIso || new Date().toISOString();
+    const fallbackExp = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const expIso = expiresAtIso || fallbackExp;
+
+    // Preserve any other active paid plan owned this month so user can switch between both
+    const nextOwned: OwnedAiPlansMap = { ...aiQuota.activePaidPlans };
+    nextOwned[plan.id] = {
+      expiresAt: expIso,
+      paymentId,
+      activatedAt: nowIso,
+    };
+
+    await onSetPref("ai_owned_plans", JSON.stringify(nextOwned));
     await onSetPref("ai_plan", plan.id);
-    await onSetPref("ai_plan_billing", cycle);
-    await onSetPref("ai_plan_expires_at", exp.toISOString());
+    await onSetPref("ai_plan_billing", "monthly");
+    await onSetPref("ai_plan_expires_at", expIso);
     await onSetPref("razorpay_last_payment_id", paymentId);
-    setPricingMsg(
-      `${plan.name} plan (${cycle}) activated. Payment ref: ${paymentId}`
-    );
+    setPricingMsg({
+      type: "ok",
+      text: `${plan.name} monthly plan verified and active until ${formatExpiryShort(expIso)}. Payment ref: ${paymentId}`,
+    });
+  };
+
+  const handleSwitchOwnedPlan = async (planId: PaidAiPlanId) => {
+    const owned = aiQuota.activePaidPlans[planId];
+    if (!owned) return;
+    if (aiQuota.plan.id === planId) return;
+    await onSetPref("ai_plan", planId);
+    await onSetPref("ai_plan_billing", "monthly");
+    await onSetPref("ai_plan_expires_at", owned.expiresAt);
+    const planName = planId === "business" ? "Business" : "Pro";
+    setPricingMsg({
+      type: "info",
+      text: `Switched active workspace to your paid ${planName} monthly plan (valid until ${formatExpiryShort(owned.expiresAt)}).`,
+    });
   };
 
   const handleRazorpayCheckout = async (plan: AiPlanDefinition) => {
+    if (checkoutInFlightRef.current || rzpBusyPlan || verifyingPayment) return;
     setPricingMsg(null);
+
+    // Users who have upgraded to a paid plan cannot revert to Free while any paid plan is active
     if (plan.id === "free") {
+      if (aiQuota.hasActivePaidPlan) {
+        setPricingMsg({
+          type: "err",
+          text: "Free plan is locked while a paid monthly plan is active. It will apply automatically after your paid period expires.",
+        });
+        return;
+      }
       await onSetPref("ai_plan", "free");
-      await onSetPref("ai_plan_expires_at", "");
-      setPricingMsg("Switched to Free plan.");
       return;
     }
 
-    const priceInr = billingCycle === "yearly" ? plan.yearlyInr : plan.monthlyInr;
-    setRzpBusyPlan(plan.id);
-    try {
-      // 1. Ask SpendTrace Cloudflare API for authoritative order & active Razorpay key (Test or Live)
-      let keyId = RAZORPAY_KEY_ID;
-      let orderId: string | null = null;
-      let amountPaise = priceInr * 100;
-      try {
-        const orderRes = await fetch(`${SPENDTRACE_API_BASE}/api/razorpay/create-order`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            planId: plan.id,
-            billingCycle,
-            email: state.auth_user?.email || state.business_profile?.email || "",
-          }),
-        });
-        if (orderRes.ok) {
-          const orderData = await orderRes.json();
-          if (orderData?.keyId) keyId = String(orderData.keyId);
-          if (orderData?.orderId) orderId = String(orderData.orderId);
-          if (orderData?.amountPaise) amountPaise = Number(orderData.amountPaise);
-        }
-      } catch {
-        // Fallback to configured public Test Key ID if API is unreachable
-      }
+    const paidId: PaidAiPlanId = plan.id;
 
-      if (!keyId) {
-        setPricingMsg("Razorpay checkout is not configured yet.");
+    // If user already paid for this plan during the current month, switch instantly with zero charge
+    if (aiQuota.activePaidPlans[paidId]) {
+      await handleSwitchOwnedPlan(paidId);
+      return;
+    }
+
+    checkoutInFlightRef.current = true;
+    setRzpBusyPlan(paidId);
+
+    const releaseLock = () => {
+      checkoutInFlightRef.current = false;
+      setRzpBusyPlan(null);
+      setVerifyingPayment(false);
+    };
+
+    try {
+      // 1. Authoritative server-side order & price creation on Cloudflare Worker (never trusts client price)
+      const orderRes = await fetch(`${SPENDTRACE_API_BASE}/api/razorpay/create-order`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          planId: paidId,
+          email: state.auth_user?.email || state.business_profile?.email || "",
+        }),
+      });
+      const orderData = await orderRes.json().catch(() => null);
+      if (!orderRes.ok || !orderData?.ok || !orderData?.keyId || !orderData?.amountPaise) {
+        setPricingMsg({
+          type: "err",
+          text:
+            orderData?.error ||
+            "Could not initialize secure Razorpay order. Check your internet connection and try again.",
+        });
+        releaseLock();
         return;
       }
 
+      const keyId = String(orderData.keyId);
+      const orderId: string | null = orderData.orderId ? String(orderData.orderId) : null;
+      const amountPaise = Number(orderData.amountPaise);
+      const expectedPaise = plan.monthlyInr * 100;
+      if (amountPaise !== expectedPaise) {
+        setPricingMsg({
+          type: "err",
+          text: "Server plan amount mismatch detected. Checkout aborted for your safety.",
+        });
+        releaseLock();
+        return;
+      }
+
+      // 2. Load official Razorpay PCI-DSS HTTPS checkout script
       const loaded = await loadRazorpayCheckoutScript();
       const RzpCtor = (window as unknown as {
-        Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
+        Razorpay?: new (opts: Record<string, unknown>) => {
+          open: () => void;
+          on?: (event: string, cb: (payload: { error?: { description?: string; reason?: string } }) => void) => void;
+        };
       }).Razorpay;
       if (!loaded || !RzpCtor) {
-        setPricingMsg("Could not load Razorpay Checkout (check internet connection).");
+        setPricingMsg({
+          type: "err",
+          text: "Could not load official Razorpay Checkout. Check your internet connection and retry.",
+        });
+        releaseLock();
         return;
       }
 
@@ -320,14 +395,14 @@ export const SettingsView = React.memo(function SettingsView({
         amount: amountPaise,
         currency: "INR",
         name: "SpendTrace",
-        description: `SpendTrace ${plan.name} (${billingCycle === "yearly" ? "Annual" : "Monthly"})`,
+        description: `SpendTrace ${plan.name} (Monthly)`,
         prefill: {
           name: state.auth_user?.name || state.business_profile?.name || "",
           email: state.auth_user?.email || state.business_profile?.email || "",
         },
         notes: {
-          plan_id: plan.id,
-          billing_cycle: billingCycle,
+          plan_id: paidId,
+          billing_cycle: "monthly",
         },
         theme: { color: "#10b981" },
         handler: async (response: {
@@ -335,41 +410,81 @@ export const SettingsView = React.memo(function SettingsView({
           razorpay_order_id?: string;
           razorpay_signature?: string;
         }) => {
-          const payId = response?.razorpay_payment_id || `rzp_${Date.now()}`;
+          const payId = String(response?.razorpay_payment_id || "").trim();
+          if (!/^pay_[A-Za-z0-9]{10,24}$/.test(payId)) {
+            setPricingMsg({
+              type: "err",
+              text: "Invalid payment reference returned by gateway. Plan was not activated.",
+            });
+            releaseLock();
+            return;
+          }
+
+          // 3. Mandatory server-side verification before unlocking any plan (no offline bypass)
+          setVerifyingPayment(true);
           try {
             const vRes = await fetch(`${SPENDTRACE_API_BASE}/api/razorpay/verify-payment`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
+                planId: paidId,
                 razorpay_payment_id: payId,
                 razorpay_order_id: response?.razorpay_order_id || orderId || "",
                 razorpay_signature: response?.razorpay_signature || "",
               }),
             });
             const vJson = await vRes.json().catch(() => null);
-            if (vRes.ok && vJson && vJson.verified === false) {
-              setPricingMsg(vJson.error || "Payment verification failed.");
+            if (!vRes.ok || !vJson || vJson.verified !== true) {
+              setPricingMsg({
+                type: "err",
+                text: `${vJson?.error || "Server payment verification failed."} Reference: ${payId}`,
+              });
+              releaseLock();
               return;
             }
+            await activateVerifiedPaidPlan(
+              plan,
+              payId,
+              typeof vJson.activatedAt === "string" ? vJson.activatedAt : undefined,
+              typeof vJson.expiresAt === "string" ? vJson.expiresAt : undefined
+            );
           } catch {
-            // In Test Mode, proceed if offline verification is unreachable
+            setPricingMsg({
+              type: "err",
+              text: `Could not reach verification server. Plan was not activated. Save your payment reference: ${payId}`,
+            });
+          } finally {
+            releaseLock();
           }
-          await activatePlanAfterPayment(plan, billingCycle, payId);
         },
         modal: {
+          escape: true,
+          confirm_close: true,
           ondismiss: () => {
-            setRzpBusyPlan(null);
+            releaseLock();
           },
         },
       };
       if (orderId) rzpOpts.order_id = orderId;
 
       const rzp = new RzpCtor(rzpOpts);
+      if (typeof rzp.on === "function") {
+        rzp.on("payment.failed", (evt) => {
+          const reason = evt?.error?.description || evt?.error?.reason || "Payment was declined or cancelled.";
+          setPricingMsg({
+            type: "err",
+            text: `Payment failed: ${reason}`,
+          });
+          releaseLock();
+        });
+      }
       rzp.open();
     } catch (e) {
-      setPricingMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setRzpBusyPlan(null);
+      setPricingMsg({
+        type: "err",
+        text: e instanceof Error ? e.message : String(e),
+      });
+      releaseLock();
     }
   };
 
@@ -1432,68 +1547,104 @@ export const SettingsView = React.memo(function SettingsView({
           </div>
         )}
 
-        {/* PAGE: PRICING & RAZORPAY PLANS */}
+        {/* PAGE: PRICING & RAZORPAY PLANS (MONTHLY ONLY, HARDENED) */}
         {section === "pricing" && (
           <div className="m-card p-6 h-full min-h-0 overflow-y-auto space-y-5">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <h2 className="text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
-                    Plans &amp; Pricing
+                    Monthly Plans &amp; Pricing
                   </h2>
                   <span className="px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-[var(--accent-soft)] text-[var(--accent)]">
-                    Current: {aiQuota.plan.name}
+                    Active: {aiQuota.plan.name}
                   </span>
                 </div>
                 <p className="text-xs text-[var(--text-muted)] mt-1">
-                  Scale daily and monthly SpendTrace AI limits with instant Razorpay checkout
+                  Simple 30-day monthly plans billed in INR through verified Razorpay checkout
                 </p>
               </div>
 
-              {/* Monthly / Yearly Toggle */}
-              <div className="h-[36px] p-1 rounded-[10px] bg-[var(--bg-input)] border border-[var(--border-subtle)] inline-flex items-center">
-                <button
-                  type="button"
-                  onClick={() => setBillingCycle("monthly")}
-                  className={`h-full px-3 rounded-[7px] text-xs font-medium cursor-pointer transition-colors ${
-                    billingCycle === "monthly"
-                      ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
-                      : "text-[var(--text-secondary)]"
-                  }`}
-                >
-                  Monthly
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBillingCycle("yearly")}
-                  className={`h-full px-3 rounded-[7px] text-xs font-medium cursor-pointer transition-colors ${
-                    billingCycle === "yearly"
-                      ? "bg-[var(--accent-btn)] text-[var(--accent-btn-fg)]"
-                      : "text-[var(--text-secondary)]"
-                  }`}
-                >
-                  Yearly (Save 17%)
-                </button>
+              <div className="px-3 py-1.5 rounded-[10px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+                30-day monthly billing
               </div>
             </div>
 
-            {pricingMsg && (
-              <div className="px-3.5 py-2.5 rounded-[10px] bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-xs font-medium text-[var(--accent)]">
-                {pricingMsg}
+            {aiQuota.hasActivePaidPlan && (
+              <div className="p-3.5 rounded-[12px] bg-[var(--bg-elevated)] border border-[var(--border-outer)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="space-y-0.5">
+                  <div className="font-medium text-[var(--text-primary)]">
+                    {ownedPaidCount >= 2
+                      ? "Both Pro and Business monthly plans are active"
+                      : `${aiQuota.plan.name} monthly plan is active`}
+                  </div>
+                  <div className="text-[var(--text-muted)]">
+                    {ownedPaidCount >= 2
+                      ? "Switch between Pro and Business anytime during your paid month with no extra charge. Free plan stays locked until your paid plans expire."
+                      : "You can upgrade to a higher tier anytime and use both paid plans during your paid month. Free plan stays locked until your paid period ends."}
+                  </div>
+                </div>
+                {ownedPaidCount >= 2 && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(["pro", "business"] as PaidAiPlanId[]).map((pid) => {
+                      const active = aiQuota.plan.id === pid;
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          disabled={active || Boolean(rzpBusyPlan) || verifyingPayment}
+                          onClick={() => handleSwitchOwnedPlan(pid)}
+                          className={`h-[32px] px-3 rounded-[8px] text-xs font-medium border transition-colors cursor-pointer disabled:cursor-default ${
+                            active
+                              ? "bg-[var(--accent-btn)] border-[var(--border-strong)] text-[var(--accent-btn-fg)]"
+                              : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {pid === "pro" ? "Use Pro" : "Use Business"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* 3-Tier Plan Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 items-stretch">
+            {pricingMsg && (
+              <div
+                className={`px-3.5 py-2.5 rounded-[10px] border text-xs font-medium ${
+                  pricingMsg.type === "err"
+                    ? "bg-[var(--red-soft)] border-[var(--red)]/30 text-[var(--red)]"
+                    : pricingMsg.type === "ok"
+                    ? "bg-[var(--green-soft)] border-[var(--green)]/30 text-[var(--green)]"
+                    : "bg-[var(--accent-soft)] border-[var(--accent)]/30 text-[var(--accent)]"
+                }`}
+              >
+                {pricingMsg.text}
+              </div>
+            )}
+
+            {/* 3-Tier Monthly Plan Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
               {AI_PLANS.map((plan) => {
                 const isCurrent = aiQuota.plan.id === plan.id;
-                const price = billingCycle === "yearly" ? plan.yearlyInr : plan.monthlyInr;
+                const ownedEntry =
+                  plan.id === "pro" || plan.id === "business"
+                    ? aiQuota.activePaidPlans[plan.id]
+                    : undefined;
+                const isOwnedPaid = Boolean(ownedEntry);
+                const isFreeLocked = plan.id === "free" && aiQuota.hasActivePaidPlan;
+                const anyCheckoutBusy = Boolean(rzpBusyPlan) || verifyingPayment;
+                const isThisBusy = rzpBusyPlan === plan.id;
+                const price = plan.monthlyInr;
+
                 return (
                   <div
                     key={plan.id}
                     className={`rounded-[16px] p-5 flex flex-col justify-between gap-4 border transition-colors ${
-                      plan.highlighted
-                        ? "bg-[var(--bg-elevated)] border-[var(--accent)]/50"
+                      isCurrent
+                        ? "bg-[var(--bg-elevated)] border-[var(--accent)]/60"
+                        : plan.highlighted
+                        ? "bg-[var(--bg-elevated)] border-[var(--border-strong)]"
                         : "bg-[var(--bg-elevated)]/60 border-[var(--border-outer)]"
                     }`}
                   >
@@ -1502,21 +1653,41 @@ export const SettingsView = React.memo(function SettingsView({
                         <span className="text-[15px] font-semibold text-[var(--text-primary)]">
                           {plan.name}
                         </span>
-                        {plan.highlighted && (
+                        {isCurrent ? (
                           <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--accent-soft)] text-[var(--accent)]">
+                            Active
+                          </span>
+                        ) : isOwnedPaid ? (
+                          <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--green-soft)] text-[var(--green)]">
+                            Paid
+                          </span>
+                        ) : isFreeLocked ? (
+                          <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                            Locked
+                          </span>
+                        ) : plan.highlighted ? (
+                          <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
                             Popular
                           </span>
-                        )}
+                        ) : null}
                       </div>
+
                       <div className="text-xs text-[var(--text-muted)]">{plan.tagline}</div>
+
                       <div className="flex items-baseline gap-1 pt-1 tabular-nums">
                         <span className="text-[26px] font-semibold tracking-tight text-[var(--text-primary)]">
                           &#8377;{price.toLocaleString("en-IN")}
                         </span>
                         <span className="text-xs text-[var(--text-muted)]">
-                          {price === 0 ? "forever" : billingCycle === "yearly" ? "/ year" : "/ month"}
+                          {price === 0 ? "default tier" : "/ month"}
                         </span>
                       </div>
+
+                      {ownedEntry && (
+                        <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                          Valid until {formatExpiryShort(ownedEntry.expiresAt)}
+                        </div>
+                      )}
 
                       <div className="p-2.5 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-subtle)] grid grid-cols-2 gap-2 text-center tabular-nums">
                         <div>
@@ -1536,7 +1707,7 @@ export const SettingsView = React.memo(function SettingsView({
                       <ul className="space-y-2 pt-1 text-xs text-[var(--text-secondary)]">
                         {plan.features.map((f) => (
                           <li key={f} className="flex items-start gap-2">
-                            <Check size={13.5} className="text-[var(--accent)] shrink-0 mt-0.5" />
+                            <Check size={14} className="text-[var(--accent)] shrink-0 mt-0.5" />
                             <span>{f}</span>
                           </li>
                         ))}
@@ -1546,60 +1717,78 @@ export const SettingsView = React.memo(function SettingsView({
                     <div className="space-y-2">
                       <button
                         type="button"
-                        disabled={isCurrent || rzpBusyPlan === plan.id}
+                        disabled={isCurrent || isFreeLocked || anyCheckoutBusy}
                         onClick={() => handleRazorpayCheckout(plan)}
                         className={`w-full !h-[38px] !text-xs ${
-                          plan.highlighted && !isCurrent ? "m-btn-primary" : "m-btn-secondary"
+                          !isCurrent && !isFreeLocked && (isOwnedPaid || plan.highlighted)
+                            ? "m-btn-primary"
+                            : "m-btn-secondary"
                         }`}
                       >
                         {isCurrent ? (
-                          <span>Current Plan</span>
-                        ) : rzpBusyPlan === plan.id ? (
+                          <span>Active Plan</span>
+                        ) : isFreeLocked ? (
+                          <>
+                            <Lock size={13.5} />
+                            <span>Locked while paid plan is active</span>
+                          </>
+                        ) : isThisBusy && verifyingPayment ? (
+                          <span>Verifying payment...</span>
+                        ) : isThisBusy ? (
                           <span>Opening Razorpay...</span>
-                        ) : plan.id === "free" ? (
-                          <span>Switch to Free</span>
+                        ) : isOwnedPaid ? (
+                          <>
+                            <ArrowLeftRight size={13.5} />
+                            <span>Switch to {plan.name} (Paid)</span>
+                          </>
                         ) : (
                           <>
                             <CreditCard size={13.5} />
-                            <span>Pay &#8377;{price.toLocaleString("en-IN")} via Razorpay</span>
+                            <span>
+                              {aiQuota.hasActivePaidPlan
+                                ? `Upgrade to ${plan.name} (₹${price.toLocaleString("en-IN")}/mo)`
+                                : `Pay ₹${price.toLocaleString("en-IN")} via Razorpay`}
+                            </span>
                           </>
                         )}
                       </button>
-
-                      {!isCurrent && plan.id !== "free" && !(RAZORPAY_KEY_ID || state.razorpay_key_id)?.trim() && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            activatePlanAfterPayment(
-                              plan,
-                              billingCycle,
-                              `rzp_test_sandbox_${Date.now().toString(36)}`
-                            )
-                          }
-                          className="w-full h-[30px] rounded-[8px] text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                        >
-                          Test Mode Preview ({plan.name})
-                        </button>
-                      )}
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            {/* Clean Payment Status Footer (Zero API key inputs shown to end users!) */}
-            <div className="m-elevated p-4 flex items-center justify-between gap-3 flex-wrap text-xs">
-              <div className="flex items-center gap-2.5 text-[var(--text-secondary)]">
-                <ShieldCheck size={16} className="text-[var(--green)] shrink-0" />
-                <span>
-                  Secured by <strong className="text-[var(--text-primary)]">Razorpay</strong> · UPI, Cards &amp; NetBanking supported
-                </span>
+            {/* Payment Security & Verification Summary */}
+            <div className="m-elevated p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2 text-[var(--text-primary)] font-medium">
+                  <ShieldCheck size={16} className="text-[var(--green)] shrink-0" />
+                  <span>Verified Razorpay Payment Security</span>
+                </div>
+                {state.razorpay_last_payment_id && (
+                  <span className="px-2.5 py-1 rounded-md bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-mono-code text-[var(--text-secondary)]">
+                    Last Ref: {state.razorpay_last_payment_id}
+                  </span>
+                )}
               </div>
-              {state.razorpay_last_payment_id && (
-                <span className="px-2.5 py-1 rounded-md bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-mono-code text-[var(--text-secondary)]">
-                  Last Ref: {state.razorpay_last_payment_id}
-                </span>
-              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[11.5px] text-[var(--text-muted)]">
+                <div className="p-2.5 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+                  <div className="font-medium text-[var(--text-secondary)]">PCI-DSS Checkout</div>
+                  <div className="mt-0.5">UPI, Cards &amp; NetBanking stay inside Razorpay HTTPS.</div>
+                </div>
+                <div className="p-2.5 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+                  <div className="font-medium text-[var(--text-secondary)]">Server Pricing</div>
+                  <div className="mt-0.5">Amounts are locked on Cloudflare Workers, never client-set.</div>
+                </div>
+                <div className="p-2.5 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+                  <div className="font-medium text-[var(--text-secondary)]">Strict Verification</div>
+                  <div className="mt-0.5">Plans activate only after server confirmation &amp; HMAC check.</div>
+                </div>
+                <div className="p-2.5 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+                  <div className="font-medium text-[var(--text-secondary)]">Anti-Double Charge</div>
+                  <div className="mt-0.5">Checkout locks all buttons until payment finishes or closes.</div>
+                </div>
+              </div>
             </div>
           </div>
         )}

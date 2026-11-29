@@ -161,13 +161,17 @@ export const AiView = React.memo(function AiView({
             </>
           )}
         </div>
-        {onOpenPricing && !quota.isByok && quota.plan.id !== "business" && (
+        {onOpenPricing && (
           <button
             type="button"
             onClick={onOpenPricing}
             className="text-[11.5px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
           >
-            Upgrade Plan &rarr;
+            {quota.activePaidPlans.pro && quota.activePaidPlans.business
+              ? "Switch Plan"
+              : quota.plan.id === "business"
+              ? "Manage Plan"
+              : "Upgrade Plan"} &rarr;
           </button>
         )}
       </div>
