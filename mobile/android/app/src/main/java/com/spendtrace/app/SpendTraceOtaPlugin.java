@@ -21,7 +21,7 @@ import java.util.zip.GZIPInputStream;
 @CapacitorPlugin(name = "SpendTraceOta")
 public class SpendTraceOtaPlugin extends Plugin {
 
-    private static final String BUILTIN_VERSION = "0.00.23";
+    private static final String BUILTIN_VERSION = "0.00.24";
 
     public static File getOtaCurrentDir(android.content.Context ctx) {
         return new File(new File(ctx.getFilesDir(), "ota"), "current");

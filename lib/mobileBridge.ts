@@ -35,7 +35,7 @@ const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
 const LAST_ACCOUNT_EMAIL_KEY = "spendtrace_last_account_email_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.23";
+const APP_VERSION = "0.00.24";
 
 let liveSyncInFlight = false;
 let liveSyncQueued = false;
@@ -1072,10 +1072,11 @@ export const mobileBridge = {
       else if (key === "ai_monthly_ym") next.ai_monthly_ym = value;
       else if (key === "razorpay_key_id") next.razorpay_key_id = value.trim();
       else if (key === "razorpay_last_payment_id") next.razorpay_last_payment_id = value.trim();
-      else if (key === "biz_name") next.business_profile = { ...next.business_profile, name: value };
-      else if (key === "biz_email") next.business_profile = { ...next.business_profile, email: value };
-      else if (key === "biz_tax_id") next.business_profile = { ...next.business_profile, tax_id: value };
-      else if (key === "biz_address") next.business_profile = { ...next.business_profile, address: value };
+      else if (key === "biz_name" || key === "business_name") next.business_profile = { ...next.business_profile, name: value };
+      else if (key === "biz_email" || key === "business_email") next.business_profile = { ...next.business_profile, email: value };
+      else if (key === "biz_tax_id" || key === "business_tax_id") next.business_profile = { ...next.business_profile, tax_id: value };
+      else if (key === "biz_address" || key === "business_address") next.business_profile = { ...next.business_profile, address: value };
+      else if (key === "biz_gst_pct" || key === "business_gst_pct") next.business_profile = { ...next.business_profile, default_gst_pct: Math.max(0, Math.min(100, Number(value) || 0)) };
       return next;
     }),
 

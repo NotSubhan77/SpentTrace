@@ -141,7 +141,17 @@ export const HubView = React.memo(function HubView({
   const [invStatus, setInvStatus] = useState<InvoiceStatus>("Paid");
   const [invPayMethod, setInvPayMethod] = useState("UPI");
   const [invLines, setInvLines] = useState<DraftLine[]>([emptyLine()]);
-  const [invTaxPct, setInvTaxPct] = useState("18");
+  const initialDefaultGst = (() => {
+    if (state.business_profile?.default_gst_pct !== undefined && Number.isFinite(Number(state.business_profile.default_gst_pct))) {
+      return String(state.business_profile.default_gst_pct);
+    }
+    // If user previously typed a pure number like "5" into the GST field, respect it!
+    const rawTax = (state.business_profile?.tax_id || "").trim();
+    if (/^\d+(\.\d+)?$/.test(rawTax) && Number(rawTax) <= 100) return rawTax;
+    return "18";
+  })();
+  const [bizGstPct, setBizGstPct] = useState(initialDefaultGst);
+  const [invTaxPct, setInvTaxPct] = useState(initialDefaultGst);
   const [invDiscPct, setInvDiscPct] = useState("0");
   const [invTerms, setInvTerms] = useState("");
   const [invNotes, setInvNotes] = useState("");
@@ -297,7 +307,7 @@ export const HubView = React.memo(function HubView({
     setInvStatus("Paid");
     setInvPayMethod("UPI");
     setInvLines([emptyLine()]);
-    setInvTaxPct("18");
+    setInvTaxPct(bizGstPct || "18");
     setInvDiscPct("0");
     setInvTerms("");
     setInvNotes("");
@@ -392,10 +402,16 @@ export const HubView = React.memo(function HubView({
 
   const handleSaveBizProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedGst = String(Math.max(0, Math.min(100, Number(bizGstPct) || 0)));
     await onSetPref("business_name", bizName.trim());
     await onSetPref("business_email", bizEmail.trim());
     await onSetPref("business_tax_id", bizTaxId.trim());
     await onSetPref("business_address", bizAddr.trim());
+    await onSetPref("business_gst_pct", cleanedGst);
+    setBizGstPct(cleanedGst);
+    if (!editingInvId) {
+      setInvTaxPct(cleanedGst);
+    }
     setBizSaved(true);
     setTimeout(() => setBizSaved(false), 1800);
   };
@@ -593,37 +609,75 @@ export const HubView = React.memo(function HubView({
             {showBizProfile && (
               <form
                 onSubmit={handleSaveBizProfile}
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3.5 mt-3 border-t border-[var(--border-subtle)]"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-3.5 mt-3 border-t border-[var(--border-subtle)] items-end"
               >
-                <input
-                  type="text"
-                  value={bizName}
-                  onChange={(e) => setBizName(e.target.value)}
-                  placeholder="Company / Your Name..."
-                  className="m-input"
-                />
-                <input
-                  type="text"
-                  value={bizEmail}
-                  onChange={(e) => setBizEmail(e.target.value)}
-                  placeholder="Email or Phone..."
-                  className="m-input"
-                />
-                <input
-                  type="text"
-                  value={bizTaxId}
-                  onChange={(e) => setBizTaxId(e.target.value)}
-                  placeholder="GST / VAT / Tax ID (opt)"
-                  className="m-input"
-                />
-                <div className="flex items-center gap-2">
+                <div>
+                  <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                    Business / Store Name
+                  </label>
                   <input
                     type="text"
-                    value={bizAddr}
-                    onChange={(e) => setBizAddr(e.target.value)}
-                    placeholder="City / Address..."
-                    className="m-input flex-1 min-w-0"
+                    value={bizName}
+                    onChange={(e) => setBizName(e.target.value)}
+                    placeholder="Company / Your Name..."
+                    className="m-input w-full"
                   />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                    Email or Phone
+                  </label>
+                  <input
+                    type="text"
+                    value={bizEmail}
+                    onChange={(e) => setBizEmail(e.target.value)}
+                    placeholder="Email or Phone..."
+                    className="m-input w-full"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                    Default GST / Tax %
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={bizGstPct}
+                    onChange={(e) => {
+                      setBizGstPct(e.target.value);
+                      if (!editingInvId) setInvTaxPct(e.target.value);
+                    }}
+                    placeholder="e.g. 5 or 18"
+                    className="m-input w-full font-mono-code"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                    GSTIN / Tax ID (opt)
+                  </label>
+                  <input
+                    type="text"
+                    value={bizTaxId}
+                    onChange={(e) => setBizTaxId(e.target.value)}
+                    placeholder="22AAAAA0000A1Z5"
+                    className="m-input w-full"
+                  />
+                </div>
+                <div className="flex items-end gap-2">
+                  <div className="flex-1 min-w-0">
+                    <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                      City / Address
+                    </label>
+                    <input
+                      type="text"
+                      value={bizAddr}
+                      onChange={(e) => setBizAddr(e.target.value)}
+                      placeholder="City / Address..."
+                      className="m-input w-full"
+                    />
+                  </div>
                   <button type="submit" className="m-btn-primary shrink-0">
                     <Check size={14} />
                     <span>{bizSaved ? "Saved" : "Save"}</span>

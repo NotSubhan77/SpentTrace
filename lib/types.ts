@@ -115,6 +115,7 @@ export interface BusinessProfile {
   email: string;
   tax_id: string;
   address: string;
+  default_gst_pct?: number;
 }
 
 export interface Invoice {

@@ -3,16 +3,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { GlassSelect } from "./GlassSelect";
 import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  ReferenceLine,
-} from "recharts";
-import {
   Plus,
   Pencil,
   Trash2,
@@ -23,9 +13,6 @@ import {
   FileSpreadsheet,
   FileText,
   Download,
-  BarChart3,
-  ChevronDown,
-  ChevronUp,
 } from "lucide-react";
 import {
   AppStatePayload,
@@ -146,7 +133,6 @@ export const CollectionsView = React.memo(function CollectionsView({
   const csvInputRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<string>("all");
   const [monthScope, setMonthScope] = useState<"all" | "month">("all");
-  const [showCharts, setShowCharts] = useState(true);
   const [search, setSearch] = useState("");
   const [name, setName] = useState("");
   const [priceStr, setPriceStr] = useState("");
@@ -753,124 +739,7 @@ export const CollectionsView = React.memo(function CollectionsView({
         </div>
       </div>
 
-      {/* 3. Interactive Multi-Month Collection Charts */}
-      <div className="m-card p-4 sm:p-5 space-y-3">
-        <button
-          type="button"
-          onClick={() => setShowCharts((v) => !v)}
-          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-2">
-            <BarChart3 size={15} className="text-[var(--accent)]" />
-            <span className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-              Monthly Spending &amp; Repeat Item Insights
-            </span>
-          </div>
-          <span className="text-[var(--text-muted)]">
-            {showCharts ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-          </span>
-        </button>
-
-        {showCharts && (
-          <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr] gap-4 pt-1">
-            {/* Monthly Bar Chart */}
-            <div className="m-elevated p-3.5">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-medium text-[var(--text-secondary)]">
-                  Spend by Month ({stats.monthlySeries.length} mo)
-                </span>
-                {stats.allowance > 0 && (
-                  <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                    Target: {formatMoney(stats.allowance, state.currency, state.privacy_mode)}
-                  </span>
-                )}
-              </div>
-              <div className="h-[175px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={stats.monthlySeries} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 11, fill: "var(--text-muted)" }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "var(--text-muted)" }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={(v) => (state.privacy_mode ? "••" : `${state.currency}${v}`)}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "var(--bg-card-solid)",
-                        border: "1px solid var(--border-strong)",
-                        borderRadius: "10px",
-                        fontSize: "12px",
-                      }}
-                      formatter={(val: number) => [
-                        state.privacy_mode ? `${state.currency}••••` : `${state.currency}${Number(val).toFixed(2)}`,
-                        "Spent",
-                      ]}
-                    />
-                    {stats.allowance > 0 && (
-                      <ReferenceLine
-                        y={stats.allowance / 100}
-                        stroke="var(--amber)"
-                        strokeDasharray="4 4"
-                      />
-                    )}
-                    <Bar dataKey="spent" fill="var(--accent)" radius={[6, 6, 0, 0]} maxBarSize={36} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            {/* Top / Repeated Items Breakdown */}
-            <div className="m-elevated p-3.5 flex flex-col justify-between gap-2.5">
-              <div className="text-xs font-medium text-[var(--text-secondary)]">
-                Top Items in {activeCol.name}
-              </div>
-              {stats.topRepeated.length === 0 ? (
-                <div className="text-xs text-[var(--text-muted)] py-8 text-center">
-                  Log purchased entries or import a CSV to populate trends.
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {stats.topRepeated.map((entry) => {
-                    const share = stats.libraryVal > 0 ? Math.round((entry.total / stats.libraryVal) * 100) : 0;
-                    return (
-                      <div key={entry.name} className="space-y-1">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-medium text-[var(--text-primary)] truncate">
-                            {entry.name}
-                            {entry.count > 1 && (
-                              <span className="ml-1.5 text-[10.5px] text-[var(--accent)] tabular-nums">
-                                ×{entry.count}
-                              </span>
-                            )}
-                          </span>
-                          <span className="font-mono-code text-[11.5px] text-[var(--text-secondary)] shrink-0">
-                            {formatMoney(entry.total, state.currency, state.privacy_mode)}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full rounded-full bg-[var(--bg-input)] overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-[var(--accent)]"
-                            style={{ width: `${Math.max(4, share)}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 4. Multi-Month Transaction Quick Add Bar */}
+      {/* 3. Multi-Month Transaction Quick Add Bar */}
       <form onSubmit={handleQuickAdd} className="m-card p-3.5 sm:px-4 sm:py-3.5">
         <div className="grid grid-cols-2 sm:flex items-center gap-2 flex-wrap">
           <input

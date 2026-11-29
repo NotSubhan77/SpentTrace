@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.23";
+const APP_DISPLAY_VERSION = "0.00.24";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 function getActiveDisplayVersion() {
@@ -1403,6 +1403,10 @@ class SpendTraceDb {
         email: this.getPref("business_email") || "",
         tax_id: this.getPref("business_tax_id") || "",
         address: this.getPref("business_address") || "",
+        default_gst_pct:
+          this.getPref("business_gst_pct") !== "" && this.getPref("business_gst_pct") !== null
+            ? Number(this.getPref("business_gst_pct"))
+            : 18,
       },
       last_backup_at: lastBackupAt,
       gdrive_token_configured: gdriveConnected,

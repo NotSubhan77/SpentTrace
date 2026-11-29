@@ -33,10 +33,10 @@ import {
   Wifi,
   Sparkles,
   CreditCard,
-  KeyRound,
   EyeOff,
 } from "lucide-react";
 import { isDesktopElectron } from "@/lib/api";
+import { RAZORPAY_KEY_ID } from "@/lib/razorpayConfig";
 import {
   AI_PLANS,
   AiPlanDefinition,
@@ -85,7 +85,7 @@ const SETTINGS_NAV: {
   {
     id: "ai",
     label: "AI & Limits",
-    desc: "Daily/monthly quotas & BYOK",
+    desc: "Daily & monthly quotas",
     icon: Sparkles,
   },
   {
@@ -232,12 +232,9 @@ export const SettingsView = React.memo(function SettingsView({
   const [pinMsg, setPinMsg] = useState<string | null>(null);
 
   // AI & Pricing (Razorpay) state
-  const [byokKeyInput, setByokKeyInput] = useState(state.ai_byok_enabled ? state.gemini_api_key || "" : "");
-  const [aiSettingsMsg, setAiSettingsMsg] = useState<string | null>(null);
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(
     state.ai_plan_billing === "yearly" ? "yearly" : "monthly"
   );
-  const [rzpKeyInput, setRzpKeyInput] = useState(state.razorpay_key_id || "");
   const [rzpBusyPlan, setRzpBusyPlan] = useState<string | null>(null);
   const [pricingMsg, setPricingMsg] = useState<string | null>(null);
 
@@ -251,10 +248,6 @@ export const SettingsView = React.memo(function SettingsView({
       }
     }
   }, [requestedSection]);
-
-  useEffect(() => {
-    setRzpKeyInput(state.razorpay_key_id || "");
-  }, [state.razorpay_key_id]);
 
   const activatePlanAfterPayment = async (
     plan: AiPlanDefinition,
@@ -282,10 +275,10 @@ export const SettingsView = React.memo(function SettingsView({
     }
 
     const priceInr = billingCycle === "yearly" ? plan.yearlyInr : plan.monthlyInr;
-    const keyId = (rzpKeyInput || state.razorpay_key_id || "").trim();
+    const keyId = (RAZORPAY_KEY_ID || state.razorpay_key_id || "").trim();
     if (!keyId) {
       setPricingMsg(
-        "Enter your Razorpay Key ID (rzp_test_... or rzp_live_...) below to launch Razorpay Checkout, or use Sandbox Preview to test plan limits."
+        "Razorpay Test Key ID is not configured yet in lib/razorpayConfig.ts (.env.local NEXT_PUBLIC_RAZORPAY_KEY_ID). You can test plan quotas using Test Mode below."
       );
       return;
     }
@@ -596,14 +589,14 @@ export const SettingsView = React.memo(function SettingsView({
                     Appearance Theme
                   </div>
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                    Switch between Graphite Dark and Warm Paper light surfaces with Ledger Emerald accents
+                    Switch between Graphite Dark and crisp Alabaster Light surfaces with Ledger Emerald accents
                   </div>
                 </div>
                 <div className="h-[38px] p-1 rounded-[12px] bg-[var(--bg-input)] border border-[var(--border-subtle)] grid grid-cols-2 sm:inline-flex items-center w-full sm:w-auto">
                   {(
                     [
                       ["dark", "Graphite Dark"],
-                      ["light", "Warm Paper"],
+                      ["light", "Alabaster Light"],
                     ] as [AppTheme, string][]
                   ).map(([t, lbl]) => (
                     <button
@@ -1389,70 +1382,6 @@ export const SettingsView = React.memo(function SettingsView({
                   {aiQuota.aiEnabled ? "AI Enabled" : "AI Disabled"}
                 </button>
               </div>
-
-              {/* Bring Your Own Gemini API Key (Optional) */}
-              <div className="m-elevated p-4 sm:p-5 space-y-3">
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border-outer)] text-[var(--text-secondary)] flex items-center justify-center shrink-0">
-                      <KeyRound size={17} />
-                    </div>
-                    <div>
-                      <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                        Bring Your Own Gemini API Key (Optional)
-                      </div>
-                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                        Use your own Google AI Studio key to run unlimited requests outside plan limits
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onSetPref("ai_byok_enabled", state.ai_byok_enabled ? "0" : "1")}
-                    className={`h-[32px] px-3 rounded-[9px] text-xs font-medium border cursor-pointer shrink-0 ${
-                      state.ai_byok_enabled
-                        ? "bg-[var(--accent-soft)] border-[var(--accent)]/35 text-[var(--accent)]"
-                        : "bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-muted)]"
-                    }`}
-                  >
-                    {state.ai_byok_enabled ? "BYOK Active" : "Use Managed Plan"}
-                  </button>
-                </div>
-
-                {state.ai_byok_enabled && (
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-                    <input
-                      type="password"
-                      value={byokKeyInput}
-                      onChange={(e) => {
-                        setByokKeyInput(e.target.value);
-                        setAiSettingsMsg(null);
-                      }}
-                      placeholder="Paste your AIza... Gemini API key"
-                      className="m-input flex-1 font-mono-code text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await onSetPref("gemini_api_key", byokKeyInput.trim());
-                        setAiSettingsMsg(
-                          byokKeyInput.trim()
-                            ? "Custom Gemini key saved locally."
-                            : "Cleared custom key."
-                        );
-                      }}
-                      className="m-btn-primary shrink-0"
-                    >
-                      <Check size={14} />
-                      <span>Save Key</span>
-                    </button>
-                  </div>
-                )}
-
-                {aiSettingsMsg && (
-                  <div className="text-xs font-medium text-[var(--accent)]">{aiSettingsMsg}</div>
-                )}
-              </div>
             </div>
           </div>
         )}
@@ -1591,7 +1520,7 @@ export const SettingsView = React.memo(function SettingsView({
                         )}
                       </button>
 
-                      {!isCurrent && plan.id !== "free" && !(rzpKeyInput || state.razorpay_key_id)?.trim() && (
+                      {!isCurrent && plan.id !== "free" && !(RAZORPAY_KEY_ID || state.razorpay_key_id)?.trim() && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1603,7 +1532,7 @@ export const SettingsView = React.memo(function SettingsView({
                           }
                           className="w-full h-[30px] rounded-[8px] text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                         >
-                          Test Activate ({plan.name} Sandbox)
+                          Test Mode Preview ({plan.name})
                         </button>
                       )}
                     </div>
@@ -1612,47 +1541,19 @@ export const SettingsView = React.memo(function SettingsView({
               })}
             </div>
 
-            {/* Active Razorpay Subscription Receipt + Merchant Key Setup */}
-            <div className="m-elevated p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div>
-                  <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                    Razorpay Checkout Configuration
-                  </div>
-                  <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                    Connect your Razorpay Key ID (<code>rzp_test_...</code> or <code>rzp_live_...</code>) for live UPI, Card &amp; NetBanking payments
-                  </div>
-                </div>
-                {state.razorpay_last_payment_id && (
-                  <span className="px-2.5 py-1 rounded-md bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-mono-code text-[var(--text-secondary)]">
-                    Last Ref: {state.razorpay_last_payment_id}
-                  </span>
-                )}
+            {/* Clean Payment Status Footer (Zero API key inputs shown to end users!) */}
+            <div className="m-elevated p-4 flex items-center justify-between gap-3 flex-wrap text-xs">
+              <div className="flex items-center gap-2.5 text-[var(--text-secondary)]">
+                <ShieldCheck size={16} className="text-[var(--green)] shrink-0" />
+                <span>
+                  Secured by <strong className="text-[var(--text-primary)]">Razorpay</strong> · UPI, Cards &amp; NetBanking supported
+                </span>
               </div>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <input
-                  type="text"
-                  value={rzpKeyInput}
-                  onChange={(e) => setRzpKeyInput(e.target.value)}
-                  placeholder="rzp_test_xxxxxxxxxxxxxx"
-                  className="m-input flex-1 font-mono-code text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await onSetPref("razorpay_key_id", rzpKeyInput.trim());
-                    setPricingMsg(
-                      rzpKeyInput.trim()
-                        ? "Razorpay Key ID saved. Click any paid plan above to launch Razorpay Checkout."
-                        : "Cleared Razorpay Key ID."
-                    );
-                  }}
-                  className="m-btn-secondary shrink-0"
-                >
-                  <Check size={14} />
-                  <span>Save Razorpay Key</span>
-                </button>
-              </div>
+              {state.razorpay_last_payment_id && (
+                <span className="px-2.5 py-1 rounded-md bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-mono-code text-[var(--text-secondary)]">
+                  Last Ref: {state.razorpay_last_payment_id}
+                </span>
+              )}
             </div>
           </div>
         )}

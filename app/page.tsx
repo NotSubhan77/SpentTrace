@@ -55,7 +55,7 @@ const HEADER_META: Record<TabId, { title: string; mobileTitle: string; subtitle:
   dashboard: {
     title: "Overview",
     mobileTitle: "Overview",
-    subtitle: "Your month, spending pace & SpendTrace AI quick log",
+    subtitle: "Quick entry, spending pace, savings goals & recurring bills",
   },
   transactions: {
     title: "Transactions",
@@ -68,9 +68,9 @@ const HEADER_META: Record<TabId, { title: string; mobileTitle: string; subtitle:
     subtitle: "AI-tailored lifecycle planner for any industry — Wishlist, Owned, Gifted & Refunded",
   },
   analytics: {
-    title: "Analytics & Goals",
+    title: "Analytics",
     mobileTitle: "Analytics",
-    subtitle: "Interactive charts, category limits, savings goals & recurring bills",
+    subtitle: "Multi-month cashflow, burn pace, category limits, collection trends & AI verdicts",
   },
   hub: {
     title: "Finance Hub",
@@ -505,7 +505,7 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.23"}
+          appVersion={state.app_version || "0.00.24"}
           availableUpdate={availableUpdate}
           onOpenUpdate={() => availableUpdate && setPendingUpdate(availableUpdate)}
           onToggleTheme={() =>
@@ -527,7 +527,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.23"}
+          appVersion={state.app_version || "0.00.24"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -563,7 +563,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.23"}
+            appVersion={state.app_version || "0.00.24"}
             authUser={state.auth_user}
             isDesktop={isDesktop}
             linkedPhone={state.linked_phone ?? null}
@@ -589,20 +589,12 @@ export default function SpendTraceApp() {
                 <button
                   type="button"
                   onClick={() => setCmdOpen(true)}
-                  title="Search & Quick Commands"
-                  className="inline-flex sm:hidden m-icon-btn !w-[34px] !h-[34px] !rounded-full glass-pill"
+                  title="Search & Quick Commands (Ctrl+K)"
+                  className="h-[34px] sm:h-[38px] w-[34px] sm:w-auto sm:px-3 rounded-full glass-pill inline-flex items-center justify-center gap-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
                 >
-                  <Search size={15} className="text-[var(--accent)]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCmdOpen(true)}
-                  title="Open Command Palette (Ctrl+K)"
-                  className="hidden sm:inline-flex h-[38px] px-3 rounded-full glass-pill items-center gap-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-                >
-                  <Search size={14} className="text-[var(--accent)]" />
+                  <Search size={14} className="text-[var(--accent)] shrink-0" />
                   <span className="hidden lg:inline">Search</span>
-                  <kbd className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                  <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono-code bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
                     Ctrl K
                   </kbd>
                 </button>
@@ -712,6 +704,41 @@ export default function SpendTraceApp() {
                       setTab("collections");
                     }}
                     onOpenReceiptScanner={openReceiptScanner}
+                    onAddGoalModal={() => {
+                      setEditingGoal(null);
+                      setGoalModalOpen(true);
+                    }}
+                    onEditGoal={(g) => {
+                      setEditingGoal(g);
+                      setGoalModalOpen(true);
+                    }}
+                    onAddGoalContrib={(g, delta) =>
+                      runMutation(() =>
+                        api.upsertGoal({ ...g, saved_amount: g.saved_amount + delta })
+                      )
+                    }
+                    onDeleteGoal={(id) => runMutation(() => api.deleteGoal(id))}
+                    onAddSubModal={() => {
+                      setEditingSub(null);
+                      setSubModalOpen(true);
+                    }}
+                    onEditSub={(s) => {
+                      setEditingSub(s);
+                      setSubModalOpen(true);
+                    }}
+                    onPaySub={(s) =>
+                      runMutation(() =>
+                        api.paySubscriptionMonth(s.id, activeMonth.year, activeMonth.month)
+                      )
+                    }
+                    onToggleSubAutoPay={(s) =>
+                      runMutation(() =>
+                        api.upsertSubscription({ ...s, auto_pay: !s.auto_pay })
+                      )
+                    }
+                    onDeleteSub={(id) =>
+                      runMutation(() => api.deleteSubscription(id))
+                    }
                   />
                 </div>
               )}
@@ -813,41 +840,6 @@ export default function SpendTraceApp() {
                     aiConclusion={aiConclusion}
                     aiBusy={aiBusy}
                     onGenerateConclusion={handleAiConclusion}
-                    onAddGoalModal={() => {
-                      setEditingGoal(null);
-                      setGoalModalOpen(true);
-                    }}
-                    onEditGoal={(g) => {
-                      setEditingGoal(g);
-                      setGoalModalOpen(true);
-                    }}
-                    onAddGoalContrib={(g, delta) =>
-                      runMutation(() =>
-                        api.upsertGoal({ ...g, saved_amount: g.saved_amount + delta })
-                      )
-                    }
-                    onDeleteGoal={(id) => runMutation(() => api.deleteGoal(id))}
-                    onAddSubModal={() => {
-                      setEditingSub(null);
-                      setSubModalOpen(true);
-                    }}
-                    onEditSub={(s) => {
-                      setEditingSub(s);
-                      setSubModalOpen(true);
-                    }}
-                    onPaySub={(s) =>
-                      runMutation(() =>
-                        api.paySubscriptionMonth(s.id, activeMonth.year, activeMonth.month)
-                      )
-                    }
-                    onToggleSubAutoPay={(s) =>
-                      runMutation(() =>
-                        api.upsertSubscription({ ...s, auto_pay: !s.auto_pay })
-                      )
-                    }
-                    onDeleteSub={(id) =>
-                      runMutation(() => api.deleteSubscription(id))
-                    }
                   />
                 </div>
               )}
