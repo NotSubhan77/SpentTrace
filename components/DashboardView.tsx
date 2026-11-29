@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import { motion, useMotionValue, animate } from "framer-motion";
 import { GlassSelect } from "./GlassSelect";
 import CountUp from "./react-bits/CountUp";
 import SpotlightCard from "./react-bits/SpotlightCard";
@@ -211,12 +212,16 @@ export const DashboardView = React.memo(function DashboardView({
   const [goalInputs, setGoalInputs] = useState<Record<string, string>>({});
   const [cardOrder, setCardOrder] = useState<DashboardCardId[]>(loadSavedCardOrder);
   const [draggingId, setDraggingId] = useState<DashboardCardId | null>(null);
+  const [settlingId, setSettlingId] = useState<DashboardCardId | null>(null);
+  const dragX = useMotionValue(0);
+  const dragY = useMotionValue(0);
   const cardRefs = useRef<Partial<Record<DashboardCardId, HTMLDivElement | null>>>({});
   const gridRef = useRef<HTMLDivElement | null>(null);
   const draggingIdRef = useRef<DashboardCardId | null>(null);
   const lastSwapAtRef = useRef<number>(0);
   const pointerYRef = useRef<number>(0);
   const autoScrollRafRef = useRef<number | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
 
   const isCustomOrder = useMemo(
     () => cardOrder.some((id, idx) => id !== DEFAULT_DASHBOARD_CARD_ORDER[idx]),
@@ -244,8 +249,20 @@ export const DashboardView = React.memo(function DashboardView({
       e.preventDefault();
       e.stopPropagation();
 
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
+      dragX.stop();
+      dragY.stop();
+      dragX.set(0);
+      dragY.set(0);
+
       draggingIdRef.current = cardId;
+      let lastClientX = e.clientX;
+      let lastClientY = e.clientY;
       pointerYRef.current = e.clientY;
+      setSettlingId(null);
       setDraggingId(cardId);
       document.body.style.userSelect = "none";
 
@@ -257,19 +274,28 @@ export const DashboardView = React.memo(function DashboardView({
           return;
         }
         const y = pointerYRef.current;
-        const topEdge = scrollHost ? scrollHost.getBoundingClientRect().top + 72 : 84;
+        const topEdge = scrollHost ? scrollHost.getBoundingClientRect().top + 76 : 84;
         const bottomEdge = scrollHost
-          ? scrollHost.getBoundingClientRect().bottom - 72
+          ? scrollHost.getBoundingClientRect().bottom - 76
           : window.innerHeight - 96;
         let delta = 0;
         if (y < topEdge) {
-          delta = -Math.min(16, Math.max(4, Math.round((topEdge - y) / 6)));
+          delta = -Math.min(14, Math.max(3, Math.round((topEdge - y) / 6)));
         } else if (y > bottomEdge) {
-          delta = Math.min(16, Math.max(4, Math.round((y - bottomEdge) / 6)));
+          delta = Math.min(14, Math.max(3, Math.round((y - bottomEdge) / 6)));
         }
         if (delta !== 0) {
-          if (scrollHost) scrollHost.scrollTop += delta;
-          else window.scrollBy(0, delta);
+          if (scrollHost) {
+            const before = scrollHost.scrollTop;
+            scrollHost.scrollTop += delta;
+            const actual = scrollHost.scrollTop - before;
+            if (actual !== 0) dragY.set(dragY.get() + actual);
+          } else {
+            const before = window.scrollY;
+            window.scrollBy(0, delta);
+            const actual = window.scrollY - before;
+            if (actual !== 0) dragY.set(dragY.get() + actual);
+          }
         }
         autoScrollRafRef.current = requestAnimationFrame(stepAutoScroll);
       };
@@ -279,23 +305,41 @@ export const DashboardView = React.memo(function DashboardView({
       const onMove = (ev: PointerEvent) => {
         const activeId = draggingIdRef.current;
         if (!activeId) return;
+
+        const dx = ev.clientX - lastClientX;
+        const dy = ev.clientY - lastClientY;
+        lastClientX = ev.clientX;
+        lastClientY = ev.clientY;
         pointerYRef.current = ev.clientY;
 
+        dragX.set(dragX.get() + dx);
+        dragY.set(dragY.get() + dy);
+
         const now = Date.now();
-        if (now - lastSwapAtRef.current < 130) return;
+        if (now - lastSwapAtRef.current < 160) return;
 
         for (const candidateId of DEFAULT_DASHBOARD_CARD_ORDER) {
           if (candidateId === activeId) continue;
-          const node = cardRefs.current[candidateId];
-          if (!node) continue;
-          const r = node.getBoundingClientRect();
+          const targetNode = cardRefs.current[candidateId];
+          if (!targetNode) continue;
+          const tr = targetNode.getBoundingClientRect();
           if (
-            ev.clientX >= r.left &&
-            ev.clientX <= r.right &&
-            ev.clientY >= r.top &&
-            ev.clientY <= r.bottom
+            ev.clientX >= tr.left &&
+            ev.clientX <= tr.right &&
+            ev.clientY >= tr.top &&
+            ev.clientY <= tr.bottom
           ) {
             lastSwapAtRef.current = now;
+            const activeNode = cardRefs.current[activeId];
+            if (activeNode) {
+              const ar = activeNode.getBoundingClientRect();
+              const curX = dragX.get();
+              const curY = dragY.get();
+              const slotDeltaX = tr.left - (ar.left - curX);
+              const slotDeltaY = tr.top - (ar.top - curY);
+              dragX.set(curX - slotDeltaX);
+              dragY.set(curY - slotDeltaY);
+            }
             setCardOrder((prev) => {
               const fromIdx = prev.indexOf(activeId);
               const toIdx = prev.indexOf(candidateId);
@@ -311,6 +355,7 @@ export const DashboardView = React.memo(function DashboardView({
       };
 
       const finishDrag = () => {
+        const droppedId = draggingIdRef.current;
         draggingIdRef.current = null;
         setDraggingId(null);
         document.body.style.userSelect = "";
@@ -318,18 +363,29 @@ export const DashboardView = React.memo(function DashboardView({
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", finishDrag);
         window.removeEventListener("pointercancel", finishDrag);
+
+        if (droppedId) {
+          setSettlingId(droppedId);
+          animate(dragX, 0, { duration: 0.24, ease: [0.22, 1, 0.36, 1] });
+          animate(dragY, 0, { duration: 0.24, ease: [0.22, 1, 0.36, 1] });
+          settleTimerRef.current = window.setTimeout(() => {
+            setSettlingId(null);
+            settleTimerRef.current = null;
+          }, 250);
+        }
       };
 
       window.addEventListener("pointermove", onMove, { passive: true });
       window.addEventListener("pointerup", finishDrag);
       window.addEventListener("pointercancel", finishDrag);
     },
-    [stopAutoScroll]
+    [dragX, dragY, stopAutoScroll]
   );
 
   useEffect(() => {
     return () => {
       stopAutoScroll();
+      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
       document.body.style.userSelect = "";
     };
   }, [stopAutoScroll]);
@@ -884,9 +940,9 @@ export const DashboardView = React.memo(function DashboardView({
         );
 
         const cardWrapClass = (id: DashboardCardId, extra: string) =>
-          `m-card p-4 sm:p-5 flex flex-col transition-[border-color,opacity,transform] duration-150 ${extra} ${
+          `m-card p-4 sm:p-5 flex flex-col h-full transition-[border-color,box-shadow] duration-150 ${extra} ${
             draggingId === id
-              ? "ring-2 ring-[var(--accent)] border-[var(--accent)]/60 opacity-95 scale-[0.99] z-20"
+              ? "ring-2 ring-[var(--accent)] border-[var(--accent)]/70 shadow-[0_24px_48px_rgba(0,0,0,0.36)]"
               : draggingId
               ? "border-dashed border-[var(--border-strong)]"
               : ""
@@ -896,10 +952,6 @@ export const DashboardView = React.memo(function DashboardView({
           if (id === "breakdown") {
             return (
               <div
-                key={id}
-                ref={(el) => {
-                  cardRefs.current[id] = el;
-                }}
                 data-dash-card={id}
                 className={cardWrapClass(id, "min-h-[272px] lg:h-[328px]")}
               >
@@ -1028,10 +1080,6 @@ export const DashboardView = React.memo(function DashboardView({
           if (id === "pace") {
             return (
               <div
-                key={id}
-                ref={(el) => {
-                  cardRefs.current[id] = el;
-                }}
                 data-dash-card={id}
                 className={cardWrapClass(id, "h-[280px] lg:h-[328px]")}
               >
@@ -1129,10 +1177,6 @@ export const DashboardView = React.memo(function DashboardView({
           if (id === "goals") {
             return (
               <div
-                key={id}
-                ref={(el) => {
-                  cardRefs.current[id] = el;
-                }}
                 data-dash-card={id}
                 className={cardWrapClass(id, "lg:h-[328px]")}
               >
@@ -1277,10 +1321,6 @@ export const DashboardView = React.memo(function DashboardView({
           if (id === "bills") {
             return (
               <div
-                key={id}
-                ref={(el) => {
-                  cardRefs.current[id] = el;
-                }}
                 data-dash-card={id}
                 className={cardWrapClass(id, "lg:h-[328px]")}
               >
@@ -1431,10 +1471,6 @@ export const DashboardView = React.memo(function DashboardView({
           if (id === "collections") {
             return (
               <div
-                key={id}
-                ref={(el) => {
-                  cardRefs.current[id] = el;
-                }}
                 data-dash-card={id}
                 className={cardWrapClass(id, "lg:h-[328px]")}
               >
@@ -1521,10 +1557,6 @@ export const DashboardView = React.memo(function DashboardView({
 
           return (
             <div
-              key={id}
-              ref={(el) => {
-                cardRefs.current[id] = el;
-              }}
               data-dash-card={id}
               className={cardWrapClass(id, "lg:h-[328px]")}
             >
@@ -1613,7 +1645,32 @@ export const DashboardView = React.memo(function DashboardView({
               </div>
             )}
             <div ref={gridRef} className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-              {cardOrder.map((id) => renderCard(id))}
+              {cardOrder.map((id) => {
+                const isActiveDrag = draggingId === id;
+                const isMoving = isActiveDrag || settlingId === id;
+                return (
+                  <motion.div
+                    key={id}
+                    ref={(el) => {
+                      cardRefs.current[id] = el;
+                    }}
+                    layout={isActiveDrag ? false : "position"}
+                    animate={{ scale: isActiveDrag ? 1.015 : 1 }}
+                    transition={{
+                      layout: { duration: 0.26, ease: [0.22, 1, 0.36, 1] },
+                      scale: { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+                    }}
+                    style={
+                      isMoving
+                        ? { x: dragX, y: dragY, zIndex: 40, willChange: "transform" }
+                        : undefined
+                    }
+                    className="relative"
+                  >
+                    {renderCard(id)}
+                  </motion.div>
+                );
+              })}
             </div>
           </div>
         );

@@ -486,7 +486,7 @@ export const HubView = React.memo(function HubView({
       : state.invoices.filter((i) => i.status === invFilter);
 
   return (
-    <div className="space-y-4 pb-16">
+    <div className="space-y-4 pb-24 md:pb-10">
       {/* Sub-tab Segmented Bar (Single Horizontal Scroll Row — ZERO overlap on mobile!) + Executive PDF Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar p-1 rounded-[14px] glass-pill flex items-center gap-1 flex-nowrap">

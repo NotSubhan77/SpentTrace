@@ -415,7 +415,7 @@ export const AnalyticsView = React.memo(function AnalyticsView({
   };
 
   return (
-    <div className="space-y-4 pb-20">
+    <div className="space-y-4 pb-24 md:pb-10">
       {/* 1. Executive KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
         <div className="m-card p-4 flex flex-col justify-between min-h-[96px]">

@@ -607,7 +607,7 @@ export const SettingsView = React.memo(function SettingsView({
     : "Never";
 
   return (
-    <div className="flex flex-col md:grid md:grid-cols-[232px_1fr] gap-3.5 md:gap-4 md:h-full min-h-0 items-stretch pb-1">
+    <div className="flex flex-col md:grid md:grid-cols-[232px_1fr] gap-3.5 md:gap-4 md:h-full min-h-0 items-stretch pb-8 md:pb-1">
       {/* Left Multi-Page Settings Navigation Rail — Full Height on Desktop, Locked Slim Slider on Mobile */}
       <div className="m-card p-2 md:p-3 shrink-0 md:h-full flex flex-col justify-between min-h-0">
         <div className="flex md:block items-center gap-1.5 md:space-y-1 overflow-x-auto no-scrollbar md:overflow-y-auto md:pr-0.5">
@@ -669,11 +669,11 @@ export const SettingsView = React.memo(function SettingsView({
         </div>
       </div>
 
-      {/* Right Focused Settings Container — Full Height with Independent Scroll */}
-      <div className="min-w-0 h-full min-h-0 flex flex-col">
+      {/* Right Focused Settings Container — Natural Scroll on Mobile, Independent Pane Scroll on Desktop */}
+      <div className="min-w-0 md:h-full md:min-h-0 flex flex-col">
         {/* PAGE 1: GENERAL & APPEARANCE (No Auto-Detect button, No AI API Key box!) */}
         {section === "general" && (
-          <div className="m-card p-6 space-y-5 h-full min-h-0 overflow-y-auto">
+          <div className="m-card p-6 space-y-5 md:h-full md:min-h-0 md:overflow-y-auto">
             <div>
               <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
                 General &amp; Appearance
@@ -846,7 +846,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE 2: INDUSTRY PRESETS */}
         {section === "presets" && (
-          <div className="m-card p-6 space-y-4 h-full min-h-0 overflow-y-auto">
+          <div className="m-card p-6 space-y-4 md:h-full md:min-h-0 md:overflow-y-auto">
             <div>
               <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
                 Industry &amp; Sector Presets
@@ -907,7 +907,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE 3: CATEGORIES & MONTHLY LIMITS */}
         {section === "categories" && (
-          <div className="m-card p-6 space-y-4 h-full min-h-0 overflow-y-auto">
+          <div className="m-card p-6 space-y-4 md:h-full md:min-h-0 md:overflow-y-auto">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
@@ -1058,7 +1058,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE 4: WHATSAPP-STYLE GOOGLE DRIVE BACKUP & LOCAL DATA (Zero OneDrive!) */}
         {section === "backups" && (
-          <div className="m-card p-6 space-y-5 h-full min-h-0 overflow-y-auto">
+          <div className="m-card p-6 space-y-5 md:h-full md:min-h-0 md:overflow-y-auto">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
                 <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
@@ -1280,7 +1280,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE: LINKED DEVICES (Zovio-Style Phone ↔ Windows QR Link & Wi-Fi Sync!) */}
         {section === "linked" && (
-          <div className="m-card p-5 sm:p-6 h-full min-h-0 overflow-y-auto flex flex-col justify-between gap-6">
+          <div className="m-card p-5 sm:p-6 md:h-full md:min-h-0 md:overflow-y-auto flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
@@ -1432,7 +1432,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE: AI & USAGE LIMITS */}
         {section === "ai" && (
-          <div className="m-card p-6 h-full min-h-0 overflow-y-auto flex flex-col justify-between gap-6">
+          <div className="m-card p-6 md:h-full md:min-h-0 md:overflow-y-auto flex flex-col justify-between gap-6">
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
@@ -1549,7 +1549,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE: PRICING & RAZORPAY PLANS (MONTHLY ONLY, HARDENED) */}
         {section === "pricing" && (
-          <div className="m-card p-6 h-full min-h-0 overflow-y-auto space-y-5">
+          <div className="m-card p-6 md:h-full md:min-h-0 md:overflow-y-auto space-y-5">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
                 <div className="flex items-center gap-2.5 flex-wrap">
@@ -1795,7 +1795,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE 5: APP LOCK & SECURITY */}
         {section === "applock" && (
-          <div className="m-card p-6 h-full min-h-0 overflow-y-auto flex flex-col justify-between gap-6">
+          <div className="m-card p-6 md:h-full md:min-h-0 md:overflow-y-auto flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
@@ -2119,7 +2119,7 @@ export const SettingsView = React.memo(function SettingsView({
 
         {/* PAGE 6: UPDATES & ABOUT (Full-Height Live OTA Updater!) */}
         {section === "updates" && (
-          <div className="m-card p-6 h-full min-h-0 overflow-y-auto flex flex-col justify-between gap-6">
+          <div className="m-card p-6 md:h-full md:min-h-0 md:overflow-y-auto flex flex-col justify-between gap-6">
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>

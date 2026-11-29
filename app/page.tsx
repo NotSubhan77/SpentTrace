@@ -505,7 +505,7 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.27"}
+          appVersion={state.app_version || "0.00.28"}
           availableUpdate={availableUpdate}
           onOpenUpdate={() => availableUpdate && setPendingUpdate(availableUpdate)}
           onToggleTheme={() =>
@@ -527,7 +527,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.27"}
+          appVersion={state.app_version || "0.00.28"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -563,7 +563,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.27"}
+            appVersion={state.app_version || "0.00.28"}
             authUser={state.auth_user}
             isDesktop={isDesktop}
             linkedPhone={state.linked_phone ?? null}
@@ -678,10 +678,10 @@ export default function SpendTraceApp() {
             <main
               className={`relative z-10 flex-1 min-h-0 px-3.5 md:px-6 ${
                 tab === "ai"
-                  ? "pb-[84px] md:pb-4 overflow-hidden"
+                  ? "pb-[calc(92px+env(safe-area-inset-bottom))] md:pb-4 overflow-hidden"
                   : tab === "settings"
-                  ? "pb-28 md:pb-4 md:overflow-hidden overflow-y-auto"
-                  : "pb-28 md:pb-4 overflow-y-auto"
+                  ? "pb-[calc(116px+env(safe-area-inset-bottom))] md:pb-4 md:overflow-hidden overflow-y-auto"
+                  : "pb-[calc(116px+env(safe-area-inset-bottom))] md:pb-4 overflow-y-auto"
               }`}
             >
               {/* Keep-Alive Tab Panels: once mounted, tabs hide via CSS (0 unmount, 0 Recharts rebuild = <15ms switching!) */}
@@ -938,7 +938,7 @@ export default function SpendTraceApp() {
               )}
 
               {mountedTabs.has("settings") && (
-                <div className={tab === "settings" ? "block h-full" : "hidden"}>
+                <div className={tab === "settings" ? "block md:h-full" : "hidden"}>
                   <SettingsView
                     state={state}
                     activeMonth={activeMonth}
