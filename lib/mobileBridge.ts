@@ -35,7 +35,7 @@ const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
 const LAST_ACCOUNT_EMAIL_KEY = "spendtrace_last_account_email_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.30";
+const APP_VERSION = "0.00.31";
 
 let liveSyncInFlight = false;
 let liveSyncQueued = false;
@@ -276,7 +276,7 @@ function dedupeStateArrays(s: AppStatePayload): AppStatePayload {
   return { ...s, expenses, invoices, collection_items };
 }
 
-function withTombstone(s: AppStatePayload, id: string): Record<string, number> {
+function withTombstones(s: AppStatePayload, ids: string[]): Record<string, number> {
   const now = Date.now();
   const cutoff = now - 30 * 24 * 60 * 60 * 1000;
   const out: Record<string, number> = {};
@@ -285,8 +285,14 @@ function withTombstone(s: AppStatePayload, id: string): Record<string, number> {
       if (Number(ts) >= cutoff) out[k] = Number(ts);
     }
   }
-  if (id) out[id] = now;
+  for (const id of ids) {
+    if (id) out[id] = now;
+  }
   return out;
+}
+
+function withTombstone(s: AppStatePayload, id: string): Record<string, number> {
+  return withTombstones(s, id ? [id] : []);
 }
 
 function mergeMobileDeletedIds(
@@ -1423,12 +1429,32 @@ export const mobileBridge = {
     }),
 
   deleteCollection: (id: string) =>
-    mutate((s) => ({
-      ...s,
-      deleted_ids: withTombstone(s, id),
-      collections: s.collections.filter((c) => c.id !== id),
-      collection_items: s.collection_items.filter((i) => i.collection_id !== id),
-    })),
+    mutate((s) => {
+      const col = s.collections.find((c) => c.id === id);
+      const colLow = (col?.name || "").trim().toLowerCase();
+      const removedItems = s.collection_items.filter((i) => i.collection_id === id);
+      const removedItemIds = new Set(removedItems.map((i) => i.id));
+      const isMatchingLegacy = (e: Expense) =>
+        !e.linked_item_id &&
+        removedItems.some(
+          (it) =>
+            it.price > 0 &&
+            e.amount === -Math.abs(it.price) &&
+            e.title.trim().toLowerCase() === it.name.trim().toLowerCase() &&
+            (!colLow || (e.notes || "").toLowerCase().includes(colLow))
+        );
+      const removedExpIds = s.expenses
+        .filter((e) => (e.linked_item_id && removedItemIds.has(e.linked_item_id)) || isMatchingLegacy(e))
+        .map((e) => e.id);
+      const removedExpSet = new Set(removedExpIds);
+      return {
+        ...s,
+        deleted_ids: withTombstones(s, [id, ...Array.from(removedItemIds), ...removedExpIds]),
+        collections: s.collections.filter((c) => c.id !== id),
+        collection_items: s.collection_items.filter((i) => i.collection_id !== id),
+        expenses: s.expenses.filter((e) => !removedExpSet.has(e.id)),
+      };
+    }),
 
   setCollectionMonthBudget: (collectionId: string, ym: string, amount: Cents) =>
     mutate((s) => ({
@@ -1441,22 +1467,108 @@ export const mobileBridge = {
 
   upsertCollectionItem: (item: CollectionItem) =>
     mutate((s) => {
-      const exists = s.collection_items.some((i) => i.id === item.id);
+      const statusStr = String(item.status || "Wishlist").trim();
+      const low = statusStr.toLowerCase();
+      const isPurchased = low === "purchased";
+      const isReverted = ["refunded", "wishlist", "returned", "cancelled", "planned"].includes(low);
+      const nowYm = currentYmStr();
+      const purchasedMonth = isPurchased
+        ? item.purchased_month || nowYm
+        : isReverted
+        ? null
+        : item.purchased_month ?? null;
+      const purchasedDate = isPurchased
+        ? item.purchased_date ||
+          (purchasedMonth && /^\d{4}-\d{2}$/.test(purchasedMonth)
+            ? purchasedMonth === nowYm
+              ? todayIntDate()
+              : Number(purchasedMonth.slice(0, 4)) * 10000 + Number(purchasedMonth.slice(5, 7)) * 100 + 15
+            : todayIntDate())
+        : isReverted
+        ? null
+        : item.purchased_date ?? null;
+
+      const normalized: CollectionItem = {
+        ...item,
+        status: statusStr,
+        purchased_month: purchasedMonth,
+        purchased_date: purchasedDate,
+      };
+      const exists = s.collection_items.some((i) => i.id === normalized.id);
+      const nextItems = exists
+        ? s.collection_items.map((i) => (i.id === normalized.id ? normalized : i))
+        : [normalized, ...s.collection_items];
+
+      // Keep linked expense in sync with Purchased status (matches Desktop db.js!)
+      let nextExpenses = s.expenses;
+      let nextDeleted = s.deleted_ids;
+      if (isPurchased && normalized.price > 0) {
+        const col = s.collections.find((c) => c.id === normalized.collection_id);
+        const existingExp = s.expenses.find((e) => e.linked_item_id === normalized.id);
+        const linkedExp: Expense = {
+          id: existingExp ? existingExp.id : crypto.randomUUID(),
+          title: normalized.name,
+          category_id:
+            (col && s.categories.some((c) => c.id === col.default_category_id)
+              ? col.default_category_id
+              : s.categories.find((c) => c.name.toLowerCase() !== "income")?.id) ||
+            s.categories[0]?.id ||
+            "",
+          amount: -Math.abs(normalized.price),
+          date: purchasedDate || todayIntDate(),
+          notes: `${col ? col.name : "Collection"}${normalized.subtitle ? ` • ${normalized.subtitle}` : ""}`,
+          linked_item_id: normalized.id,
+          tax_deductible: existingExp ? existingExp.tax_deductible : false,
+          account_id: existingExp?.account_id || s.accounts[0]?.id || "acc_main",
+          project: col && col.sector && col.sector !== "General" ? col.sector : "",
+          reimbursable: existingExp ? existingExp.reimbursable : false,
+        };
+        nextExpenses = [linkedExp, ...s.expenses.filter((e) => e.linked_item_id !== normalized.id)];
+      } else {
+        const removedIds = s.expenses.filter((e) => e.linked_item_id === normalized.id).map((e) => e.id);
+        if (removedIds.length > 0) {
+          nextExpenses = s.expenses.filter((e) => e.linked_item_id !== normalized.id);
+          nextDeleted = withTombstones(s, removedIds);
+        }
+      }
+
       return {
         ...s,
-        collection_items: exists
-          ? s.collection_items.map((i) => (i.id === item.id ? item : i))
-          : [item, ...s.collection_items],
+        deleted_ids: nextDeleted,
+        collection_items: nextItems,
+        expenses: nextExpenses,
       };
     }),
 
   deleteCollectionItem: (id: string) =>
-    mutate((s) => ({
-      ...s,
-      deleted_ids: withTombstone(s, id),
-      collection_items: s.collection_items.filter((i) => i.id !== id),
-      expenses: s.expenses.filter((e) => e.linked_item_id !== id),
-    })),
+    mutate((s) => {
+      const item = s.collection_items.find((i) => i.id === id);
+      const col = item ? s.collections.find((c) => c.id === item.collection_id) : null;
+      const colLow = (col?.name || "").trim().toLowerCase();
+      const linkedIds = s.expenses
+        .filter((e) => {
+          if (e.linked_item_id === id) return true;
+          if (
+            !e.linked_item_id &&
+            item &&
+            item.price > 0 &&
+            e.amount === -Math.abs(item.price) &&
+            e.title.trim().toLowerCase() === item.name.trim().toLowerCase() &&
+            (!colLow || (e.notes || "").toLowerCase().includes(colLow))
+          ) {
+            return true;
+          }
+          return false;
+        })
+        .map((e) => e.id);
+      const linkedSet = new Set(linkedIds);
+      return {
+        ...s,
+        deleted_ids: withTombstones(s, [id, ...linkedIds]),
+        collection_items: s.collection_items.filter((i) => i.id !== id),
+        expenses: s.expenses.filter((e) => !linkedSet.has(e.id)),
+      };
+    }),
 
   purchaseItemInMonth: (itemId: string, collectionId: string, year: number, month: number) =>
     mutate((s) => {
@@ -1471,8 +1583,9 @@ export const mobileBridge = {
         purchased_month: ym,
         purchased_date: date,
       };
+      const existingExp = s.expenses.find((e) => e.linked_item_id === item.id);
       const linkedExp: Expense = {
-        id: crypto.randomUUID(),
+        id: existingExp ? existingExp.id : crypto.randomUUID(),
         title: item.name,
         category_id: col.default_category_id || s.categories[0]?.id || "",
         amount: -Math.abs(item.price),
@@ -1497,8 +1610,10 @@ export const mobileBridge = {
       if (!item) return s;
       const col = s.collections.find((c) => c.id === item.collection_id);
       const revertStatus = col?.wishlist_label || col?.status_options?.[0] || "Wishlist";
+      const removedIds = s.expenses.filter((e) => e.linked_item_id === itemId).map((e) => e.id);
       return {
         ...s,
+        deleted_ids: removedIds.length > 0 ? withTombstones(s, removedIds) : s.deleted_ids,
         collection_items: s.collection_items.map((i) =>
           i.id === itemId
             ? { ...i, status: revertStatus, purchased_month: null, purchased_date: null }

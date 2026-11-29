@@ -152,7 +152,8 @@ export function TransactionModal({
       setTaxDeductible(false);
       setReimbursable(false);
     }
-  }, [open, editing, categories, accounts, defaultIsIncome]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing?.id, defaultIsIncome]);
 
   const activeRate =
     entryCurrencyCode !== "HOME" && entryCurrencyCode !== homeCode && fxRates
@@ -490,6 +491,7 @@ export function CollectionModal({
   ]);
   const [newStatus, setNewStatus] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiMsg, setAiMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -515,7 +517,9 @@ export function CollectionModal({
       setStatusOptions(["Wishlist", "Owned", "Purchased", "Gifted", "Refunded"]);
     }
     setNewStatus("");
-  }, [open, editing, categories]);
+    setAiMsg(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing?.id]);
 
   const handleAddStatus = () => {
     const trimmed = newStatus.trim();
@@ -527,12 +531,25 @@ export function CollectionModal({
   };
 
   const handleAiStatuses = async () => {
-    if (!name.trim()) return;
+    if (!name.trim()) {
+      setAiMsg({ type: "err", text: "Enter a collection name first so AI knows what to tailor statuses for." });
+      return;
+    }
     setAiBusy(true);
+    setAiMsg(null);
     try {
       const list = await onAiGenerateStatuses(name.trim(), sector.trim(), desc.trim());
       if (list && list.length >= 2) {
         setStatusOptions(list);
+        setAiMsg({
+          type: "ok",
+          text: `Generated ${list.length} statuses for ${sector.trim() || name.trim()}`,
+        });
+      } else {
+        setAiMsg({
+          type: "err",
+          text: "Could not generate statuses right now — check internet connection or AI quota.",
+        });
       }
     } finally {
       setAiBusy(false);
@@ -606,20 +623,37 @@ export function CollectionModal({
 
         {/* Dynamic Statuses with AI Generator */}
         <div className="m-elevated p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs font-semibold text-[var(--text-primary)]">
-              Item Status Options
-            </label>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <label className="text-xs font-semibold text-[var(--text-primary)] block">
+                Item Status Options
+              </label>
+              <span className="text-[11px] text-[var(--text-muted)] block mt-0.5">
+                AI Suggest creates custom lifecycle statuses tailored to your collection name and sector
+              </span>
+            </div>
             <button
               type="button"
               disabled={aiBusy || !name.trim()}
               onClick={handleAiStatuses}
+              title="Generate custom item statuses for this collection using AI"
               className="h-8 px-3 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <SpendTracePulseSvg size={12} />
               <span>{aiBusy ? "Generating..." : "AI Suggest"}</span>
             </button>
           </div>
+          {aiMsg && (
+            <div
+              className={`text-[11.5px] font-medium px-2.5 py-1.5 rounded-lg border ${
+                aiMsg.type === "ok"
+                  ? "bg-[var(--green-soft)] border-[var(--green)]/30 text-[var(--green)]"
+                  : "bg-[var(--red-soft)] border-[var(--red)]/30 text-[var(--red)]"
+              }`}
+            >
+              {aiMsg.text}
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5 flex-wrap">
             {statusOptions.map((st) => (
@@ -1018,7 +1052,8 @@ export function SubModal({
       setCatId(categories[0]?.id ?? "");
       setAutoPay(false);
     }
-  }, [open, editing, categories]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing?.id]);
 
   return (
     <ModalShell

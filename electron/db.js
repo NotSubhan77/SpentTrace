@@ -4,7 +4,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const APP_DISPLAY_VERSION = "0.00.30";
+const APP_DISPLAY_VERSION = "0.00.31";
 const DEFAULT_UPDATE_REPO = "NotSubhan77/SpentTrace";
 
 function getActiveDisplayVersion() {
@@ -461,8 +461,31 @@ class SpendTraceDb {
     this.conn.prepare("DELETE FROM v2_expenses WHERE id = ?").run(id);
   }
 
-  deleteExpenseForItem(itemId) {
-    this.conn.prepare("DELETE FROM v2_expenses WHERE linked_item_id = ?").run(itemId);
+  deleteExpenseForItem(itemId, itemHint = null, colNameHint = null) {
+    const linkedRows = this.conn
+      .prepare("SELECT id FROM v2_expenses WHERE linked_item_id = ?")
+      .all(itemId);
+    for (const r of linkedRows) {
+      this.conn.prepare("DELETE FROM v2_expenses WHERE id = ?").run(r.id);
+      this.recordDeletedId(r.id);
+    }
+    // Also clean up any legacy unlinked transaction matching exact collection item title + price + collection note
+    if (linkedRows.length === 0 && itemHint && itemHint.name && Number(itemHint.price || 0) > 0) {
+      const negPrice = -Math.abs(Math.trunc(Number(itemHint.price)));
+      const legacyRows = this.conn
+        .prepare(
+          "SELECT id, notes FROM v2_expenses WHERE (linked_item_id IS NULL OR linked_item_id = '') AND lower(title) = lower(?) AND amount = ?"
+        )
+        .all(String(itemHint.name).trim(), negPrice);
+      const colLow = String(colNameHint || "").trim().toLowerCase();
+      for (const r of legacyRows) {
+        const noteLow = String(r.notes || "").toLowerCase();
+        if (!colLow || noteLow.includes(colLow)) {
+          this.conn.prepare("DELETE FROM v2_expenses WHERE id = ?").run(r.id);
+          this.recordDeletedId(r.id);
+        }
+      }
+    }
   }
 
   getMonthlyBudgets() {
@@ -530,9 +553,18 @@ class SpendTraceDb {
   }
 
   deleteCollection(id) {
+    const col = this.conn.prepare("SELECT name FROM v2_collections WHERE id = ?").get(id);
+    const items = this.conn
+      .prepare("SELECT id, name, price FROM v2_collection_items WHERE collection_id = ?")
+      .all(id);
+    for (const it of items) {
+      this.deleteExpenseForItem(it.id, it, col?.name || "");
+      this.recordDeletedId(it.id);
+    }
     this.conn.prepare("DELETE FROM v2_collection_items WHERE collection_id = ?").run(id);
     this.conn.prepare("DELETE FROM v2_collection_month_budgets WHERE collection_id = ?").run(id);
     this.conn.prepare("DELETE FROM v2_collections WHERE id = ?").run(id);
+    this.recordDeletedId(id);
     // Re-sync installed presets immediately
     this.getInstalledPresets();
   }
@@ -702,8 +734,15 @@ class SpendTraceDb {
   }
 
   deleteCollectionItem(id) {
-    this.deleteExpenseForItem(id);
+    const item = this.conn
+      .prepare("SELECT id, collection_id, name, price FROM v2_collection_items WHERE id = ?")
+      .get(id);
+    const col = item
+      ? this.conn.prepare("SELECT name FROM v2_collections WHERE id = ?").get(item.collection_id)
+      : null;
+    this.deleteExpenseForItem(id, item || null, col?.name || "");
     this.conn.prepare("DELETE FROM v2_collection_items WHERE id = ?").run(id);
+    this.recordDeletedId(id);
   }
 
   getCollectionMonthBudgets() {
