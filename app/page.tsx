@@ -485,7 +485,7 @@ export default function SpendTraceApp() {
       {state && needsPhoneLinkGate && (
         <DesktopLinkGate
           theme={state.theme}
-          appVersion={state.app_version || "0.00.21"}
+          appVersion={state.app_version || "0.00.22"}
           availableUpdate={availableUpdate}
           onOpenUpdate={() => availableUpdate && setPendingUpdate(availableUpdate)}
           onToggleTheme={() =>
@@ -507,7 +507,7 @@ export default function SpendTraceApp() {
       {state && shouldShowLogin && (
         <LoginView
           theme={state.theme}
-          appVersion={state.app_version || "0.00.21"}
+          appVersion={state.app_version || "0.00.22"}
           onToggleTheme={() =>
             runMutation(() => api.setPref("theme", state.theme === "dark" ? "light" : "dark"))
           }
@@ -543,7 +543,7 @@ export default function SpendTraceApp() {
             currency={state.currency}
             privacy={state.privacy_mode}
             aiBusy={aiBusy}
-            appVersion={state.app_version || "0.00.21"}
+            appVersion={state.app_version || "0.00.22"}
             authUser={state.auth_user}
             isDesktop={isDesktop}
             linkedPhone={state.linked_phone ?? null}
@@ -642,7 +642,7 @@ export default function SpendTraceApp() {
                       api.setPref("theme", state.theme === "dark" ? "light" : "dark")
                     )
                   }
-                  title="Switch Obsidian Glass / Alabaster Glass theme"
+                  title="Switch Graphite Dark / Warm Paper theme"
                   className="m-icon-btn !w-[34px] !h-[34px] sm:!w-[38px] sm:!h-[38px] !rounded-full glass-pill"
                 >
                   {state.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}

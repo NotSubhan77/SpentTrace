@@ -3,7 +3,7 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
-/** Official SpendTrace Company Pulse-Trace SVG Mark */
+/** Official SpendTrace Pulse-Trace SVG Mark */
 export function SpendTracePulseSvg({
   size = 20,
   className = "",
@@ -18,7 +18,7 @@ export function SpendTracePulseSvg({
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.3"
+      strokeWidth="2.1"
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -33,16 +33,16 @@ export function SpendTraceLogo({ size = 34 }: { size?: number }) {
   return (
     <div
       style={{ width: size, height: size }}
-      className="relative rounded-[11px] bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center shadow-sm border border-[var(--border-strong)] shrink-0"
+      className="relative rounded-[10px] bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center border border-[var(--border-strong)] shrink-0"
     >
-      <SpendTracePulseSvg size={size * 0.62} />
+      <SpendTracePulseSvg size={size * 0.6} />
     </div>
   );
 }
 
 /**
- * SpendTrace AI Logo — uses the official SpendTrace Company Logo
- * wrapped in a smooth breathing blue-emerald glow aura!
+ * SpendTrace AI Mark — crisp monochrome emblem with a restrained emerald hairline
+ * ring that breathes only when actively processing an AI request.
  */
 export function SpendTraceAiLogo({
   size = 38,
@@ -56,20 +56,20 @@ export function SpendTraceAiLogo({
       style={{ width: size, height: size }}
       className="relative flex items-center justify-center shrink-0"
     >
+      {active && (
+        <div
+          className="absolute inset-[-2px] rounded-[11px] border border-[var(--accent)] pointer-events-none ai-ring-active"
+        />
+      )}
       <div
-        className={`absolute inset-[-6px] rounded-full blur-md pointer-events-none ${
-          active ? "ai-glow-aura-fast" : "ai-glow-aura"
+        style={{ width: size * 0.86, height: size * 0.86 }}
+        className={`relative rounded-[9px] flex items-center justify-center border transition-colors ${
+          active
+            ? "bg-[var(--accent)] text-white border-transparent"
+            : "bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-strong)]"
         }`}
-        style={{
-          background:
-            "radial-gradient(circle, var(--ai-glow-1) 0%, var(--ai-glow-2) 55%, transparent 78%)",
-        }}
-      />
-      <div
-        style={{ width: size * 0.84, height: size * 0.84 }}
-        className="relative rounded-[10px] bg-[var(--accent-btn)] text-[var(--accent-btn-fg)] flex items-center justify-center border border-[var(--border-strong)] shadow-sm"
       >
-        <SpendTracePulseSvg size={size * 0.52} />
+        <SpendTracePulseSvg size={size * 0.5} />
       </div>
     </div>
   );
@@ -81,20 +81,20 @@ export function StartupSplash({ visible }: { visible: boolean }) {
       {visible && (
         <motion.div
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.1, ease: "easeOut" } }}
+          exit={{ opacity: 0, transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] } }}
           style={{ position: "fixed", inset: 0, zIndex: 100 }}
           className="flex flex-col items-center justify-center material-canvas"
         >
           <div className="flex flex-col items-center">
-            <SpendTraceLogo size={54} />
-            <h1 className="mt-3 text-xl font-bold tracking-tight text-[var(--text-primary)]">
+            <SpendTraceLogo size={48} />
+            <h1 className="mt-3 text-[18px] font-semibold tracking-tight text-[var(--text-primary)]">
               SpendTrace
             </h1>
-            <div className="mt-3.5 w-32 h-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+            <div className="mt-3 w-28 h-[2px] rounded-full bg-[var(--border-outer)] overflow-hidden">
               <motion.div
                 initial={{ x: "-100%" }}
-                animate={{ x: "100%" }}
-                transition={{ duration: 0.5, repeat: Infinity, ease: "easeInOut" }}
+                animate={{ x: "200%" }}
+                transition={{ duration: 0.7, repeat: Infinity, ease: [0.22, 1, 0.36, 1] }}
                 className="h-full w-1/2 rounded-full bg-[var(--accent)]"
               />
             </div>

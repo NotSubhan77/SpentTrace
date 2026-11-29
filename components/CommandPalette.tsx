@@ -170,7 +170,7 @@ export function CommandPalette({
       {
         id: "act-theme",
         group: "Preferences",
-        label: state.theme === "dark" ? "Switch to Alabaster Light Glass" : "Switch to Obsidian Dark Glass",
+        label: state.theme === "dark" ? "Switch to Warm Paper Light" : "Switch to Graphite Dark",
         icon: <Moon size={15} />,
         run: () => {
           onClose();

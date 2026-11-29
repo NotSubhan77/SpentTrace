@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo } from "react";
 import { GlassSelect } from "./GlassSelect";
+import CountUp from "./react-bits/CountUp";
+import SpotlightCard from "./react-bits/SpotlightCard";
 import {
   ResponsiveContainer,
   PieChart,
@@ -60,14 +62,14 @@ interface DashboardViewProps {
 }
 
 const VIBRANT_SLICE_COLORS = [
-  "#a78bfa",
-  "#818cf8",
-  "#f472b6",
-  "#fbbf24",
-  "#2dd4bf",
-  "#c084fc",
+  "#10b981",
+  "#60a5fa",
+  "#f59e0b",
   "#fb7185",
-  "#6366f1",
+  "#2dd4bf",
+  "#a8a29e",
+  "#38bdf8",
+  "#818cf8",
 ];
 
 const GRAYSCALE_HEX = new Set([
@@ -255,9 +257,23 @@ export const DashboardView = React.memo(function DashboardView({
 
   return (
     <div className="space-y-3.5 pb-24">
-      {/* 1. Symmetrical Hero KPI Cards (compact 2+1 grid on mobile, 3-col on desktop!) */}
+      {/* 1. Symmetrical Hero KPI Cards with subtle React Bits Spotlight & CountUp */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 md:gap-3.5 items-stretch">
-        <div className="m-card p-3.5 sm:p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[132px]">
+        <SpotlightCard
+          theme={state.theme === "light" ? "light" : "dark"}
+          intensity={0.09}
+          borderGlow={0.28}
+          spotlightSize={220}
+          flare={false}
+          style={
+            {
+              "--spotlight-card-surface": "var(--glass-card-bg)",
+              "--spotlight-card-border": "var(--border-outer)",
+              "--spotlight-card-shadow": "var(--card-shadow)",
+            } as React.CSSProperties
+          }
+          className="!rounded-[16px] !p-3.5 sm:!p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[132px]"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[var(--text-secondary)] truncate">
               {MONTHS_SHORT[activeMonth.month - 1]} Budget
@@ -271,57 +287,124 @@ export const DashboardView = React.memo(function DashboardView({
               <Pencil size={13} />
             </button>
           </div>
-          <div className="text-[20px] sm:text-[28px] font-bold tracking-tight text-[var(--text-primary)] my-0.5 sm:my-1 truncate">
-            {formatMoney(budget, state.currency, state.privacy_mode)}
+          <div className="text-[20px] sm:text-[26px] font-semibold tracking-tight text-[var(--text-primary)] my-0.5 sm:my-1 truncate tabular-nums">
+            {state.privacy_mode ? (
+              formatMoney(budget, state.currency, true)
+            ) : (
+              <CountUp
+                to={Math.abs(budget) / 100}
+                prefix={`${budget < 0 ? "-" : ""}${state.currency}`}
+                decimals={2}
+                separator=","
+                duration={0.55}
+                easing="expo"
+                trigger="load"
+                className="tabular-nums"
+              />
+            )}
           </div>
-          <div className="text-[11px] sm:text-xs text-[var(--text-muted)] truncate">
+          <div className="text-[11px] sm:text-xs text-[var(--text-muted)] truncate tabular-nums">
             Income: {formatMoney(income, state.currency, state.privacy_mode)}
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="m-card p-3.5 sm:p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[132px]">
+        <SpotlightCard
+          theme={state.theme === "light" ? "light" : "dark"}
+          intensity={0.09}
+          borderGlow={0.28}
+          spotlightSize={220}
+          flare={false}
+          style={
+            {
+              "--spotlight-card-surface": "var(--glass-card-bg)",
+              "--spotlight-card-border": "var(--border-outer)",
+              "--spotlight-card-shadow": "var(--card-shadow)",
+            } as React.CSSProperties
+          }
+          className="!rounded-[16px] !p-3.5 sm:!p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[132px]"
+        >
           <div className="flex items-center justify-between h-7">
             <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[var(--text-secondary)] truncate">
               Spent in {MONTHS_SHORT[activeMonth.month - 1]}
             </span>
           </div>
-          <div className="text-[20px] sm:text-[28px] font-bold tracking-tight text-[var(--text-primary)] my-0.5 sm:my-1 truncate">
-            {formatMoney(spent, state.currency, state.privacy_mode)}
+          <div className="text-[20px] sm:text-[26px] font-semibold tracking-tight text-[var(--text-primary)] my-0.5 sm:my-1 truncate tabular-nums">
+            {state.privacy_mode ? (
+              formatMoney(spent, state.currency, true)
+            ) : (
+              <CountUp
+                to={Math.abs(spent) / 100}
+                prefix={`${spent < 0 ? "-" : ""}${state.currency}`}
+                decimals={2}
+                separator=","
+                duration={0.55}
+                easing="expo"
+                trigger="load"
+                className="tabular-nums"
+              />
+            )}
           </div>
-          <div className="text-[11px] sm:text-xs font-medium truncate" style={{ color: barColor }}>
+          <div className="text-[11px] sm:text-xs font-medium truncate tabular-nums" style={{ color: barColor }}>
             {Math.round(pct * 100)}% of budget used
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="col-span-2 sm:col-span-1 m-card p-4 sm:p-5 flex flex-col justify-between min-h-[108px] sm:min-h-[132px]">
+        <SpotlightCard
+          theme={state.theme === "light" ? "light" : "dark"}
+          intensity={0.09}
+          borderGlow={0.28}
+          spotlightSize={220}
+          flare={false}
+          style={
+            {
+              "--spotlight-card-surface": "var(--glass-card-bg)",
+              "--spotlight-card-border": "var(--border-outer)",
+              "--spotlight-card-shadow": "var(--card-shadow)",
+            } as React.CSSProperties
+          }
+          className="col-span-2 sm:col-span-1 !rounded-[16px] !p-4 sm:!p-5 flex flex-col justify-between min-h-[108px] sm:min-h-[132px]"
+        >
           <div className="flex items-center justify-between h-7">
             <span className="text-[12px] sm:text-[12.5px] font-medium text-[var(--text-secondary)]">
-              Remaining Left
+              Remaining
             </span>
             <span
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${
                 remaining >= 0
                   ? "bg-[var(--green-soft)] text-[var(--green)]"
                   : "bg-[var(--red-soft)] text-[var(--red)]"
               }`}
             >
-              {remaining >= 0 ? "On Track" : "Over Budget"}
+              {remaining >= 0 ? "On track" : "Over budget"}
             </span>
           </div>
           <div
-            className={`text-[24px] sm:text-[28px] font-bold tracking-tight my-1 truncate ${
+            className={`text-[24px] sm:text-[26px] font-semibold tracking-tight my-1 truncate tabular-nums ${
               remaining >= 0 ? "text-[var(--green)]" : "text-[var(--red)]"
             }`}
           >
-            {formatMoney(remaining, state.currency, state.privacy_mode)}
+            {state.privacy_mode ? (
+              formatMoney(remaining, state.currency, true)
+            ) : (
+              <CountUp
+                to={Math.abs(remaining) / 100}
+                prefix={`${remaining < 0 ? "-" : ""}${state.currency}`}
+                decimals={2}
+                separator=","
+                duration={0.6}
+                easing="expo"
+                trigger="load"
+                className="tabular-nums"
+              />
+            )}
           </div>
-          <div className="w-full h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+          <div className="w-full h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
             <div
-              className="h-full rounded-full transition-all duration-500"
+              className="h-full rounded-full transition-[width] duration-500 ease-out"
               style={{ width: `${pctBar}%`, backgroundColor: barColor }}
             />
           </div>
-        </div>
+        </SpotlightCard>
       </div>
 
       {/* Mobile Quick Log Mode Switcher (shows 1 clean card at a time on phone; both visible on Desktop!) */}

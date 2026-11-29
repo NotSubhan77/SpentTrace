@@ -30,7 +30,7 @@ const LAST_SYNCED_HASH_KEY = "spendtrace_last_synced_hash_v1";
 const LAST_ACCOUNT_EMAIL_KEY = "spendtrace_last_account_email_v1";
 const IDB_NAME = "SpendTraceMobileDB";
 const IDB_STORE = "vault";
-const APP_VERSION = "0.00.21";
+const APP_VERSION = "0.00.22";
 
 let liveSyncInFlight = false;
 let liveSyncQueued = false;

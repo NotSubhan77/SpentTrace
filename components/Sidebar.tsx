@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { motion } from "framer-motion";
 import {
   LayoutDashboard,
   ReceiptText,
@@ -106,9 +107,10 @@ export const Sidebar = React.memo(function Sidebar({
               }`}
             >
               {active && (
-                <div
-                  style={{ boxShadow: "var(--glass-elevated-rim)" }}
-                  className="absolute inset-0 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--border-strong)]"
+                <motion.div
+                  layoutId="sidebarActivePill"
+                  transition={{ type: "spring", stiffness: 520, damping: 40 }}
+                  className="absolute inset-0 rounded-[10px] bg-[var(--accent-soft)] border border-[var(--accent)]/25"
                 />
               )}
               <span
@@ -134,9 +136,10 @@ export const Sidebar = React.memo(function Sidebar({
           }`}
         >
           {tab === "ai" && (
-            <div
-              style={{ boxShadow: "var(--glass-elevated-rim)" }}
-              className="absolute inset-0 rounded-[12px] bg-[var(--accent-soft)] border border-[var(--border-strong)]"
+            <motion.div
+              layoutId="sidebarActivePill"
+              transition={{ type: "spring", stiffness: 520, damping: 40 }}
+              className="absolute inset-0 rounded-[10px] bg-[var(--accent-soft)] border border-[var(--accent)]/25"
             />
           )}
           <span className="relative z-10">
@@ -149,7 +152,7 @@ export const Sidebar = React.memo(function Sidebar({
       {/* 3. Collections Section */}
       <div className="mt-5 flex-1 min-h-0 flex flex-col">
         <div className="flex items-center justify-between px-2 mb-1.5 shrink-0">
-          <span className="text-[10.5px] font-bold tracking-wider uppercase text-[var(--text-muted)]">
+          <span className="text-[11.5px] font-medium text-[var(--text-muted)]">
             Collections
           </span>
           <button

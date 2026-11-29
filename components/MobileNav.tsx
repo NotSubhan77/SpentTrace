@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import {
   LayoutDashboard,
   ReceiptText,
@@ -133,18 +134,27 @@ export const MobileNav = React.memo(function MobileNav({
               }}
               type="button"
               onClick={() => onSelectTab(id)}
-              className={`relative min-w-[66px] flex-1 shrink-0 snap-center py-1.5 px-2 rounded-[22px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-all duration-150 ${
+              className={`relative min-w-[66px] flex-1 shrink-0 snap-center py-1.5 px-2 rounded-[20px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors duration-150 ${
                 active
-                  ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-strong)] shadow-inner"
-                  : "text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)]"
+                  ? "text-[var(--accent)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              {isAi ? (
-                <SpendTraceAiLogo size={19} active={active || aiBusy} />
-              ) : (
-                Icon && <Icon size={18} />
+              {active && (
+                <motion.div
+                  layoutId="mobileNavActivePill"
+                  transition={{ type: "spring", stiffness: 520, damping: 40 }}
+                  className="absolute inset-0 rounded-[20px] bg-[var(--accent-soft)] border border-[var(--accent)]/25"
+                />
               )}
-              <span className="whitespace-nowrap">{label}</span>
+              <span className="relative z-10 flex items-center justify-center">
+                {isAi ? (
+                  <SpendTraceAiLogo size={19} active={active || aiBusy} />
+                ) : (
+                  Icon && <Icon size={18} />
+                )}
+              </span>
+              <span className="relative z-10 whitespace-nowrap">{label}</span>
             </button>
           );
         })}

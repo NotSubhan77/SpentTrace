@@ -385,7 +385,7 @@ export const SettingsView = React.memo(function SettingsView({
                 General &amp; Appearance
               </h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Customize your Liquid Glass theme, currency, and default monthly budget
+                Customize your theme, currency, and default monthly budget
               </p>
             </div>
 
@@ -453,17 +453,17 @@ export const SettingsView = React.memo(function SettingsView({
               <div className="m-elevated p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div>
                   <div className="font-semibold text-[var(--text-primary)]">
-                    Liquid Glass Theme
+                    Appearance Theme
                   </div>
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                    Switch between Obsidian Dark Glass and Alabaster Light Glass with Violet, Indigo &amp; Rose accents
+                    Switch between Graphite Dark and Warm Paper light surfaces with Ledger Emerald accents
                   </div>
                 </div>
                 <div className="h-[38px] p-1 rounded-[12px] bg-[var(--bg-input)] border border-[var(--border-subtle)] grid grid-cols-2 sm:inline-flex items-center w-full sm:w-auto">
                   {(
                     [
-                      ["dark", "Obsidian Glass"],
-                      ["light", "Alabaster Glass"],
+                      ["dark", "Graphite Dark"],
+                      ["light", "Warm Paper"],
                     ] as [AppTheme, string][]
                   ).map(([t, lbl]) => (
                     <button

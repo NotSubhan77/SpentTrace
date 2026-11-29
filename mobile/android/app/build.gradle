@@ -22,8 +22,8 @@ android {
         applicationId "com.spendtrace.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 21
-        versionName "0.00.21"
+        versionCode 22
+        versionName "0.00.22"
         buildConfigField "String", "GOOGLE_CLIENT_ID", "\"${localOauthClientId}\""
         buildConfigField "String", "GOOGLE_CLIENT_SECRET", "\"${localOauthClientSecret}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, Moon, Sun, X } from "lucide-react";
 import { AppTheme } from "@/lib/types";
 import { SpendTraceLogo } from "./BrandLogos";
+import BlurText from "./react-bits/BlurText";
 
 interface LoginViewProps {
   theme: AppTheme;
@@ -15,7 +16,7 @@ interface LoginViewProps {
 }
 
 /** Official 4-color Google G Emblem */
-function GoogleMark({ size = 19 }: { size?: number }) {
+function GoogleMark({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
       <path
@@ -74,38 +75,46 @@ export function LoginView({
       <button
         type="button"
         onClick={onToggleTheme}
-        title="Switch Obsidian Glass / Alabaster Glass theme"
+        title="Switch dark or light theme"
         className="fixed top-5 right-5 m-icon-btn !w-[40px] !h-[40px] !rounded-full glass-pill"
       >
         {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
       </button>
 
-      {/* Ultra-Clean Centered Google Login Liquid Glass Card */}
+      {/* Clean Architectural Google Sign-In Card */}
       <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.22, ease: "easeOut" }}
-        className="m-card w-full max-w-[400px] p-7 sm:p-9 flex flex-col items-center text-center gap-6"
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+        className="m-card w-full max-w-[392px] p-7 sm:p-9 flex flex-col items-center text-center gap-6"
       >
-        <div className="flex flex-col items-center gap-3">
-          <SpendTraceLogo size={58} />
-          <div className="space-y-1">
+        <div className="flex flex-col items-center gap-3.5">
+          <SpendTraceLogo size={52} />
+          <div className="space-y-1.5">
             <div className="flex items-center justify-center gap-2">
-              <h1 className="text-[24px] font-extrabold tracking-tight text-[var(--text-primary)]">
-                SpendTrace
-              </h1>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] border border-[var(--border-strong)] text-[var(--accent)]">
+              <BlurText
+                text="SpendTrace"
+                trigger="load"
+                animateBy="letters"
+                direction="bottom"
+                delay={28}
+                stepDuration={0.24}
+                blur={5}
+                distance={8}
+                className="text-[22px] font-semibold tracking-tight text-[var(--text-primary)]"
+              />
+              <span className="px-2 py-0.5 rounded-md text-[10.5px] font-mono-code bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
                 v{appVersion}
               </span>
             </div>
-            <p className="text-[13px] text-[var(--text-muted)]">
-              Sign in with Google to access SpendTrace &amp; Drive backup
+            <p className="text-[13px] text-[var(--text-secondary)] max-w-[28ch] mx-auto">
+              Sign in with Google to open your offline ledger and Drive backup
             </p>
           </div>
         </div>
 
         {errorMsg && (
-          <div className="w-full px-3.5 py-2.5 rounded-[12px] bg-[var(--red-soft)] border border-[var(--red)]/40 text-xs font-medium text-[var(--red)] flex items-start justify-between gap-2 text-left">
+          <div className="w-full px-3.5 py-2.5 rounded-[12px] bg-[var(--red-soft)] border border-[var(--red)]/35 text-xs font-medium text-[var(--red)] flex items-start justify-between gap-2 text-left">
             <span className="leading-relaxed">{errorMsg}</span>
             <button
               type="button"
@@ -121,26 +130,26 @@ export function LoginView({
           <button
             type="button"
             onClick={handleSignIn}
-            className="m-btn-primary w-full !h-[48px] !rounded-[14px] !text-[14.5px] !font-bold justify-between px-4"
+            className="m-btn-primary w-full !h-[46px] !rounded-[12px] !text-[14px] !font-medium justify-between px-4"
           >
             <span className="flex items-center gap-3">
-              <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shadow-sm shrink-0">
+              <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shrink-0">
                 <GoogleMark size={16} />
               </span>
               <span>Continue with Google</span>
             </span>
-            <ArrowRight size={17} />
+            <ArrowRight size={16} />
           </button>
         ) : (
           <div className="w-full m-elevated p-4 space-y-3 text-left">
             <div className="flex items-center gap-3">
               <span className="w-4 h-4 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent)] animate-spin shrink-0" />
               <div className="min-w-0">
-                <div className="text-[13px] font-semibold text-[var(--text-primary)]">
-                  Waiting for Google Sign-In...
+                <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                  Waiting for Google Sign-In
                 </div>
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  Finish signing in inside your browser to open SpendTrace.
+                <div className="text-[11.5px] text-[var(--text-muted)]">
+                  Finish signing in inside your browser to open SpendTrace
                 </div>
               </div>
             </div>

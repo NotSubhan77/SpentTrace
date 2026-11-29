@@ -1,7 +1,7 @@
 {
-  "version": "0.00.21",
-  "notes": "v0.00.21: Fixed SpendTrace AI 404 error by upgrading to live Gemini Flash Lite / 3.5 Flash models (0.6s response!) + redesigned Ledger, Savings Goals & Recurring Bills mobile UI.",
-  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v0.00.21/updates/bundle.json.gz",
-  "sizeBytes": 918055,
-  "publishedAt": "2026-11-28T18:15:51.887Z"
+  "version": "0.00.22",
+  "notes": "SpendTrace v0.00.22 — instant in-app code update (no new installer required).",
+  "bundleUrl": "https://raw.githubusercontent.com/NotSubhan77/SpentTrace/v0.00.22/updates/bundle.json.gz",
+  "sizeBytes": 1055967,
+  "publishedAt": "2026-11-29T17:24:43.284Z"
 }
